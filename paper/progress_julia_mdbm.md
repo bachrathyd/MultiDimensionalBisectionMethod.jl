@@ -82,3 +82,49 @@ Findings
 - `connect` makes edges only across faces with a sign change. This explains the equal edge counts for order 0 and order 1: cubes accepted without a sign change get no edge.
 - Parent–child error: `getscaled_local_point` scales by the full cube size, not the half size, so the stored value is twice the physical distance; the projection is orthogonal in ξ, not in x (differs for unequal cell sizes).
 - A rank-deficient fit rejects the cube; it can only come back through the neighbour check.
+
+## 2026-12-08 — core rewrite on branch `v1` (package `MultiDimensionalBisectionMethod`, local commits only)
+
+Implemented (`src/`: `grid`, `problem`, `stage`, `refine`, `neighbours`, `connect`, `solve`, `output`, `precompile`):
+- `GridAxis`; axes also as ranges or `:name => ticks` pairs. Refined axis values are not stored: integer coordinates on a fixed virtual grid (40 halvings possible), values interpolated on demand.
+- Cube = bits type (integer corner + level per axis); per-cube results in a parallel array.
+- `MDBM_Core` (grid, caches, cubes) holds no user function, so the numerical code compiles once per (N, Nf, Nc); `MDBM_Problem` = functions + core.
+- f and c cached separately in hash maps. One stage = batch c → drop infeasible cubes → batch f → fit → select; refinement and each neighbour front are one batch (threaded, or one `vectorized` call).
+- Interpolation order 0 and 1; options `normp`, `ncubetolerance`, `requiresignchange`, `constraintpinning`, `errorindicator`.
+- Constraints: a mixed constraint is pinned only if the f-only point violates it (`:infeasible`), or in every mixed cube (`:mixed`, default for constraint-only problems); never more than N − Nf pinned, chosen by smallest |c̄|/‖g‖.
+- `refine!` with selection rules `:minmax`, `:meanmax`, `:count`; anisotropic directions.
+- `checkneighbour!` with modes `:signchange`, `:facing`, `:all`; schedule `:end`, `:every`, `:never`; hashed visited set; mixed cube sizes.
+- `connect` (modes `:signchange`, `:touching`, also to coarser neighbours), `triangulation`, periodic axes, `recreate` (contour levels), step log, verbosity 0–3.
+- Tests: 113, all pass (4 threads), including the reference values of v0.2.2.
+
+Results, same cases as the baseline (1 thread, `results/v1_core.csv`). Cubes, evaluations, errors and edge counts are identical to v0.2.2 in every unconstrained case.
+
+| Case | cubes | v0.2.2 solve | v1 solve | v0.2.2 connect | v1 connect |
+|---|---|---|---|---|---|
+| circle, 8 refinements | 2 704 | 0.10 s | 0.009 s | 0.34 s | 0.0014 s |
+| sphere 3D, 4 refinements | 5 720 | 0.41 s | 0.13 s (GC-affected; 0.055 s in an earlier run) | 2.7 s | 0.007 s |
+| sphere 3D, 5 refinements | 23 048 | 5.7 s | 0.11 s | 31 s | 0.037 s |
+| sphere 3D, 6 refinements | 93 544 | not run | 0.92 s | not run | 0.18 s |
+
+Overhead per evaluation ≈ 1.5–3 µs (was 10–80 µs) and no longer grows with the problem size; allocation ≈ 2.8 kB per final cube (was ≈ 30 kB). Timings are single runs, not statistics.
+
+First call in a fresh session (`benchmarks/ttfx.jl`), user functions unknown to the package:
+
+| | without workload | with precompile workload |
+|---|---|---|
+| first 2D solve + connect | 4.8 s | 0.31 s |
+| first 3D, 2 equations + constraint | 2.8 s | 0.45 s |
+| package load | 0.3 s | 0.3 s |
+| one-time precompilation of the package | ≈ 1.3 s | ≈ 18–23 s |
+
+Findings on adaptivity (`benchmarks/adaptive_rules.jl`, curve y = 0.3 sin 3x + 0.8 exp(−40(x−0.31)²), grid step 0.5, `abstol = 1e-4`, ratio 0.5):
+- All three selection rules end in the same mesh (1 250 cubes before the overlap fix, 1 246 after); they differ only in the number of steps: `:count` 12, `:minmax` 37, `:meanmax` 53.
+- **The adaptive result is worse than uniform refinement at equal cost here:** adaptive 1 250 cubes / 4 747 evaluations gives max |f| = 4.8e-3 at the interpolated points; uniform with 6 refinements, 1 302 cubes / 4 865 evaluations, gives 5.0e-4. The parent–child indicator declares cubes converged (below 1e-4) whose true error is ≈ 50 times larger. This is the weakness to solve in P5.
+- The corner-residual indicator is exactly zero for any f = y − g(x) (no mixed term): no cube is refined at all. Alone it is unusable; kept as a test.
+- A cube without a parent (initial grid, neighbour check) now counts as not converged. Before this change a constraint-only disc on a symmetric grid was never refined, because the corner values 1, 0, 0, −1 are exactly linear.
+
+Bug found and fixed: in adaptive runs the neighbour check could add a coarse cube on top of finer cubes already found inside it (overlap). Candidates that contain a current finer cube are now skipped; test added.
+
+Differences from v0.2.2 behaviour: constrained circle 314 cubes / 1 198 evaluations instead of 310 / 1 177 (new pinning rule).
+
+Not done yet: order-2 interpolation, level balancing (2:1), dense start / strategies, predictive refinement, in-cube reconstruction, Bézier, plot recipes, `axesextend!`, non-memoized mode, time prediction, examples port (`examples/` still uses the old API), README/docs.

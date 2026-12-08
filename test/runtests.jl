@@ -1,110 +1,224 @@
-using MDBM
-using Test
+import MultiDimensionalBisectionMethod as MDBM
+using MultiDimensionalBisectionMethod: MDBM_Problem, GridAxis, solve!, interpolate!, refine!, checkneighbour!,
+    connect, triangulation, getinterpolatedsolution, getinterpolatedgradient, getevaluatedpoints,
+    getevaluatedfunctionvalues, getcubeerror, getcubelevel, recreate
+using Test, LinearAlgebra, StaticArrays
 
-function tests()
-    @testset "Testing the Multi-Dimensional Bisection Method (MDBM) object" begin
+nsphere(x...) = norm(x) - 1.0
+radius_err(m) = (s = getinterpolatedsolution(m); maximum(abs.(sqrt.(sum(c -> c .^ 2, s)) .- 1.0)))
+ax2 = [-2.0:1.0:2.0, -2.0:1.0:2.0]
+ax3 = [-2.0:1.0:2.0, -2.0:1.0:2.0, -2.0:1.0:2.0]
 
-        @test begin
-            foo(x,y)=x^2.0+y^2.0-4.0^2.0
-            c(x,y)=x-y
+@testset "grid" begin
+    ax = GridAxis([0.0, 1.0, 3.0], :a)
+    @test MDBM.axisvalue(ax, Int64(0)) == 0.0
+    @test MDBM.axisvalue(ax, MDBM.UNIT) == 1.0
+    @test MDBM.axisvalue(ax, 2 * MDBM.UNIT) == 3.0
+    @test MDBM.axisvalue(ax, MDBM.UNIT + MDBM.UNIT ÷ 2) == 2.0
+    @test MDBM.axisvalue(ax, 2.5 * MDBM.UNIT) == 4.0          # linear extrapolation
+    nc = MDBM.NCube{2}((MDBM.UNIT, Int64(0)), (Int8(1), Int8(1)))
+    @test MDBM.cornerkey(nc, 3) == (MDBM.UNIT + MDBM.UNIT ÷ 2, MDBM.UNIT ÷ 2)
+    @test MDBM.ancestor(nc, 1) == MDBM.NCube{2}((MDBM.UNIT, Int64(0)), (Int8(0), Int8(0)))
+    @test MDBM.ancestor(nc, 2) === nothing
+end
 
-            ax1=Axis([-5,-2.5,0,2.5,5],"x")
-            ax2=Axis(-5:2:5.0,"b")
+@testset "problem construction" begin
+    m = MDBM_Problem((x, y) -> x^2 + y^2 - 4.0, (:x => -5:5, :y => -5:2:5))
+    @test m isa MDBM_Problem{2,1,0}
+    @test m.axes[1].name == :x && eltype(m.axes[1].ticks) == Float64
+    @test length(m.ncubes) == 10 * 5
+    m2 = MDBM_Problem((x, y, z) -> (x + y, z), ax3; constraint=(x, y, z) -> (x, y, z))
+    @test m2 isa MDBM_Problem{3,2,3}
+    m3 = MDBM_Problem(nothing, ax2; constraint=(x, y) -> 1 - x^2 - y^2)
+    @test m3 isa MDBM_Problem{2,0,1}
+    @test_throws ArgumentError MDBM_Problem(nothing, ax2)
+    @test_throws ArgumentError GridAxis([1.0])
+end
 
-            mymdbm=MDBM_Problem(foo,[ax1,ax2],constraint=c)
-            true
+@testset "reference results of MDBM.jl v0.2.2" begin
+    @testset "circle, order 1: second-order error" begin
+        errs = map((4, 6, 8)) do it
+            radius_err(solve!(MDBM_Problem(nsphere, ax2), it; verbosity=0))
         end
-
-        @test begin
-            mymdbm=MDBM_Problem((x,y)->x^2.0+y^2.0-4.0^2.0,[-5:5,-5:5])
-            true
-        end
+        @test errs[1] < 6e-4 && errs[2] < 4e-5 && errs[3] < 2.5e-6
+        @test 3.5 < log2(errs[1] / errs[2]) < 4.5
+        m = solve!(MDBM_Problem(nsphere, ax2), 6; verbosity=0)
+        @test length(m.ncubes) == 700
+        @test length(m.fcache) == 2581
+        @test length(connect(m)) == 520
     end
-
-    @testset "Testing the MDBM solve!" begin
-        @test begin
-            mymdbm=MDBM_Problem((x,y)->x^2.0+y^2.0-4.0^2.0,[-5:5,-5:5])
-            iteration=2 #number of refinements (resolution doubling)
-            solve!(mymdbm,iteration)
-            true
+    @testset "circle, order 0: first-order error" begin
+        errs = map((4, 6, 8)) do it
+            radius_err(solve!(MDBM_Problem(nsphere, ax2), it; verbosity=0, interpolationorder=0))
         end
+        @test 1.4 < log2(errs[1] / errs[2]) < 2.4
+        @test errs[3] < 3e-3
+        m = solve!(MDBM_Problem(nsphere, ax2), 6; verbosity=0, interpolationorder=0)
+        @test length(m.ncubes) == 516 && length(m.fcache) == 2113
+    end
+    @testset "sphere and curve of codimension 2 in 3D" begin
+        m = solve!(MDBM_Problem(nsphere, ax3), 3; verbosity=0)
+        @test length(m.ncubes) == 1352 && length(m.fcache) == 3787
+        @test radius_err(m) < 5e-3
+        e = connect(m)
+        @test length(e) == 2364
+        @test !isempty(triangulation(e))
+        m2 = solve!(MDBM_Problem((x, y, z) -> (norm((x, y, z)) - 1.0, z - 0.3x), ax3), 5; verbosity=0)
+        @test length(m2.ncubes) == 540
+        @test radius_err(m2) < 3e-4
+        x, y, z = getinterpolatedsolution(m2)
+        @test maximum(abs.(z .- 0.3 .* x)) < 1e-10
     end
 end
 
-@testset "vectorized evaluation (one call per stage)" begin
+@testset "gradient in physical units" begin
+    m = solve!(MDBM_Problem((x, y) -> 3x - 2y - 0.1, [0.0:0.5:1.0, 0.0:0.25:1.0]), 2; verbosity=0)
+    @test all(g -> g ≈ SMatrix{2,1}(3.0, -2.0), getinterpolatedgradient(m))
+    x, y = getinterpolatedsolution(m)
+    @test maximum(abs.(3 .* x .- 2 .* y .- 0.1)) < 1e-12
+end
+
+@testset "constraints" begin
+    circ(x, y) = x^2 + y^2 - 4.0
+    axc = [-5.0:2.5:5.0, -5.0:2.0:5.0]
+    @testset "solution only where c >= 0, end pinned to c = 0" begin
+        m = solve!(MDBM_Problem(circ, axc; constraint=(x, y) -> x - y), 6; verbosity=0)
+        x, y = getinterpolatedsolution(m)
+        @test minimum(x .- y) > -1e-3
+        @test minimum(abs.(x .- y)) < 1e-6                 # an end point lies on the constraint boundary
+        @test maximum(abs.(sqrt.(x .^ 2 .+ y .^ 2) .- 2.0)) < 1e-3
+        # f is not evaluated in cubes where the constraint is negative in every corner
+        @test length(m.fcache) < length(m.ccache)
+    end
+    @testset "two constraints in 2D: more constraints than free dimensions" begin
+        m = solve!(MDBM_Problem(circ, axc; constraint=(x, y) -> (x - y, x + y)), 6; verbosity=0)
+        x, y = getinterpolatedsolution(m)
+        @test !isempty(x)
+        @test minimum(x .- y) > -1e-3 && minimum(x .+ y) > -1e-3
+        @test minimum(abs.(x .- y)) < 1e-6 && minimum(abs.(x .+ y)) < 1e-6
+    end
+    @testset "constraint-only problem" begin
+        m = solve!(MDBM_Problem(nothing, ax2; constraint=(x, y) -> 1 - x^2 - y^2), 5; verbosity=0,
+            refinementratio=0.5, abstol=1e-3)
+        x, y = getinterpolatedsolution(m)
+        r = sqrt.(x .^ 2 .+ y .^ 2)
+        @test maximum(r) < 1 + 1e-2                        # nothing outside the disc
+        @test count(<(0.5), r) > 0                         # the interior is meshed
+        @test count(ri -> abs(ri - 1) < 1e-2, r) > 20      # the boundary is resolved
+        @test length(unique(getcubelevel(m))) > 1          # coarse inside, fine at the boundary
+        @test isempty(m.fcache)
+    end
+end
+
+@testset "neighbour check" begin
+    f(x, y) = (x - 0.3)^2 + (y - 0.2)^2 - 0.35^2            # circle through two initial cells, missed in one
+    axn = [-1.0:1.0:1.0, -1.0:1.0:1.0]
+    full = length(solve!(MDBM_Problem(f, [-1.0:0.125:1.0, -1.0:0.125:1.0]), 3; verbosity=0, neighbourcheck=:never).ncubes)
+    m0 = solve!(MDBM_Problem(f, axn), 6; verbosity=0, neighbourcheck=:never)
+    for mode in (:signchange, :facing, :all), when in (:end, :every)
+        m = solve!(MDBM_Problem(f, axn), 6; verbosity=0, neighbourcheck=when, neighbourmode=mode)
+        @test length(m.ncubes) >= length(m0.ncubes)
+        @test length(m.ncubes) == full                      # the whole circle, as from a fine initial grid
+        @test length(unique(m.ncubes)) == length(m.ncubes)
+    end
+    @test length(solve!(MDBM_Problem(f, axn), 6; verbosity=0, neighbourmode=:all).fcache) >=
+          length(solve!(MDBM_Problem(f, axn), 6; verbosity=0, neighbourmode=:signchange).fcache)
+end
+
+@testset "periodic axis" begin
+    f(φ, r) = r - 1.5 - 0.3 * cos(φ)
+    axp = (GridAxis(range(0, 2π; length=9), :φ; periodic=true), GridAxis(0.0:0.5:3.0, :r))
+    m = solve!(MDBM_Problem(f, axp), 3; verbosity=0)
+    e = connect(m)
+    deg = zeros(Int, length(m.ncubes))
+    for (a, b) in e
+        deg[a] += 1
+        deg[b] += 1
+    end
+    @test count(==(1), deg) == 0                            # closed through the periodic boundary
+end
+
+@testset "adaptive refinement" begin
+    @testset "stops at the tolerance" begin
+        m = solve!(MDBM_Problem(nsphere, ax2), 12; verbosity=0, refinementratio=0.5, abstol=1e-4)
+        @test radius_err(m) < 1e-4
+        @test length(m.ncubes) < 2704
+    end
+    f(x, y) = y - 0.3 * sin(3x) - 0.8 * exp(-40 * (x - 0.31)^2)       # locally sharp bump
+    axb = [-2.0:0.5:2.0, -2.0:0.5:2.0]
+    @testset "mixed cube sizes: $sel, $ind" for sel in (:minmax, :meanmax, :count), ind in (:parent, :max)
+        m = solve!(MDBM_Problem(f, axb), 60; verbosity=0, refinementratio=0.5, abstol=1e-4, selection=sel, errorindicator=ind)
+        lv = getcubelevel(m)
+        @test maximum(lv) - minimum(lv) >= 3
+        x, y = getinterpolatedsolution(m)
+        @test maximum(abs.(f.(x, y))) < 1e-2
+        @test length(unique(m.ncubes)) == length(m.ncubes)
+        s = Set(m.ncubes)
+        @test !any(nc -> MDBM.coveredbycoarser(s, nc), m.ncubes)      # no cube lies inside another one
+        @test length(m.ncubes) == 1246                                 # every rule ends in the same mesh
+        deg = zeros(Int, length(m.ncubes))
+        for (a, b) in connect(m; mode=:touching)
+            deg[a] += 1
+            deg[b] += 1
+        end
+        @test count(==(0), deg) == 0
+    end
+    @testset "corner residual is blind to f = y - g(x)" begin
+        # no mixed term x*y: the residual of the linear fit vanishes in every cube
+        m = solve!(MDBM_Problem(f, axb), 5; verbosity=0, refinementratio=0.5, abstol=1e-4, errorindicator=:residual)
+        @test all(==(0), getcubelevel(m))
+    end
+end
+
+@testset "stepwise use and contour levels" begin
+    m = MDBM_Problem(nsphere, ax2)
+    interpolate!(m)
+    for _ in 1:4
+        refine!(m)
+        interpolate!(m)
+    end
+    checkneighbour!(m)
+    ref = solve!(MDBM_Problem(nsphere, ax2), 4; verbosity=0)
+    @test Set(m.ncubes) == Set(ref.ncubes)
+    @test refine!(m; directions=[1]) == length(ref.ncubes)       # anisotropic split
+    interpolate!(m)
+    @test all(nc -> nc.level == (Int8(5), Int8(4)), m.ncubes)
+    n0 = length(ref.fcache)
+    m2 = solve!(recreate(ref; contour_level_f=0.5), 4; verbosity=0)   # circle of radius 1.5
+    x, y = getinterpolatedsolution(m2)
+    @test maximum(abs.(sqrt.(x .^ 2 .+ y .^ 2) .- 1.5)) < 1e-3
+    @test m2.fcache === ref.fcache && length(ref.fcache) > n0
+end
+
+@testset "vectorized evaluation: one call per stage" begin
     f(x, y) = x^2 + y^2 - 4.0^2
     calls = Ref(0)
     npts = Ref(0)
     fv(pts) = (calls[] += 1; npts[] += length(pts); [f(p...) for p in pts])
-    m_scalar = MDBM_Problem(f, [-5.0:5.0, -5.0:5.0])
-    m_vector = MDBM_Problem(f, [-5.0:5.0, -5.0:5.0]; vectorized = fv)
-    solve!(m_scalar, 3; verbosity = 0)
-    solve!(m_vector, 3; verbosity = 0)
-    @test getinterpolatedsolution(m_vector) == getinterpolatedsolution(m_scalar)
-    @test length(m_vector.fc.fvalarg.keys) == length(m_scalar.fc.fvalarg.keys)
-    @test npts[] == length(m_vector.fc.fvalarg.keys)   # every point went through fv
-    @test calls[] < 20                                  # a handful of batches, not one call per point
+    a = solve!(MDBM_Problem(f, [-5.0:5.0, -5.0:5.0]), 3; verbosity=0)
+    b = solve!(MDBM_Problem(f, [-5.0:5.0, -5.0:5.0]; vectorized=fv, Nf=1), 3; verbosity=0)
+    @test getinterpolatedsolution(a) == getinterpolatedsolution(b)
+    @test npts[] == length(b.fcache) == length(a.fcache)
+    @test calls[] == count(s -> s.new_f > 0, b.log)
 end
 
-# Reference behaviour of v0.2.2 (paper/benchmarks/baseline.jl). The rewrite is checked against these.
-@testset "baseline regression" begin
-    using LinearAlgebra
-    nsphere(x...) = norm(x) - 1.0
-    radius_err(m) = (s = getinterpolatedsolution(m); maximum(abs.(sqrt.(sum(c -> c .^ 2, s)) .- 1.0)))
-    ax2 = [-2.0:1.0:2.0, -2.0:1.0:2.0]
-    ax3 = [-2.0:1.0:2.0, -2.0:1.0:2.0, -2.0:1.0:2.0]
+@testset "type stability of the hot path" begin
+    m = MDBM_Problem((x, y, z) -> (norm((x, y, z)) - 1.0, z - 0.3x), ax3; constraint=(x, y, z) -> x + 2)
+    solve!(m, 2; verbosity=0)
+    opt = MDBM.FitOptions()
+    nanp = SVector(NaN, NaN, NaN)
+    @test (@inferred MDBM.fitcube(m.core, m.ncubes[1], nanp, opt)) isa Tuple
+    @test (@inferred MDBM.facesignchange(m.core, m.ncubes[1], 1, true)) isa Bool
+    @test (@inferred getinterpolatedsolution(m, 1)) isa NTuple{3,Float64}
+    @test (@allocated MDBM.fitcube(m.core, m.ncubes[1], nanp, opt)) == 0
+end
 
-    @testset "circle, order 1: second-order error" begin
-        errs = map((4, 6, 8)) do it
-            m = MDBM_Problem(nsphere, ax2); solve!(m, it; verbosity=0); radius_err(m)
-        end
-        @test errs[1] < 6e-4 && errs[2] < 4e-5 && errs[3] < 2.5e-6
-        @test 3.5 < log2(errs[1] / errs[2]) < 4.5      # two halvings -> factor ~16
-        m = MDBM_Problem(nsphere, ax2); solve!(m, 6; verbosity=0)
-        @test length(m.ncubes) == 700
-        @test length(m.fc.fvalarg) == 2581
-        @test length(connect(m)) == 520
-    end
-
-    @testset "circle, order 0: first-order error" begin
-        errs = map((4, 6, 8)) do it
-            m = MDBM_Problem(nsphere, ax2); solve!(m, it; verbosity=0, interpolationorder=0); radius_err(m)
-        end
-        @test 1.4 < log2(errs[1] / errs[2]) < 2.4      # two halvings -> factor ~4
-        @test errs[3] < 3e-3
-    end
-
-    @testset "sphere in 3D and curve of codimension 2" begin
-        m = MDBM_Problem(nsphere, ax3); solve!(m, 3; verbosity=0)
-        @test length(m.ncubes) == 1352
-        @test radius_err(m) < 5e-3
-        @test !isempty(triangulation(connect(m)))
-        m2 = MDBM_Problem((x, y, z) -> (norm((x, y, z)) - 1.0, z - 0.3x), ax3); solve!(m2, 5; verbosity=0)
-        @test radius_err(m2) < 3e-4
-        x, y, z = getinterpolatedsolution(m2)
-        @test maximum(abs.(z .- 0.3 .* x)) < 1e-10      # the linear equation is met exactly
-    end
-
-    @testset "constraint: solution only where c >= 0, edge pinned to c = 0" begin
-        m = MDBM_Problem((x, y) -> x^2 + y^2 - 4.0, [-5.0:2.5:5.0, -5.0:2.0:5.0]; constraint=(x, y) -> x - y)
-        solve!(m, 6; verbosity=0)
-        x, y = getinterpolatedsolution(m)
-        @test minimum(x .- y) > -1e-3
-        @test minimum(abs.(x .- y)) < 1e-3
-        @test maximum(abs.(sqrt.(x .^ 2 .+ y .^ 2) .- 2.0)) < 1e-3
-    end
-
-    @testset "neighbour check recovers a set missed by the initial grid" begin
-        f(x, y) = (x - 0.3)^2 + (y - 0.2)^2 - 0.35^2    # small circle, mostly inside one initial cell
-        m0 = MDBM_Problem(f, [-1.0:1.0:1.0, -1.0:1.0:1.0]); solve!(m0, 5; verbosity=0, checkneighbourNum=0)
-        m1 = MDBM_Problem(f, [-1.0:1.0:1.0, -1.0:1.0:1.0]); solve!(m1, 5; verbosity=0, checkneighbourNum=1)
-        @test length(m1.ncubes) >= length(m0.ncubes)
-    end
-
-    @testset "adaptive refinement stops at the tolerance" begin
-        m = MDBM_Problem(nsphere, ax2)
-        solve!(m, 12; verbosity=0, refinementratio=0.5, abstol=1e-4)
-        @test radius_err(m) < 1e-4
-        @test length(m.ncubes) < 2704                  # fewer cubes than 8 uniform refinements
-    end
+@testset "evaluated points and show" begin
+    m = solve!(MDBM_Problem(nsphere, ax2), 2; verbosity=0)
+    x, y = getevaluatedpoints(m)
+    v = getevaluatedfunctionvalues(m)
+    @test length(x) == length(v) == length(m.fcache)
+    @test all(i -> v[i][1] ≈ nsphere(x[i], y[i]), eachindex(v))
+    @test occursin("bracketing n-cubes", sprint(show, m))
+    @test length(getcubeerror(m)) == length(m.ncubes)
 end

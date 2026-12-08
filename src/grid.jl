@@ -1,0 +1,75 @@
+# Integer coordinates on a fixed virtual grid: an initial cell spans UNIT = 2^MAXLEVEL
+# integer steps, so MAXLEVEL halvings are possible without renumbering anything and
+# without storing the refined axis values.
+const MAXLEVEL = 40
+const UNIT = Int64(1) << MAXLEVEL
+const PointKey{N} = NTuple{N,Int64}
+
+"""
+    GridAxis(ticks, name = :x; periodic = false)
+
+One axis of the parameter space with its initial grid `ticks` (at least two values).
+Refined grid values are not stored; they are interpolated linearly between the ticks.
+"""
+struct GridAxis{T}
+    ticks::Vector{T}
+    name::Symbol
+    periodic::Bool
+    function GridAxis(ticks::AbstractVector, name=:x; periodic::Bool=false)
+        length(ticks) >= 2 || throw(ArgumentError("an axis needs at least two ticks"))
+        t = eltype(ticks) <: Real ? float.(collect(ticks)) : collect(ticks)
+        new{eltype(t)}(t, Symbol(name), periodic)
+    end
+end
+GridAxis(p::Pair; kw...) = GridAxis(p.second, p.first; kw...)
+GridAxis(a::GridAxis) = a
+toaxis(a::GridAxis, i) = a
+toaxis(a::Pair, i) = GridAxis(a)
+toaxis(a::AbstractVector, i) = GridAxis(a, Symbol(:x, i))
+ncells(ax::GridAxis) = length(ax.ticks) - 1
+Base.show(io::IO, ax::GridAxis) = print(io, "GridAxis ", ax.name, ": ", length(ax.ticks), " ticks, ",
+    first(ax.ticks), " … ", last(ax.ticks), ax.periodic ? " (periodic)" : "")
+
+"Value of the axis at the integer grid coordinate `I` (exact at the initial ticks)."
+@inline function axisvalue(ax::GridAxis, I::Int64)
+    cell = clamp(I >> MAXLEVEL, 0, ncells(ax) - 1)
+    r = I - (cell << MAXLEVEL)
+    @inbounds t1 = ax.ticks[cell+1]
+    @inbounds t2 = ax.ticks[cell+2]
+    r == 0 && return t1
+    r == UNIT && return t2
+    return t1 + (r / UNIT) * (t2 - t1)
+end
+"Value of the axis at a fractional grid coordinate (linear extrapolation outside the range)."
+@inline function axisvalue(ax::GridAxis, u::AbstractFloat)
+    cell = clamp(floor(Int64, u / UNIT), 0, ncells(ax) - 1)
+    @inbounds t1 = ax.ticks[cell+1]
+    @inbounds t2 = ax.ticks[cell+2]
+    return t1 + (u / UNIT - cell) * (t2 - t1)
+end
+
+"""
+    NCube{N}
+
+An n-cube of the grid: integer `corner` (lower corner) and refinement `level` per axis.
+Its edge along axis `d` spans `2^(MAXLEVEL - level[d])` integer steps.
+"""
+struct NCube{N}
+    corner::NTuple{N,Int64}
+    level::NTuple{N,Int8}
+end
+@inline cubesize(nc::NCube{N}) where {N} = ntuple(d -> UNIT >> nc.level[d], Val(N))
+"Key of corner `b` (bit `d-1` of `b` set: upper side along axis `d`)."
+@inline function cornerkey(nc::NCube{N}, b::Integer) where {N}
+    ntuple(d -> nc.corner[d] + (((b >> (d - 1)) & 1) == 1 ? (UNIT >> nc.level[d]) : Int64(0)), Val(N))
+end
+@inline cornersign(::Val{N}, ::Type{FT}, b::Integer) where {N,FT} =
+    SVector{N,FT}(ntuple(d -> ((b >> (d - 1)) & 1) == 1 ? one(FT) : -one(FT), Val(N)))
+
+"Ancestor obtained by coarsening every axis `k` times, or `nothing` above level 0."
+@inline function ancestor(nc::NCube{N}, k::Integer) where {N}
+    minimum(nc.level) >= k || return nothing
+    lev = ntuple(d -> Int8(nc.level[d] - k), Val(N))
+    cor = ntuple(d -> (nc.corner[d] >> (MAXLEVEL - lev[d])) << (MAXLEVEL - lev[d]), Val(N))
+    return NCube{N}(cor, lev)
+end

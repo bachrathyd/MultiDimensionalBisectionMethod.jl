@@ -167,3 +167,25 @@ Results (`benchmarks/adaptive_cost.jl` → `results/adaptive_cost.csv`; error = 
 - Precompilation of the package: 24 s (limit agreed: not much more than 40 s). First 2D solve in a fresh session 0.36 s.
 
 Open in P5: neighbour-consistency indicator, an expensive-f test (delay characteristic equation), a constraint-only region in the cost table, error histograms for the figure.
+
+## 2026-12-08 — ordered constraints, side data, P7 reconstruction (branch `v1`, pushed)
+
+Ordered constraint functions
+- `constraint = (c1, c2, …)`: each function is evaluated only in the cubes that are not entirely infeasible for the previous ones (a generalisation of the existing "constraints first, then f" stage; about 50 lines). A component not yet evaluated at a point is stored as NaN.
+- Measured saving of evaluations of the last (expensive) constraint, constraint-only problem, cheap disc + expensive lobed region (`benchmarks/staged_constraints.jl`): 1–8 % with an initial grid step of 0.5, 25–38 % with steps 0.1 and 0.02. The saving is the part of the initial grid that lies outside the cheap constraint; during refinement almost nothing is saved, because the mesh only follows the feasible set.
+- A short-circuit inside the user's own function (returning a fake negative value) is **not** equivalent: in a cube where the cheap constraint changes sign it creates a false boundary of the expensive one.
+- Result identical to the joint evaluation (test).
+
+Side data
+- `sidedata = s`: `s(x...)` is evaluated, as one threaded batch per stage, at the corner points of the bracketing cubes where every constraint is non-negative, and cached; `getsidedata(m)` returns points and values. Any return type.
+
+P7 reconstruction (`src/reconstruct.jl`, `reconstruct`, `boundaryfacets`)
+- Bottom-up: points on the lowest faces (dimension Nf; sign rule for one equation, Newton on the multilinear interpolant for several), then one point per higher face (fitted point if inside, else mean of its facet points), simplices = chains cube ⊃ … ⊃ lowest face. Shared faces computed once (hash by canonical face key).
+- Mixed sizes (experiment E1): cubes are processed fine to coarse; a coarse face adopts the parts registered by finer cubes. Outcome: watertight in every test, with and without 2:1 balancing; first version without this had 1 056 open facets on the adaptive needle.
+- Near-corner duplicates (E2): cubes kept only by the distance rule have no point on their boundary and produce no simplex; no merging or thin connection is needed. Circle, 6 steps: 700 cubes, of which fewer carry a segment; all point degrees are 2.
+- Exact zero at a grid node: replaced by a tiny positive value, consistently for all faces. Without it the sphere on a symmetric grid had Euler number 8 instead of 2, and the curve on it had 40 over-connected points.
+- Results (`results/reconstruction.txt`): closed curves and surfaces have no boundary facet; Euler number 2 for sphere and needle (uniform and adaptive); adaptive peak curve has exactly its two domain ends; cross x·y = 0 has four ends and one point of degree 4; constraint-only disc has Euler number 1.
+- Cost: about 10× the neighbour-graph connection (sphere, 5 steps: see the first line above; single runs).
+- Tests: 158, all pass.
+
+Not done in P7: clipping of the simplices by pinned constraints (constraint-only disc area 3.32 instead of π); E3 (neighbour graph across levels) only checked for isolated cubes; a part of the solution set that crosses no lowest face of its cube is not represented; speed.

@@ -51,3 +51,9 @@ Plan: [plan.md](plan.md) §3. Updated: 2026-12-08.
 - §7.6 results: Table of evaluations and error, adaptive vs uniform, four problems.
 - §4: sentence on periodic parameters (modulo wrap of the neighbour check and of the connection). Appendix example still to add.
 - PDF builds, 51 pages in review layout, no undefined references.
+
+**2026-12-08 — §8 written from the implementation**
+- §8 now describes the implemented bottom-up construction (differs from the plan, which fitted every face independently and accepted by distance): sign rule on edges, multilinear roots on lowest faces of several equations, mean of facet points as fallback, cone structure, shared faces, coarse faces adopting the parts of finer neighbours, convention for exact zeros at grid nodes.
+- Table of reconstructions with boundary counts and Euler numbers.
+- To add: figure 12 and 13, clipping by constraints, cost comparison, side data and ordered constraints (one paragraph each in §5 / §9).
+- PDF: 54 pages in review layout, no undefined references.

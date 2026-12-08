@@ -17,6 +17,7 @@ using PrecompileTools: @setup_workload, @compile_workload
             checkneighbour!(m; neighbourmode=:facing)
             triangulation(connect(m))
             connect(m; mode=:touching)
+            boundaryfacets(reconstruct(m))
             getinterpolatedsolution(m); getinterpolatedgradient(m); getevaluatedpoints(m)
             getcubeerror(m); getcubelevel(m)
             sprint(show, m)

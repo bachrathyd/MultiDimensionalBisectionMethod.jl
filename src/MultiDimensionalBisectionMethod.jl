@@ -14,7 +14,7 @@ using LinearAlgebra
 
 export MDBM_Problem, GridAxis, NCube,
     solve!, interpolate!, refine!, checkneighbour!,
-    connect, triangulation,
+    connect, triangulation, reconstruct, boundaryfacets, Reconstruction,
     getinterpolatedsolution, getinterpolatedgradient,
     getevaluatedpoints, getevaluatedfunctionvalues, getevaluatedconstraintvalues,
     getcubeerror, getcubelevel, getsidedata, recreate
@@ -27,6 +27,7 @@ include("neighbours.jl")
 include("connect.jl")
 include("solve.jl")
 include("output.jl")
+include("reconstruct.jl")
 include("precompile.jl")
 
 end

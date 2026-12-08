@@ -7,42 +7,40 @@
 \subsection{Why the neighbour graph fails for mixed sizes}
 \label{sec:recon_why}
 
-% PLAN: a large n-cube with 2^{n-1} small neighbours across one face: its single point would have to be joined
-%   to several points; 4-cycles no longer exist around an (n-2)-face shared by n-cubes of different size;
-%   one figure panel (part of Fig. 13). Conclusion: the connection must be built inside each n-cube from data that
-%   both sides of a face compute identically.
+The connection of Section~\ref{sec:connection} joins the interpolated points of neighbouring n-cubes. It has three weaknesses: it needs a neighbour search; a point accepted outside its own n-cube (Section~\ref{sec:interp}) doubles the point of the n-cube it lies in; and with n-cubes of different sizes a large n-cube has several small neighbours across one face, so that neither the edges nor the triangles are defined in an obvious way.
+The construction below uses no neighbour and no point outside its n-cube. It works on the faces of an n-cube, which neighbouring n-cubes share.
 
-\subsection{Face hierarchy}
+\subsection{Points on the faces}
 \label{sec:recon_faces}
 
-% PLAN: lead-in: the hyperplane fit of Section 3.2 needs only the corner values of a cube of any dimension,
-%   so it applies unchanged to the faces of a bracketing n-cube; no new function evaluation.
+A $k$-face of an n-cube, $k=\neqn,\dots,\npar$, has $k$ free coordinates and $2^k$ corners; the n-cube is its own $\npar$-face.
+The solution set has dimension $\ddim=\npar-\neqn$ and meets a $k$-face generically in a set of dimension $k-\neqn$: in points for $k=\neqn$.
+The points are defined from the lowest faces upwards.
 
-An n-cube has $2^{q}\binom{\npar}{q}$ faces of dimension $\npar-q$, each obtained by fixing $q$ coordinates at $\xi_j=\pm1$.
-On a face with the set $F$ of free coordinates, $\abs{F}=\npar-q$, the fit of Section~\ref{sec:interp_order1} is applied to the $2^{\npar-q}$ corner values of the face in the free coordinates,
+\paragraph{Lowest faces, $k=\neqn$}
+For one equation the lowest face is an edge. It carries a point if the two end values have different signs, a zero counting as positive, and the point is the root of the linear interpolant.
+For $\neqn>1$ the point is the root, inside the face, of the multilinear interpolant of the $2^{\neqn}$ corner values of the $\neqn$ equations,
 \begin{equation}
-  \vxi^{*}_{F} = -\mG_F\left(\mG_F^{\T}\mG_F\right)^{-1}\vfbar_F , \qquad \mG_F\in\R^{(\npar-q)\times\neqn} ,
-  \label{eq:face_point}
+  \sum_{\alpha=1}^{2^{\neqn}}\vf_\alpha\prod_{j\ \mathrm{free}}\frac{1+\sigma_{\alpha j}\,\xi_j}{2} = \vzero , \qquad \sigma_{\alpha j}=\pm1 ,
+  \label{eq:multilinear}
 \end{equation}
-and the fixed coordinates keep their values $\pm1$.
-The point is accepted by the test~\eqref{eq:accept}.
-The recursion starts from the n-cube ($q=0$), descends from an accepted face to its sub-faces, and stops at the faces of dimension $\neqn$, on which the linear model has a single zero: a point of the manifold on that face.
-% CODE: interpsubcubesolution!: T11pinvmaker(Val(Nfree)) per face; recursion while Nfree > Nf; the acceptance norm is
-%   taken over all n coordinates including the fixed +-1 ones; active constraints are not counted in the stop rule.
-% PLAN: the gradients fitted on a face are confined to the face; they are not used further (state why).
-% PLAN: faces of dimension below m cannot carry a point generically; remark on m = 0 and on active constraints.
+found by Newton's iteration started from the root of the linear fit~\eqref{eq:xistar} of the face.
+The multilinear interpolant, unlike independent linear fits of the faces, is continuous across the common boundary of two faces; a root can therefore not fall between two faces, each of which places it in the other.
+An exact zero at a grid node is replaced by a positive value of $10^{-12}$ times the largest magnitude of that component; this is the same convention as for one equation, it is identical for all faces that contain the node, and it moves a root that lies exactly on the boundary of several faces into one of them.
+
+\paragraph{Higher faces, $k>\neqn$}
+A face carries a point only if at least one of its $2k$ facets carries one. The point is the solution point~\eqref{eq:xistar} of the linear fit of the face if it lies in the face, otherwise the mean of the points of its facets.
+For $k=\npar$ this is the point of the n-cube; an n-cube that was kept by the distance rule of Section~\ref{sec:interp} but has no point on its boundary contributes nothing.
 
 \subsection{Simplices from chains of faces}
-\label{sec:recon_simplices}
+\label{sec:recon_chains}
 
-% PLAN: a chain  cube > (n-1)-face > ... > m-face  of accepted points has d + 1 = n - m + 1 members and is one
-%   d-simplex of the reconstruction. Curve (d = 1): segments from the cube point to the points on its (n-1)-faces.
-%   Surface (d = 2): triangles cube point - face point - edge point. The chains are the root-to-leaf paths of the
-%   tree of accepted points (PositionTree / extract_paths in the code).
-% PLAN: branching: a cube with more than two accepted face points (curve) yields the extra segments automatically.
-% PLAN: key figure (Fig. 12): line in a square, surface in a cube, tesseract schematic, with cube-level,
-%   face-level and edge-level points.
-% TODO(measure): number of simplices and run time against the classic connection of Section 6.
+Every chain of nested faces that all carry a point,
+\begin{equation}
+  F_{\npar}\supset F_{\npar-1}\supset\dots\supset F_{\neqn} , \qquad \dim F_k=k ,
+\end{equation}
+gives one simplex with the $\ddim+1$ points of its faces as vertices: a segment from the point of the n-cube to a point on one of its facets for a curve in the plane, a triangle (n-cube, facet, edge) for a surface in three dimensions.
+The simplices of an n-cube form a cone over the simplices of its facets. Where the solution set branches inside an n-cube, more than two facets carry points and the cone has as many branches.
 
 \begin{figure}[t]
   \centering
@@ -55,21 +53,50 @@ The recursion starts from the n-cube ($q=0$), descends from an accepted face to 
 \subsection{Shared faces and mixed sizes}
 \label{sec:recon_shared}
 
-% PLAN: a face shared by two equal-size n-cubes has the same corner values from both sides, hence the same face
-%   point: computed once and cached under the key (corner index, size, mask of fixed coordinates).
-% PLAN: coarse-fine face: the coarse face point and the fine face points differ (hanging faces). Options to be
-%   compared in experiment E1: (i) leave the gap, (ii) the coarse side adopts the fine face points,
-%   (iii) enforce the 2:1 rule and split the coarse face. The text follows the outcome.
-% TODO(measure): gap versus cube size; pay-off of the face cache in n = 3, 4.
+A face is identified by its lower corner, its extent along its free coordinates and the set of its free coordinates; this key is the same from every n-cube that contains the face, and the point of a face is computed once and stored in a hash table.
+Two n-cubes of the same size therefore use the same points on their common face, and their simplices join without a gap.
 
-\subsection{Artefacts}
+For n-cubes of different sizes the n-cubes are processed from the finest to the coarsest level, and a coarse n-cube adopts what the finer n-cubes have put on its faces:
+\begin{itemize}
+  \item a lowest face of which a half-size part has already been used by a finer n-cube is replaced by its parts; a part whose corner values are all known is computed, and a part without data takes the root of the coarse face if that root lies in it;
+  \item a higher face of which a half-size part has been registered by a finer n-cube is replaced by its registered parts, in the chains and in the mean that defines the point of the containing face.
+\end{itemize}
+The coarse n-cube then ends in exactly the simplices that its finer neighbours have on the common face. No function value is computed in the reconstruction.
+% PLAN: argument why the unregistered parts of a facet carry no part of the solution set (a finer n-cube behind
+%   such a part would bracket it); what happens if that n-cube was lost.
+
+\subsection{Results and artefacts}
 \label{sec:recon_artefacts}
 
-% PLAN: an accepted point outside its n-cube gives a hair-like spur in this reconstruction (instead of the loop
-%   of the classic graph); filtering rule and how to tell a spur from a true branch; sharp corners (|x| - y);
-%   two neighbouring n-cubes that both accept a point near a common corner (experiment E2: merge / join / keep).
-% PLAN: comparison with the neighbour graph across levels (experiment E3).
-% TODO(measure): spur and loop counts, segment-length statistics on the circle, branching and corner problems.
+\begin{table}[t]
+  \centering
+  \caption{Reconstruction of the test problems: number of n-cubes, points and simplices; number of facets of the simplicial complex that belong to one simplex only (its boundary); Euler number $V-E+F$ of the surfaces.}
+  \label{tab:recon}
+  \begin{tabular}{lrrrrl}
+    \hline
+    Problem & n-cubes & points & simplices & boundary & Euler \\
+    \hline
+    circle, 6 uniform steps                                  & 700     & 1\,016  & 1\,016   & 0   & -- \\
+    sphere, 5 uniform steps                                  & 23\,048 & 76\,922 & 153\,840 & 0   & 2 \\
+    curve sphere $\cap$ plane in 3D, 5 uniform steps         & 540     & 638     & 660      & 0   & -- \\
+    curve with a peak~\eqref{eq:bump}, adaptive, $10^{-4}$   & 936     & 1\,431  & 1\,430   & 2   & -- \\
+    needle, adaptive, $3\cdot10^{-3}$                        & 3\,976  & 13\,626 & 27\,248  & 0   & 2 \\
+    cross $xy=0$, 4 uniform steps                            & 133     & 257     & 256      & 4   & -- \\
+    disc $1-x^2-y^2\ge0$, constraint only, adaptive          & 2\,372  & 9\,849  & 19\,264  & 432 & 1 \\
+    \hline
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:recon} lists the reconstructions of the test problems of Section~\ref{sec:adaptive_results} and of three further ones.
+The closed curves and surfaces have no boundary, for uniform and for mixed sizes, with and without level balancing, and the surfaces have the Euler number 2 of a sphere.
+The two boundary points of the curve with a peak are its two ends on the boundary of $\dom$, the four of the cross are its four ends, and the branch point of the cross is a point with four segments.
+The sphere and the curve on it are posed on a mesh that has nodes exactly on the solution, $(\pm1,0,0),\dots$; without the convention for exact zeros the sphere has the Euler number 8, one unit for each of the six nodes.
+For the constraint-only problem the simplices fill the bracketing n-cubes ($\neqn=0$, the lowest faces are the corners); the n-cubes cut by the boundary are not clipped, so the area of the triangles, 3.32, exceeds $\pi$.
+% PLAN: clipping of the simplices by the pinned constraints (Section 5); comparison of the cost with the neighbour
+%   graph (sphere, 5 steps: 0.42 s against 0.03 s for edges and triangles; single run, 1 thread); remaining
+%   artefacts: coincident points at near-zero node values; a part of the solution set inside an n-cube that crosses
+%   no lowest face is not represented.
+% SOURCE: paper/benchmarks/reconstruction.jl -> results/reconstruction.txt; tests "reconstruction inside the n-cubes".
 
 \begin{figure}[t]
   \centering

@@ -1,7 +1,7 @@
 import MultiDimensionalBisectionMethod as MDBM
 using MultiDimensionalBisectionMethod: MDBM_Problem, GridAxis, solve!, interpolate!, refine!, checkneighbour!,
     connect, triangulation, getinterpolatedsolution, getinterpolatedgradient, getevaluatedpoints,
-    getevaluatedfunctionvalues, getcubeerror, getcubelevel, getsidedata, recreate
+    getevaluatedfunctionvalues, getcubeerror, getcubelevel, getsidedata, recreate, reconstruct, boundaryfacets
 using Test, LinearAlgebra, StaticArrays
 
 nsphere(x...) = norm(x) - 1.0
@@ -255,6 +255,73 @@ end
         # no mixed term x*y: the residual of the linear fit vanishes in every cube
         m = solve!(MDBM_Problem(f, axb), 5; verbosity=0, refinementratio=0.5, abstol=1e-4, errorindicator=:residual)
         @test all(==(0), getcubelevel(m))
+    end
+end
+
+@testset "reconstruction inside the n-cubes" begin
+    function euler(R)
+        E = Set{NTuple{2,Int}}()
+        for s in R.simplices, (a, b) in ((1, 2), (1, 3), (2, 3))
+            push!(E, minmax(s[a], s[b]))
+        end
+        length(unique(Iterators.flatten(R.simplices))) - length(E) + length(R.simplices)
+    end
+    degrees(R) = (d = zeros(Int, length(R.points)); foreach(s -> foreach(i -> d[i] += 1, s), R.simplices); d)
+    @testset "closed curve" begin
+        m = solve!(MDBM_Problem(nsphere, ax2), 6; verbosity=0)
+        R = reconstruct(m)
+        @test R isa MDBM.Reconstruction{2,NTuple{2,Float64}}
+        @test isempty(boundaryfacets(R))
+        @test all(==(2), degrees(R))                               # one closed polygon, no spur
+        @test maximum(p -> abs(hypot(p...) - 1), R.points) < 4e-5
+        @test length(unique(R.cube)) < length(m.ncubes)            # cubes kept only by the distance rule carry no segment
+        @test sprint(show, R) == "Reconstruction: $(length(R.points)) points, $(length(R.simplices)) simplices of dimension 1"
+    end
+    @testset "closed surface, also with a grid node exactly on it" begin
+        R = reconstruct(solve!(MDBM_Problem(nsphere, ax3), 3; verbosity=0))     # (±1,0,0) … are grid nodes with f = 0
+        @test isempty(boundaryfacets(R))
+        @test euler(R) == 2
+        @test maximum(p -> abs(norm(p) - 1), R.points) < 5e-3
+    end
+    @testset "closed curve of codimension 2 in 3D" begin
+        R = reconstruct(solve!(MDBM_Problem((x, y, z) -> (norm((x, y, z)) - 1.0, z - 0.3x), ax3), 5; verbosity=0))
+        @test isempty(boundaryfacets(R))
+        @test all(==(2), degrees(R))                               # also at the grid nodes (0, ±1, 0) lying on the curve
+        @test maximum(p -> abs(norm(p) - 1), R.points) < 1e-3
+    end
+    @testset "adaptive curve: coarse cubes end in the points of their finer neighbours" begin
+        f(x, y) = y - 0.3 * sin(3x) - 0.8 * exp(-40 * (x - 0.31)^2)
+        m = solve!(MDBM_Problem(f, [-2.0:0.5:2.0, -2.0:0.5:2.0]), 80; verbosity=0, refinementratio=0.5, abstol=1e-4, selection=:count)
+        R = reconstruct(m)
+        ends = boundaryfacets(R)
+        @test length(ends) == 2                                    # only where the curve leaves the domain
+        @test sort([R.points[e[1]][1] for e in ends]) == [-2.0, 2.0]
+        @test maximum(degrees(R)) == 2
+    end
+    @testset "adaptive surface is watertight with and without level balancing" begin
+        needle(x, y, z) = sqrt(x^2 + (4y)^2 + (4z)^2) - 1.0
+        for bal in (1, 0)
+            m = solve!(MDBM_Problem(needle, [-2.0:0.5:2.0 for _ in 1:3]), 80; verbosity=0, refinementratio=0.5, abstol=1e-2,
+                selection=:count, maxleveldiff=bal)
+            @test length(unique(getcubelevel(m))) > 1
+            R = reconstruct(m)
+            @test isempty(boundaryfacets(R))
+            @test euler(R) == 2
+        end
+    end
+    @testset "branching and constraint-only region" begin
+        R = reconstruct(solve!(MDBM_Problem((x, y) -> x * y, [-1.05:0.5:1.0, -1.05:0.5:1.0]), 4; verbosity=0))
+        @test length(boundaryfacets(R)) == 4                       # the four ends of the cross
+        @test maximum(degrees(R)) == 4                             # the branch point
+        md = solve!(MDBM_Problem(nothing, ax2; constraint=(x, y) -> 1 - x^2 - y^2), 40; verbosity=0, refinementratio=0.5, abstol=1e-3)
+        R = reconstruct(md)
+        @test R isa MDBM.Reconstruction{3}
+        @test euler(R) == 1                                        # a disc: no hole at the coarse-fine joins
+        area = sum(R.simplices) do s
+            (a, b, c) = (R.points[s[1]], R.points[s[2]], R.points[s[3]])
+            abs((b[1] - a[1]) * (c[2] - a[2]) - (c[1] - a[1]) * (b[2] - a[2])) / 2
+        end
+        @test pi < area < 1.1 * pi                                 # boundary cubes are not clipped
     end
 end
 

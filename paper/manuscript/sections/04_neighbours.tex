@@ -9,7 +9,7 @@ For $\ddim=0$ there is nothing to continue from.
 One sweep of the neighbour check takes a set of bracketing n-cubes (the front), generates candidate n-cubes next to them, removes the candidates that lie outside $\dom$ or have been examined before, evaluates the missing corner values, and applies the selection rule of Section~\ref{sec:interp} to the rest.
 The accepted candidates are added to the bracketing n-cubes and form the next front.
 The sweeps are repeated until the front is empty.
-On a periodic parameter the candidates that leave $\dom$ on one side re-enter on the other.
+A parameter can be declared periodic (an angle on $[-\pi,\pi]$, a phase): the integer index of a candidate that leaves $\dom$ on one side is then taken modulo the number of grid cells, so that it re-enters on the other side, and a closed solution set is followed and connected across the seam.
 
 \subsection{Neighbourhoods}
 \label{sec:neighbours_types}

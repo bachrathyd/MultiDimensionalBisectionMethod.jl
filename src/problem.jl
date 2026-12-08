@@ -8,12 +8,27 @@ noutputs(y) = y === nothing ? 0 : length(y)
 struct CubeData{N,Nfc,FT,NL}
     "interpolated point in the local coordinate ξ ∈ [-1,1]^N of the cube"
     p::SVector{N,FT}
-    "gradients (columns) of the fitted functions and active constraints with respect to ξ"
+    "mean of the corner values = value of the fitted linear model at the cube centre"
+    fbar::SVector{Nfc,FT}
+    "gradients (columns) of the fitted linear models with respect to ξ"
     g::SMatrix{N,Nfc,FT,NL}
-    "interpolated point of the parent cube, expressed in the ξ of this cube (NaN: none)"
+    "equations and pinned constraints that determine the point"
+    active::SVector{Nfc,Bool}
+    "interpolated point of the parent cube in the ξ of this cube (NaN: no parent)"
     parent::SVector{N,FT}
+    "linear model of the parent cube expressed in the ξ of this cube (NaN: no parent)"
+    pfbar::SVector{Nfc,FT}
+    pg::SMatrix{N,Nfc,FT,NL}
+    "error indicator of the parent cube (NaN: no parent)"
+    perr::FT
     "error indicator in physical units"
     err::FT
+end
+function blankdata(::Val{N}, ::Val{Nfc}, ::Type{FT}) where {N,Nfc,FT}
+    nanv = SVector{N,FT}(ntuple(_ -> FT(NaN), Val(N)))
+    nanf = SVector{Nfc,FT}(ntuple(_ -> FT(NaN), Val(Nfc)))
+    z = zero(SMatrix{N,Nfc,FT,N * Nfc})
+    CubeData{N,Nfc,FT,N * Nfc}(zero(SVector{N,FT}), nanf, z, zero(SVector{Nfc,Bool}), nanv, nanf, z, FT(NaN), FT(NaN))
 end
 
 struct StepLog
@@ -43,6 +58,8 @@ struct MDBM_Core{N,Nf,Nc,Nfc,NL,FT,AX}
     clevel::SVector{Nc,FT}
     log::Vector{StepLog}
 end
+
+blankdata(::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}) where {N,Nf,Nc,Nfc,NL,FT} = blankdata(Val(N), Val(Nfc), FT)
 
 """
     MDBM_Problem(f, axes; constraint = nothing, vectorized = nothing,
@@ -89,8 +106,7 @@ function MDBM_Core(::Val{N}, ::Val{nf}, ::Val{nc}, ::Type{FT}, ax, level_f, leve
     nfc = nf + nc
     initial = vec([NCube{N}(ntuple(d -> Int64(I[d] - 1) << MAXLEVEL, N), ntuple(d -> Int8(0), N))
                    for I in CartesianIndices(ntuple(d -> ncells(ax[d]), N))])
-    T = CubeData{N,nfc,FT,N * nfc}
-    blank = T(zero(SVector{N,FT}), zero(SMatrix{N,nfc,FT,N * nfc}), SVector{N,FT}(ntuple(_ -> FT(NaN), N)), FT(NaN))
+    blank = blankdata(Val(N), Val(nfc), FT)
     fl = level_f === nothing ? zero(SVector{nf,FT}) : tosv(Val(nf), FT, level_f)
     cl = level_c === nothing ? zero(SVector{nc,FT}) : tosv(Val(nc), FT, level_c)
     MDBM_Core{N,nf,nc,nfc,N * nfc,FT,typeof(ax)}(ax,

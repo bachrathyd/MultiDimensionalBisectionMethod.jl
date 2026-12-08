@@ -21,14 +21,14 @@ open(joinpath(@__DIR__, "results", "adaptive_rules.csv"), "w") do io
             length(m.ncubes), length(m.fcache), maximum(abs.(f.(x, y))), minimum(lv), maximum(lv), count(==(0), deg), t)
         println(io, s); println(s)
     end
-    row(:parent, :minmax, 0.5, 1)                     # compile
-    for k in (4, 6, 8, 10)
-        row(:parent, :minmax, 1.0, k; uniform=true)
+    row(:model, :minmax, 0.5, 1)                      # compile
+    for k in (4, 5, 6, 7, 8, 10)
+        row(:model, :minmax, 1.0, k; uniform=true)
     end
-    for ind in (:parent, :residual, :max), sel in (:minmax, :meanmax, :count), r in (0.5,)
-        row(ind, sel, r, 60)
+    for ind in (:model, :parent, :max), sel in (:count,)
+        row(ind, sel, 0.5, 80)
     end
     for r in (0.2, 0.8)
-        row(:parent, :count, r, 60)
+        row(:model, :count, r, 80)
     end
 end

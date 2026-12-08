@@ -128,3 +128,42 @@ Bug found and fixed: in adaptive runs the neighbour check could add a coarse cub
 Differences from v0.2.2 behaviour: constrained circle 314 cubes / 1 198 evaluations instead of 310 / 1 177 (new pinning rule).
 
 Not done yet: order-2 interpolation, level balancing (2:1), dense start / strategies, predictive refinement, in-cube reconstruction, Bézier, plot recipes, `axesextend!`, non-memoized mode, time prediction, examples port (`examples/` still uses the old API), README/docs.
+
+## 2026-12-08 — branch review
+
+Fetched `origin`. Every branch is fully contained in `master` (`contour_levels`, `errore_based_refinement`, `orderedset_memo`, `subcube_interp`, `vectorized-eval`, `Ncube_creation`, `Remaster_NumFOCUS`) except one:
+
+- `origin/backup/ifac-tutorial-2026-02` — 3 commits not in `master` (2026-02-08 … 2026-11-20). No change to the core sources. Contains: `DOCS.md` (API and feature overview: periodic axes, vector-valued axes, sub-cube paths, `axesextend!`, contour levels, examples gallery), `tex_docs/README.md` (the referenced `main.tex` is not in the branch), `examples/double_constraint.jl` (sphere in 3D with two constraints), `examples/milling_stability_chart.jl` and `examples/milling_simulation` (unfinished, with TODOs), Nyquist / argument-principle examples (differ from the versions in `master`), scratch scripts in `src/` (`Mathieu_stab_chart.jl`, `Ncirc_stab_test.jl`, `temp_escooter.jl`).
+- One local stash on `errore_based_refinement`: two signature fixes that are already in `master`.
+
+Used from it: the double-constraint case and the vector-valued axis are now tests of the new package; `DOCS.md` is the starting point for the new guide (P9); the examples go into the example port (P12).
+
+## 2026-12-08 — P5 adaptivity (branch `v1`, pushed)
+
+Implemented
+- Error indicator `:model` (new default): largest difference inside the cube between the parent's and the cube's linear model, as a distance, divided by 4. Each child stores its parent's point, linear model and indicator. Indicators `:residual` (the naive corner-residual estimate), `:parent`, `:max` remain selectable.
+- Safeguard `inheritederror = 0.25`: a cube's indicator is at least a quarter of its parent's.
+- Level balancing in `refine!`: `maxleveldiff = 1` (2:1 grading over face, edge and corner neighbours, hash lookups through ancestors), `globalleveldiff`.
+- Tests: 120, all pass. New: tolerance met with < 40 % of the uniform evaluations; each safeguard alone suffices, none fails; 2:1 grading; uniform curvature gives exactly the uniform mesh; sphere in 3D with two constraints; vector-valued axis; continuation from one cube across a periodic axis.
+
+Results (`benchmarks/adaptive_cost.jl` → `results/adaptive_cost.csv`; error = largest |f|/‖∇f‖ at the interpolated points, exact gradient; ρ = 0.5 by count; 1 thread)
+
+| Problem | tolerance | adaptive: evaluations, error | uniform with at most that error |
+|---|---|---|---|
+| curve with a peak (2D) | 1e-3 | 1 212, 9.2e-4 | 4 865 (6 steps), 5.0e-4 |
+| | 1e-4 | 3 390, 1.3e-4 | 9 721 (7 steps), 1.3e-4 |
+| | 1e-5 | 12 757, 9.8e-6 | 38 620 (9 steps), 7.8e-6 |
+| circle | 1e-4 | 2 581, 3.1e-5 | identical mesh (6 steps) |
+| sphere | 1e-3 | 70 623, 9.8e-4 | 70 823 (5 steps), 2.5e-4; 4 steps give 1.02e-3 with 16 581 |
+| needle ellipsoid (3D) | 1e-3 | 30 853, 9.5e-4 | 56 617 (5 steps), 9.5e-4 |
+
+- Equal largest error with 2.9–3.0× fewer evaluations on the peak curve and 1.8× on the needle; no gain and no loss where the curvature is uniform. The sphere row shows the unfavourable case: a tolerance just below what a uniform level reaches forces almost a whole extra level.
+- Tolerance met within a factor 1.3 except at the coarsest setting on the peak curve (tolerance 1e-2 → 1.6e-2).
+- True error / indicator over cubes with a parent (peak curve, 1e-4): at most 1.3, median 0.44.
+- Without safeguards the `:model` indicator stops 9× too early on the flank of the peak (curvature changes sign inside the parent). Either safeguard alone fixes it.
+- All three selection rules give the same final mesh; steps: by count 9, min–max 15, mean–max 21.
+- Balancing changed the evaluation count in one run only; it costs time (sphere, 1e-3: 0.57 s with, 0.28 s without).
+- 35 % of the accepted cubes of the peak-curve run hold a point outside their own cube (`ncubetolerance = 0.5`); this is the duplicate-point issue for the reconstruction phase.
+- Precompilation of the package: 24 s (limit agreed: not much more than 40 s). First 2D solve in a fresh session 0.36 s.
+
+Open in P5: neighbour-consistency indicator, an expensive-f test (delay characteristic equation), a constraint-only region in the cost table, error histograms for the figure.

@@ -97,6 +97,15 @@ end
         @test minimum(x .- y) > -1e-3 && minimum(x .+ y) > -1e-3
         @test minimum(abs.(x .- y)) < 1e-6 && minimum(abs.(x .+ y)) < 1e-6
     end
+    @testset "sphere in 3D with two constraints: faces, edge and corner points" begin
+        m = solve!(MDBM_Problem((x, y, z) -> x^2 + y^2 + z^2 - 4.0, [-3.0:3.0, -3.0:3.0, -3.0:3.0]; constraint=(x, y, z) -> (x, y)), 4; verbosity=0)
+        x, y, z = getinterpolatedsolution(m)
+        @test minimum(x) > -1e-3 && minimum(y) > -1e-3
+        @test maximum(abs.(sqrt.(x .^ 2 .+ y .^ 2 .+ z .^ 2) .- 2.0)) < 2e-2
+        @test count(i -> abs(x[i]) < 1e-9 && y[i] > 0.1, eachindex(x)) > 5      # pinned to x = 0
+        @test count(i -> abs(y[i]) < 1e-9 && x[i] > 0.1, eachindex(x)) > 5      # pinned to y = 0
+        @test count(i -> abs(x[i]) < 1e-9 && abs(y[i]) < 1e-9, eachindex(x)) >= 2   # (0, 0, ±2)
+    end
     @testset "constraint-only problem" begin
         m = solve!(MDBM_Problem(nothing, ax2; constraint=(x, y) -> 1 - x^2 - y^2), 5; verbosity=0,
             refinementratio=0.5, abstol=1e-3)
@@ -125,6 +134,15 @@ end
           length(solve!(MDBM_Problem(f, axn), 6; verbosity=0, neighbourmode=:signchange).fcache)
 end
 
+@testset "axis with vector-valued ticks" begin
+    # solution along the edges of a triangle: the first parameter runs along the polygon
+    tri = [[-1.0, 1.0], [-1.0, -1.0], [1.5, -0.5], [-1.0, 1.0]]
+    m = solve!(MDBM_Problem((v, r) -> norm(v) - r, (GridAxis(tri, :v), :r => 0.9:0.3:1.8)), 5; verbosity=0, ncubetolerance=0.0)   # points inside their cubes: no extrapolation across a vertex
+    v, r = getinterpolatedsolution(m)
+    @test !isempty(v) && eltype(v) == Vector{Float64}
+    @test maximum(abs.(norm.(v) .- r)) < 1e-2
+end
+
 @testset "periodic axis" begin
     f(φ, r) = r - 1.5 - 0.3 * cos(φ)
     axp = (GridAxis(range(0, 2π; length=9), :φ; periodic=true), GridAxis(0.0:0.5:3.0, :r))
@@ -136,32 +154,73 @@ end
         deg[b] += 1
     end
     @test count(==(1), deg) == 0                            # closed through the periodic boundary
+    # continuation from a single cube: the neighbour check wraps around the periodic axis
+    full = solve!(MDBM_Problem(f, axp), 3; verbosity=0, neighbourcheck=:never)
+    one = MDBM_Problem(f, axp)
+    interpolate!(one)
+    for _ in 1:3
+        refine!(one)
+        interpolate!(one)
+    end
+    for v in (one.ncubes, one.data, one.fitted)
+        deleteat!(v, 2:length(v))
+    end
+    empty!(one.visited)                                     # forget what has been examined
+    push!(one.visited, one.ncubes[1])
+    checkneighbour!(one; neighbourmode=:facing)             # the kept cube may have no face with a sign change
+    @test Set(one.ncubes) == Set(full.ncubes)
 end
 
 @testset "adaptive refinement" begin
-    @testset "stops at the tolerance" begin
-        m = solve!(MDBM_Problem(nsphere, ax2), 12; verbosity=0, refinementratio=0.5, abstol=1e-4)
-        @test radius_err(m) < 1e-4
-        @test length(m.ncubes) < 2704
-    end
     f(x, y) = y - 0.3 * sin(3x) - 0.8 * exp(-40 * (x - 0.31)^2)       # locally sharp bump
+    df(x, y) = hypot(0.9 * cos(3x) - 64 * (x - 0.31) * exp(-40 * (x - 0.31)^2), 1.0)
     axb = [-2.0:0.5:2.0, -2.0:0.5:2.0]
-    @testset "mixed cube sizes: $sel, $ind" for sel in (:minmax, :meanmax, :count), ind in (:parent, :max)
-        m = solve!(MDBM_Problem(f, axb), 60; verbosity=0, refinementratio=0.5, abstol=1e-4, selection=sel, errorindicator=ind)
+    maxdist(m) = ((x, y) = getinterpolatedsolution(m); maximum(abs.(f.(x, y)) ./ df.(x, y)))
+    function leveljump(m)
         lv = getcubelevel(m)
-        @test maximum(lv) - minimum(lv) >= 3
-        x, y = getinterpolatedsolution(m)
-        @test maximum(abs.(f.(x, y))) < 1e-2
-        @test length(unique(m.ncubes)) == length(m.ncubes)
-        s = Set(m.ncubes)
-        @test !any(nc -> MDBM.coveredbycoarser(s, nc), m.ncubes)      # no cube lies inside another one
-        @test length(m.ncubes) == 1246                                 # every rule ends in the same mesh
-        deg = zeros(Int, length(m.ncubes))
-        for (a, b) in connect(m; mode=:touching)
-            deg[a] += 1
-            deg[b] += 1
+        maximum(e -> abs(lv[e[1]] - lv[e[2]]), connect(m; mode=:touching))
+    end
+    @testset "model indicator meets the tolerance with fewer evaluations than uniform" begin
+        uni = solve!(MDBM_Problem(f, axb), 7; verbosity=0)
+        ncubes = Int[]
+        for sel in (:minmax, :meanmax, :count)
+            m = solve!(MDBM_Problem(f, axb), 80; verbosity=0, refinementratio=0.5, abstol=1e-4, selection=sel)
+            @test maxdist(m) < 1.5e-4
+            @test maxdist(m) < 1.01 * maxdist(uni)
+            @test length(m.fcache) < 0.4 * length(uni.fcache)
+            lv = getcubelevel(m)
+            @test maximum(lv) - minimum(lv) >= 2
+            @test length(unique(m.ncubes)) == length(m.ncubes)
+            s = Set(m.ncubes)
+            @test !any(nc -> MDBM.coveredbycoarser(s, nc), m.ncubes)      # no cube lies inside another one
+            @test leveljump(m) <= 1                                        # 2:1 grading
+            deg = zeros(Int, length(m.ncubes))
+            for (a, b) in connect(m; mode=:touching)
+                deg[a] += 1
+                deg[b] += 1
+            end
+            @test count(==(0), deg) == 0
+            push!(ncubes, length(m.ncubes))
         end
-        @test count(==(0), deg) == 0
+        @test allequal(ncubes)                                             # the rule changes the path, not the result
+    end
+    @testset "safeguards" begin
+        ad(; kw...) = solve!(MDBM_Problem(f, axb), 80; verbosity=0, refinementratio=0.5, abstol=1e-4, selection=:count, kw...)
+        # without any safeguard one accidental agreement with the parent stops the refinement too early
+        @test maxdist(ad(inheritederror=0.0, maxleveldiff=0)) > 5e-4
+        # either safeguard alone is enough here
+        @test maxdist(ad(inheritederror=0.0)) < 1.5e-4
+        @test maxdist(ad(maxleveldiff=0)) < 1.5e-4
+        par = solve!(MDBM_Problem(f, axb), 80; verbosity=0, refinementratio=0.5, abstol=1e-4, selection=:count, errorindicator=:parent)
+        @test maxdist(par) < 1.5e-4
+        m = solve!(MDBM_Problem(f, axb), 80; verbosity=0, refinementratio=0.5, abstol=1e-2, selection=:count, globalleveldiff=2)
+        lv = getcubelevel(m)
+        @test maximum(lv) - minimum(lv) <= 2
+    end
+    @testset "uniform curvature: adaptive equals uniform" begin
+        a = solve!(MDBM_Problem(nsphere, ax2), 80; verbosity=0, refinementratio=0.5, abstol=1e-4)
+        u = solve!(MDBM_Problem(nsphere, ax2), 6; verbosity=0)
+        @test Set(a.ncubes) == Set(u.ncubes) && length(a.fcache) == length(u.fcache)
     end
     @testset "corner residual is blind to f = y - g(x)" begin
         # no mixed term x*y: the residual of the linear fit vanishes in every cube
@@ -206,7 +265,7 @@ end
     m = MDBM_Problem((x, y, z) -> (norm((x, y, z)) - 1.0, z - 0.3x), ax3; constraint=(x, y, z) -> x + 2)
     solve!(m, 2; verbosity=0)
     opt = MDBM.FitOptions()
-    nanp = SVector(NaN, NaN, NaN)
+    nanp = MDBM.blankdata(m.core)
     @test (@inferred MDBM.fitcube(m.core, m.ncubes[1], nanp, opt)) isa Tuple
     @test (@inferred MDBM.facesignchange(m.core, m.ncubes[1], 1, true)) isa Bool
     @test (@inferred getinterpolatedsolution(m, 1)) isa NTuple{3,Float64}

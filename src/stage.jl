@@ -10,8 +10,19 @@ Options of the in-cube interpolation.
 - `constraintpinning`: `:infeasible` pins the point to `c = 0` only if the fitted point of
   the equations violates the constraint; `:mixed` pins it in every cube where the
   constraint changes sign; `:auto` is `:mixed` for constraint-only problems, else `:infeasible`.
-- `errorindicator`: `:parent` (distance of the parent's point from the fit of this cube),
-  `:residual` (corner residual of the linear fit) or `:max` of the two.
+- `errorindicator`:
+  - `:model` — largest difference, inside the cube, between the linear model of the parent
+    cube and the linear model of this cube, as a distance and divided by 4 (the expected
+    reduction of the error of a smooth function by one halving);
+  - `:parent` — distance of the parent's interpolated point from the fit of this cube;
+  - `:residual` — corner residual of the linear fit;
+  - `:max` — the largest of the three.
+  A cube without a parent (initial grid, neighbour check) counts as not converged, except
+  with `:residual`.
+- `inheritederror`: the indicator of a cube is at least this fraction of its parent's
+  indicator (default 1/4, the reduction expected from one halving; `0` switches it off).
+  It keeps a cube from being declared converged by one accidental agreement with its
+  parent, e.g. where the curvature changes sign inside the parent.
 """
 Base.@kwdef struct FitOptions
     interpolationorder::Int = 1
@@ -19,7 +30,8 @@ Base.@kwdef struct FitOptions
     ncubetolerance::Float64 = 0.5
     requiresignchange::Bool = false
     constraintpinning::Symbol = :auto
-    errorindicator::Symbol = :parent
+    errorindicator::Symbol = :model
+    inheritederror::Float64 = 0.25
 end
 
 function missingkeys(cache::Dict{PointKey{N},V}, cubes::Vector{NCube{N}}) where {N,V}
@@ -137,10 +149,11 @@ end
 Fit the cube: returns `(accepted, CubeData)`.
 All corner values must already be in the caches.
 """
-function fitcube(m::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, parent::SVector{N,FT}, opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
+function fitcube(m::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,Nfc,FT,NL}, opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
     nco = 1 << N
     fbar, ss, G, anypos, anyneg = cornerstats(m, nc)
-    blank = CubeData{N,Nfc,FT,NL}(zero(SVector{N,FT}), G, parent, FT(NaN))
+    blank = seed
+    parent = seed.parent
 
     signok = true
     for j in 1:Nf
@@ -181,10 +194,9 @@ function fitcube(m::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, parent::SVector{
         end
     end
 
-    gstored = maskcolumns(G, mask)
     if opt.interpolationorder == 0
         signok || return false, blank
-        ok || return true, CubeData{N,Nfc,FT,NL}(zero(SVector{N,FT}), gstored, parent, FT(NaN))
+        ok || return true, CubeData{N,Nfc,FT,NL}(zero(SVector{N,FT}), fbar, G, mask, parent, seed.pfbar, seed.pg, seed.perr, FT(NaN))
     else
         ok || return false, blank
         norm(ξ, opt.normp) < 1 + opt.ncubetolerance || return false, blank
@@ -204,13 +216,26 @@ function fitcube(m::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, parent::SVector{
     # the corner residual alone cannot see pure axis-aligned curvature, so such a cube
     # counts as not converged.
     e_par = FT(Inf)
+    e_mod = FT(Inf)
     if all(isfinite, parent)
         e = Ghat * (A \ (Ghat' * (parent - ξ)))
         e_par = norm(e .* half)
+        # largest difference of the two linear models over the cube: |Δf̄| + Σ_d |ΔG_d|
+        d2 = zero(FT)
+        for j in 1:Nfc
+            mask[j] || continue
+            Δ = abs(fbar[j] - seed.pfbar[j]) + sum(abs, G[:, j] - seed.pg[:, j])
+            d2 += (Δ / norm(G[:, j] ./ half))^2
+        end
+        e_mod = sqrt(d2) / 4
     end
-    err = opt.errorindicator === :parent ? e_par : opt.errorindicator === :residual ? e_res : max(e_par, e_res)
+    ind = opt.errorindicator
+    err = ind === :model ? e_mod : ind === :parent ? e_par : ind === :residual ? e_res : max(e_mod, e_par, e_res)
+    if ind !== :residual && isfinite(seed.perr)
+        err = max(err, FT(opt.inheritederror) * seed.perr)
+    end
     p = opt.interpolationorder == 0 ? zero(SVector{N,FT}) : ξ
-    return true, CubeData{N,Nfc,FT,NL}(p, gstored, parent, err)
+    return true, CubeData{N,Nfc,FT,NL}(p, fbar, G, mask, parent, seed.pfbar, seed.pg, seed.perr, err)
 end
 
 """
@@ -218,7 +243,7 @@ One stage of the method for the candidate cubes: evaluate the missing constraint
 as one batch, drop the infeasible cubes, evaluate the missing function values as one
 batch, fit and select. Returns the accepted cubes and their data.
 """
-function stage!(m::MDBM_Problem{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, parents::Vector{SVector{N,FT}},
+function stage!(m::MDBM_Problem{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, parents::Vector{CubeData{N,Nfc,FT,NL}},
     opt::FitOptions, kind::Symbol) where {N,Nf,Nc,Nfc,NL,FT}
     t0 = time()
     core = m.core
@@ -243,7 +268,7 @@ function dropinfeasible(core::MDBM_Core{N}, cands::Vector{NCube{N}}, parents) wh
     return cands[keep], parents[keep]
 end
 
-function fitstage(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, parents::Vector{SVector{N,FT}},
+function fitstage(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, parents::Vector{CubeData{N,Nfc,FT,NL}},
     opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
     outc = NCube{N}[]
     outd = CubeData{N,Nfc,FT,NL}[]
@@ -278,7 +303,7 @@ function takeunfitted!(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, refit::Bool) where {N
     refit && fill!(core.fitted, false)
     idx = findall(!, core.fitted)
     cands = core.ncubes[idx]
-    parents = SVector{N,FT}[core.data[i].parent for i in idx]
+    parents = core.data[idx]
     deleteat!(core.ncubes, idx)
     deleteat!(core.data, idx)
     deleteat!(core.fitted, idx)

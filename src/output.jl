@@ -20,7 +20,7 @@ For every cube the `N × (Nf+Nc)` matrix of the fitted gradients in physical uni
 (columns of constraints that are not pinned in the cube are zero).
 """
 function getinterpolatedgradient(m::MDBM_Core)
-    return [m.data[i].g ./ halfsize(m, m.ncubes[i]) for i in eachindex(m.ncubes)]
+    return [maskcolumns(m.data[i].g, m.data[i].active) ./ halfsize(m, m.ncubes[i]) for i in eachindex(m.ncubes)]
 end
 
 _evalkeys(m::MDBM_Core{N,0}) where {N} = sort!(collect(keys(m.ccache)))

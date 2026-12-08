@@ -72,14 +72,14 @@ function checkneighbour!(m::MDBM_Problem{N,Nf,Nc,Nfc,NL,FT}, opt::FitOptions; ne
     occupied = Set{NCube{N}}()          # every ancestor of a current cube
     addancestors!(occupied, core.ncubes)
     front = core.ncubes[core.fitted]
-    nanparent = SVector{N,FT}(ntuple(_ -> FT(NaN), Val(N)))
+    blank = blankdata(core)
     added = 0
     it = 0
     while !isempty(front) && (maxiteration == 0 || it < maxiteration)
         it += 1
         cands = neighbourcandidates(core, front, active, occupied, neighbourmode)
         isempty(cands) && break
-        outc, outd = stage!(m, cands, fill(nanparent, length(cands)), opt, :neighbour)
+        outc, outd = stage!(m, cands, fill(blank, length(cands)), opt, :neighbour)
         appendcubes!(core, outc, outd)
         union!(active, outc)
         addancestors!(occupied, outc)

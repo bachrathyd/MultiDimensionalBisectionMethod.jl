@@ -414,3 +414,14 @@ The thresholds in the last column are placeholders until the per-cube overhead o
 - Singularities: the article gets a short paragraph in §1/§3.1 and one appendix panel (A5) — a sign change without a root (pole, jump) is detected like a root; ways to filter it (order-1 acceptance with a gradient-magnitude limit, |f| at the interpolated point, or a constraint on the denominator). The MATLAB FileExchange singularity example is the reference to port.
 - Presentation `Bachrathy_MDBM_eng.pptx` read (text only; the slides are mostly figures). Usable for the article: motivation by semi-discretization and multi-frequency stability charts (Fig. 1); time and memory vs iteration for N_p = 2…5 and D_F = 1, 2 (pattern for Fig. 14); convergence of midpoint / secant / iterated parabolic interpolation (Fig. 5); Bézier vs straight rendering (Fig. 8); directional vs full neighbour search (Fig. 6); case studies — two-cutter turning with process damping, wheel shimmy, stability loss in FEM adhesion (Hensel, McMeeking, Kossa 2019), hardware-in-the-loop cutting test, robot workspace — as candidates for the appendix and for the application sentence in §1.
 - Phase list after P10 (live plotting): P11 swept-domain wrapper, P12 example port.
+
+---
+
+## 10. Notes of 2026-12-08, third round
+
+- Branches: nothing unmerged except `origin/backup/ifac-tutorial-2026-02` (examples and docs only); details in `progress_julia_mdbm.md`.
+- Pushing: `v1` and `test-baseline` are on GitHub; `v1` is pushed after each finished phase.
+- Precompile budget: the one-time package precompilation may take up to about 40 s (now 24 s).
+- Article §7.2 order: corner residual first (naive estimate, fails under symmetry and for explicit curves), then parent–child point, then parent–child model with safeguards.
+- Periodic parameters: implemented (`GridAxis(...; periodic = true)`); one sentence in §4, one appendix example (closed curve in polar coordinates continued across the seam).
+- P5 status: indicator, safeguards and balancing done; remaining items listed in the progress file. Next: P7 (in-cube reconstruction, with experiments E1–E3 and the out-of-cube duplicate points), then plot recipes so that the package can be tried interactively.

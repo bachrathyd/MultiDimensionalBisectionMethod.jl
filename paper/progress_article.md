@@ -43,3 +43,11 @@ Plan: [plan.md](plan.md) §3. Updated: 2026-12-08.
 - Notation: refinement step index is r (k is the number of constraints); Bézier vertices indexed a, b.
 - Added by the drafting agent, to be checked by the author: closed-form bound for the acceptance tolerance in §3.3 (m = 1: a cut cube has ‖ξ*‖₂ ≤ √n and ‖ξ*‖∞ ≤ (1+√n)/2); the order-2 stencil {−3,−1,1,3}ⁿ has orthogonal columns, so the "ill-conditioned" argument planned for §3.4 was not written and is marked `TODO(check)`.
 - Address written as "Műegyetem rkp. 3" (the 2012 paper used rkp. 5) — to confirm. E-mail left as TODO.
+
+**2026-12-08 — §7 written from measurements**
+- §7.2 reordered as requested: (a) corner residual (the direct estimate from the fitted hyperplane at the corners) first, with the derivation of what it cannot see and its two failure cases (explicit curve y = g(x); disc on a symmetric mesh); (b) parent–child point; (c) parent–child model (new, default) with the 1D derivation of the factor 1/4; safeguards; (d), (e) still plans.
+- §7.3 selection rules: measured statement that the rule changes the number of steps, not the mesh.
+- §7.4 balancing and §7.5 mixed-size neighbour check: algorithm as implemented.
+- §7.6 results: Table of evaluations and error, adaptive vs uniform, four problems.
+- §4: sentence on periodic parameters (modulo wrap of the neighbour check and of the connection). Appendix example still to add.
+- PDF builds, 51 pages in review layout, no undefined references.

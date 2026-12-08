@@ -45,3 +45,14 @@ for fn in (:getinterpolatedsolution, :getinterpolatedgradient, :getevaluatedpoin
     :getevaluatedconstraintvalues, :getcubeerror, :getcubelevel)
     @eval $fn(m::MDBM_Problem, args...) = $fn(m.core, args...)
 end
+
+"""
+    getsidedata(mdbm) -> (points, values)
+
+The stored side data: `points` as one vector per parameter, `values[i]` at point `i`.
+"""
+function getsidedata(m::MDBM_Problem{N}) where {N}
+    ks = sort!(collect(keys(m.sidecache)))
+    pts = [coordinates(m.core, k) for k in ks]
+    return ntuple(d -> [p[d] for p in pts], Val(N)), [m.sidecache[k] for k in ks]
+end

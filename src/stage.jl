@@ -66,17 +66,57 @@ function evaluate_f!(m::MDBM_Problem{N,Nf,Nc,Nfc,NL,FT}, keys::Vector{PointKey{N
     return length(keys)
 end
 
-function evaluate_c!(m::MDBM_Problem{N,Nf,Nc,Nfc,NL,FT}, keys::Vector{PointKey{N}}) where {N,Nf,Nc,Nfc,NL,FT}
+"Evaluate the constraint function `c` (components `rng` of the constraint vector) at `keys`."
+function evaluate_c!(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, c::C, rng::UnitRange{Int}, keys::Vector{PointKey{N}}) where {N,Nf,Nc,Nfc,NL,FT,C}
     isempty(keys) && return 0
+    nanv = SVector{Nc,FT}(ntuple(_ -> FT(NaN), Val(Nc)))
     vals = Vector{SVector{Nc,FT}}(undef, length(keys))
-    c = m.c
-    core = m.core
+    cache = core.ccache
     Threads.@threads for i in eachindex(keys)
-        @inbounds vals[i] = tosv(Val(Nc), FT, c(coordinates(core, keys[i])...))
+        @inbounds vals[i] = setcomponents(get(cache, keys[i], nanv), rng, c(coordinates(core, keys[i])...))
     end
-    sizehint!(m.ccache, length(m.ccache) + length(keys))
+    sizehint!(cache, length(cache) + length(keys))
     for i in eachindex(keys)
-        m.ccache[keys[i]] = vals[i]
+        cache[keys[i]] = vals[i]
+    end
+    return length(keys)
+end
+@inline setcomponents(v::SVector, rng::UnitRange{Int}, y::Number) = setindex(v, y, first(rng))
+@inline function setcomponents(v::SVector, rng::UnitRange{Int}, y)
+    length(y) == length(rng) || error("a constraint function returned $(length(y)) values instead of $(length(rng))")
+    for (j, yj) in zip(rng, y)
+        v = setindex(v, yj, j)
+    end
+    return v
+end
+
+"Corner points of the cubes at which component `j` of the constraint vector is not known yet."
+function missingckeys(cache::Dict{PointKey{N},V}, cubes::Vector{NCube{N}}, j::Int) where {N,V}
+    miss = Set{PointKey{N}}()
+    for nc in cubes, b in 0:(1<<N)-1
+        k = cornerkey(nc, b)
+        v = get(cache, k, nothing)
+        (v === nothing || isnan(v[j])) && push!(miss, k)
+    end
+    return sort!(collect(miss))
+end
+
+function evaluate_side!(m::MDBM_Problem{N}, cubes::Vector{NCube{N}}) where {N}
+    core = m.core
+    need = Set{PointKey{N}}()
+    for nc in cubes, b in 0:(1<<N)-1
+        k = cornerkey(nc, b)
+        haskey(m.sidecache, k) || !all(>=(0), cvalue(core, k)) || push!(need, k)
+    end
+    keys = sort!(collect(need))
+    isempty(keys) && return 0
+    vals = Vector{valtype(m.sidecache)}(undef, length(keys))
+    s = m.sidedata
+    Threads.@threads for i in eachindex(keys)
+        @inbounds vals[i] = s(coordinates(core, keys[i])...)
+    end
+    for i in eachindex(keys)
+        m.sidecache[keys[i]] = vals[i]
     end
     return length(keys)
 end
@@ -86,13 +126,16 @@ end
 @inline cvalue(m::MDBM_Core{N,Nf,0,Nfc,NL,FT}, key) where {N,Nf,Nfc,NL,FT} = SVector{0,FT}()
 @inline cvalue(m::MDBM_Core, key) = m.ccache[key] - m.clevel
 
-"Every constraint is non-negative in at least one corner."
-function feasible(m::MDBM_Core{N,Nf,Nc}, nc::NCube{N}) where {N,Nf,Nc}
+"Every constraint component in `rng` is non-negative in at least one corner."
+function feasible(m::MDBM_Core{N,Nf,Nc}, nc::NCube{N}, rng::UnitRange{Int}) where {N,Nf,Nc}
     anypos = zero(SVector{Nc,Bool})
     for b in 0:(1<<N)-1
         anypos = anypos .| (cvalue(m, cornerkey(nc, b)) .>= 0)
     end
-    return all(anypos)
+    for j in rng
+        anypos[j] || return false
+    end
+    return true
 end
 
 "Half edge lengths of the cube in physical units."
@@ -251,20 +294,24 @@ function stage!(m::MDBM_Problem{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, par
     union!(core.visited, cands)
     newc = 0
     newf = 0
-    if Nc > 0
-        newc = evaluate_c!(m, missingkeys(core.ccache, cands))
-        cands, parents = dropinfeasible(core, cands, parents)
+    # constraint functions in the given order: each is evaluated only in the cubes that are
+    # not entirely infeasible for the previous ones
+    for g in eachindex(m.c)
+        rng = m.cgroups[g]
+        newc += evaluate_c!(core, m.c[g], rng, missingckeys(core.ccache, cands, first(rng)))
+        cands, parents = dropinfeasible(core, cands, parents, rng)
     end
     if Nf > 0
         newf = evaluate_f!(m, missingkeys(core.fcache, cands))
     end
     outc, outd = fitstage(core, cands, parents, opt)
+    m.sidedata === nothing || evaluate_side!(m, outc)
     push!(core.log, StepLog(kind, ncand, length(outc), newf, newc, time() - t0))
     return outc, outd
 end
 
-function dropinfeasible(core::MDBM_Core{N}, cands::Vector{NCube{N}}, parents) where {N}
-    keep = [feasible(core, nc) for nc in cands]
+function dropinfeasible(core::MDBM_Core{N}, cands::Vector{NCube{N}}, parents, rng::UnitRange{Int}) where {N}
+    keep = [feasible(core, nc, rng) for nc in cands]
     return cands[keep], parents[keep]
 end
 

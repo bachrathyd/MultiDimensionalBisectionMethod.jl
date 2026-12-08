@@ -1,0 +1,13 @@
+case,initial_step,tolerance,points_all,points_c2_staged,saving_percent
+B inside A,0.5,0.01,438,418,4.6
+B inside A,0.5,0.001,2010,1990,1.0
+B inside A,0.1,0.01,2545,1701,33.2
+B inside A,0.1,0.001,2997,2153,28.2
+B inside A,0.02,0.01,58313,36185,37.9
+B inside A,0.02,0.001,58313,36185,37.9
+B crosses A,0.5,0.01,383,351,8.4
+B crosses A,0.5,0.001,2163,2121,1.9
+B crosses A,0.1,0.01,3272,2400,26.7
+B crosses A,0.1,0.001,3548,2676,24.6
+B crosses A,0.02,0.01,74848,52620,29.7
+B crosses A,0.02,0.001,74848,52620,29.7

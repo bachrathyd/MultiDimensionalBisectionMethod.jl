@@ -1,7 +1,7 @@
 import MultiDimensionalBisectionMethod as MDBM
 using MultiDimensionalBisectionMethod: MDBM_Problem, GridAxis, solve!, interpolate!, refine!, checkneighbour!,
     connect, triangulation, getinterpolatedsolution, getinterpolatedgradient, getevaluatedpoints,
-    getevaluatedfunctionvalues, getcubeerror, getcubelevel, recreate
+    getevaluatedfunctionvalues, getcubeerror, getcubelevel, getsidedata, recreate
 using Test, LinearAlgebra, StaticArrays
 
 nsphere(x...) = norm(x) - 1.0
@@ -117,6 +117,35 @@ end
         @test length(unique(getcubelevel(m))) > 1          # coarse inside, fine at the boundary
         @test isempty(m.fcache)
     end
+end
+
+@testset "ordered constraint functions and side data" begin
+    n1 = Threads.Atomic{Int}(0)
+    n2 = Threads.Atomic{Int}(0)
+    c1(x, y) = (Threads.atomic_add!(n1, 1); 1 - (x^2 + y^2) / 1.5^2)                          # cheap, first
+    c2(x, y) = (Threads.atomic_add!(n2, 1); 1.2 + 0.6 * cos(3 * atan(y, x)) - hypot(x, y))    # expensive, last
+    axs = [-2.0:0.1:2.0, -2.0:0.1:2.0]
+    kw = (verbosity=0, refinementratio=0.5, abstol=1e-2, selection=:count)
+    staged = solve!(MDBM_Problem(nothing, axs; constraint=(c1, c2)), 40; kw...)
+    @test staged isa MDBM_Problem{2,0,2}
+    @test n1[] == length(staged.ccache) + 1               # + one call in the constructor that counts the outputs
+    @test n2[] < 0.8 * n1[]                               # c2 skipped where c1 < 0 in the whole cube
+    joint = solve!(MDBM_Problem(nothing, axs; constraint=(x, y) -> (c1(x, y), c2(x, y))), 40; kw...)
+    @test Set(staged.ncubes) == Set(joint.ncubes)
+    @test getinterpolatedsolution(staged) == getinterpolatedsolution(joint) ||
+          Set(zip(getinterpolatedsolution(staged)...)) == Set(zip(getinterpolatedsolution(joint)...))
+    @test_throws ArgumentError MDBM_Problem(nothing, axs; constraint=(c1, c2), Nc=2)
+    @test MDBM_Problem(nothing, axs; constraint=(c1, c2), Nc=(1, 1)) isa MDBM_Problem{2,0,2}
+
+    ns = Threads.Atomic{Int}(0)
+    side(x, y) = (Threads.atomic_add!(ns, 1); (amplitude=hypot(x, y), tag=1))
+    m = solve!(MDBM_Problem(nothing, axs; constraint=(c1, c2), sidedata=side), 40; kw...)
+    (xs, ys), vals = getsidedata(m)
+    @test length(vals) == ns[] > 0
+    @test eltype(vals) == @NamedTuple{amplitude::Float64, tag::Int}
+    @test all(i -> vals[i].amplitude == hypot(xs[i], ys[i]), eachindex(vals))
+    @test all(i -> c1(xs[i], ys[i]) >= 0 && c2(xs[i], ys[i]) >= 0, eachindex(vals))   # feasible points only
+    @test length(vals) < length(m.ccache)
 end
 
 @testset "neighbour check" begin

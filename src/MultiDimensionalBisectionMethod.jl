@@ -17,7 +17,7 @@ export MDBM_Problem, GridAxis, NCube,
     connect, triangulation,
     getinterpolatedsolution, getinterpolatedgradient,
     getevaluatedpoints, getevaluatedfunctionvalues, getevaluatedconstraintvalues,
-    getcubeerror, getcubelevel, recreate
+    getcubeerror, getcubelevel, getsidedata, recreate
 
 include("grid.jl")
 include("problem.jl")

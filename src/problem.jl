@@ -70,6 +70,14 @@ Problem `f(x...) = 0` subject to `constraint(x...) >= 0` on the grid `axes`.
 - `axes`: collection of `GridAxis`, of vectors/ranges, or of pairs `:name => ticks`.
 - `f` returns a number or a tuple/`SVector` of numbers; `f = nothing` gives a
   constraint-only problem (the region `c >= 0`).
+- `constraint`: one function returning a number or several numbers, or a tuple of such
+  functions `(c1, c2, …)`. The functions of a tuple are evaluated in this order, each
+  only in the n-cubes that are not entirely infeasible for the previous ones: put the
+  cheap constraints first and the expensive ones last. (A value `NaN` returned by a
+  constraint in a tuple is taken as "not evaluated yet" and is computed again.)
+- `sidedata = s`: `s(x...)` is evaluated at the corner points of the bracketing n-cubes at
+  which every constraint is non-negative, and stored (see [`getsidedata`](@ref)). It
+  takes no part in the method; use it for quantities needed only in the feasible region.
 - `Nf`, `Nc`: number of equations / constraints. If not given they are found from one
   evaluation at the first grid point.
 - `vectorized = fv`: `fv(points::Vector{<:Tuple})` returns the values of `f` at all
@@ -78,28 +86,42 @@ Problem `f(x...) = 0` subject to `constraint(x...) >= 0` on the grid `axes`.
 Without `vectorized`, `f` and `constraint` are called from several threads and must be
 thread-safe.
 """
-struct MDBM_Problem{N,Nf,Nc,Nfc,NL,FT,AX,F,C,V}
+struct MDBM_Problem{N,Nf,Nc,Nfc,NL,FT,AX,F,C,V,G,A,S}
     f::F
+    "constraint functions in the order of evaluation"
     c::C
     fvec::V
+    "components of the constraint vector returned by each constraint function"
+    cgroups::NTuple{G,UnitRange{Int}}
+    "function of the side data (or `nothing`) and its values at the feasible corner points"
+    sidedata::A
+    sidecache::Dict{PointKey{N},S}
     core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT,AX}
 end
 @inline function Base.getproperty(m::MDBM_Problem, s::Symbol)
-    (s === :f || s === :c || s === :fvec || s === :core) && return getfield(m, s)
+    (s === :f || s === :c || s === :fvec || s === :cgroups || s === :sidedata || s === :sidecache || s === :core) && return getfield(m, s)
     return getfield(getfield(m, :core), s)
 end
 Base.propertynames(m::MDBM_Problem) = (fieldnames(MDBM_Problem)..., fieldnames(MDBM_Core)...)
 
-function MDBM_Problem(f, axes; constraint=nothing, vectorized=nothing, Nf=nothing, Nc=nothing,
+function MDBM_Problem(f, axes; constraint=nothing, vectorized=nothing, sidedata=nothing, Nf=nothing, Nc=nothing,
     contour_level_f=nothing, contour_level_c=nothing, FT::Type=Float64)
     ax = Tuple(toaxis(a, i) for (i, a) in enumerate(axes))
     N = length(ax)
     x0 = map(a -> axisvalue(a, Int64(0)), ax)
     nf = Nf === nothing ? (f === nothing ? 0 : noutputs(f(x0...))) : Nf
-    nc = Nc === nothing ? (constraint === nothing ? 0 : noutputs(constraint(x0...))) : Nc
+    cs = constraint === nothing ? () : constraint isa Tuple ? constraint : (constraint,)
+    sizes = Nc === nothing ? map(c -> noutputs(c(x0...)), cs) : Nc isa Integer ? (length(cs) == 1 ? (Nc,) :
+                                                                                 throw(ArgumentError("give Nc as a tuple, one entry per constraint function"))) : Tuple(Nc)
+    length(sizes) == length(cs) || throw(ArgumentError("Nc needs one entry per constraint function"))
+    stops = cumsum(collect(Int, sizes))
+    groups = ntuple(g -> (stops[g]-sizes[g]+1):stops[g], length(cs))
+    nc = isempty(stops) ? 0 : stops[end]
     nf + nc > 0 || throw(ArgumentError("neither a function nor a constraint returns a value"))
     core = MDBM_Core(Val(N), Val(nf), Val(nc), FT, ax, contour_level_f, contour_level_c)
-    return MDBM_Problem(f, constraint, vectorized, core)
+    S = sidedata === nothing ? Nothing : Base.promote_op(sidedata, map(typeof, x0)...)
+    S = isconcretetype(S) ? S : Any
+    return MDBM_Problem(f, cs, vectorized, groups, sidedata, Dict{PointKey{N},S}(), core)
 end
 
 function MDBM_Core(::Val{N}, ::Val{nf}, ::Val{nc}, ::Type{FT}, ax, level_f, level_c) where {N,nf,nc,FT}
@@ -124,7 +146,7 @@ function recreate(m::MDBM_Problem{N,Nf,Nc,Nfc,NL,FT}; contour_level_f=nothing, c
     fresh = MDBM_Core(Val(N), Val(Nf), Val(Nc), FT, m.axes, contour_level_f, contour_level_c)
     core = typeof(m.core)(m.axes, m.fcache, m.ccache, fresh.ncubes, fresh.data, fresh.fitted,
         fresh.visited, fresh.flevel, fresh.clevel, StepLog[])
-    return MDBM_Problem(m.f, m.c, m.fvec, core)
+    return MDBM_Problem(m.f, m.c, m.fvec, m.cgroups, m.sidedata, m.sidecache, core)
 end
 
 @inline coordinates(m::MDBM_Core, key::PointKey) = map(axisvalue, m.axes, key)

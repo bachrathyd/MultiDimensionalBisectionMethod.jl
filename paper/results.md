@@ -27,6 +27,15 @@ Where to look for more: log of the package work in [progress_julia_mdbm.md](prog
 | R12 | Prediction of the next step (box-counting dimension), budgets | `fig_prediction` |
 | R13 | Extending the range of an axis | — |
 | R14 | Predictive refinement: fewer evaluations for the same result | table |
+| R15 | Constraints in any dimension: lines, surfaces, volumes in 2–6 parameters | table |
+| R16 | Interpolation order 2 | `fig_orders` |
+| R17 | Periodic parameters; automatic lines and surfaces in plots | — |
+| R18 | Fractal dimension of a known set; time prediction on long runs | table |
+| R19 | Data structures: hash map, sorted vector, tree | table |
+| R20 | Region boundary: cut the triangles, or move the points onto the constraint | `fig_region_cut_snap` |
+| R21 | Side data as shaded surface; refinement driven by the side data | `fig_sidedata` |
+| R22 | Smooth (Bézier) rendering; level grading; orientation | `fig_bezier`, `fig_balancing` |
+| R23 | Explanatory figures for the article | seven sketches |
 
 ---
 
@@ -127,7 +136,7 @@ Code: `clipconstraints!`, `constraintat` in [src/reconstruct.jl](../src/reconstr
 
 ## R7. Stored side data and ordered constraints
 
-![side data](figures/out/fig_sidedata.png)
+(The figure of this example is in R21, in its shaded form.)
 
 Example [examples/sidedata_delayed_oscillator.jl](../examples/sidedata_delayed_oscillator.jl): delayed oscillator x'' + 2ζx' + δx = b·x(t − 2π) + cos(Ωt), ζ = 0.05, Ω = 1.3 rad/s.
 
@@ -266,6 +275,65 @@ Code: `predictedchildren` in [src/stage.jl](../src/stage.jl), switch in `solve!`
 
 ---
 
+## R15. Constraints in any dimension: lines, surfaces, volumes in 2–6 parameters
+
+The point of an n-cube is defined in one way for every number of parameters, equations and constraints: **the closest point to the cube centre on the fitted solution set that satisfies the linear model of every constraint**. It is found by an active-set iteration (pin the most violated constraint; release a pinned one whose multiplier is negative). An n-cube whose linear model has no such point within the acceptance region is dropped. No point with a negative constraint is returned; the reconstruction ends on the constraint boundaries in any dimension.
+
+| Case | n-cubes | Smallest constraint value at the points | Largest \|c\| on the boundary of the reconstruction | Length / area / volume, error |
+|---|---|---|---|---|
+| 2D curve, 3 constraints (arcs inside a triangle) | 344 | 0 | 0 | 3.2893, +0.00 % |
+| 3D surface, 1 constraint (spherical cap) | 2 404 | +7e-3 (cube points), 2e-16 (reconstruction) | 2e-16 | 5.0209, −0.11 % |
+| 3D surface, 3 constraints (patch) | 1 208 | 0 | 0 | 2.3542, −0.08 % |
+| 3D curve (2 equations), 1 constraint | 619 | −6e-17 | 6e-17 | 3.7506, −0.00 % |
+| 3D volume (no equation), 2 constraints (half ball) | 1 196 | 0 | 1.2e-2 | 2.0698, −1.17 % |
+| 4D surface (2 equations), 1 constraint | 1 116 | 8e-17 | 8e-17 | 5.6147, −0.69 % |
+| 4D volume (1 equation), 1 constraint (cap of the 3-sphere) | 8 392 | 2e-16 | 2e-16 | 7.2842, −1.21 % |
+| 4D curve (3 equations), 2 constraints | 203 | −1e-16 | 1e-16 | 1.9372 (no reference) |
+| 4D region (no equation), 2 constraints (half 4-ball) | 16 008 | 0 | – | 2.4161, −2.08 % |
+| 5D surface (3 equations), 2 constraints | 442 | −6e-17 | 6e-17 | (no reference) |
+| 6D curve (5 equations), 2 constraints | 98 | 0 | 8e-17 | (no reference) |
+
+- Feasibility holds to round-off wherever the constraints are linear; for curved constraint boundaries (ball) the boundary of the reconstruction is the zero of the interpolated constraint, so its distance from the true boundary is the discretization error (1.2e-2 at tolerance 2e-2).
+- The volume errors follow the tolerance: the half 4-ball is −8.3 % at tolerance 0.1 and 0.05, −2.1 % at 0.025 (volume ∝ r⁴, so a boundary error δ gives about 4δ).
+- A constraint that excludes the whole solution gives no n-cube (test).
+- 6D with a mesh size of 1 lost the curve entirely; with 0.6 it is found (38 segments; with `predictive = true` the same 38 segments from 13 537 instead of 38 174 evaluations). In 6 parameters the linear model on a coarse n-cube is poor (long diagonal); order 0 or a finer initial mesh is the remedy.
+- Found on the way and fixed: in the reconstruction, the part of a coarse face next to which there was no finer n-cube was skipped. Now a coarse face that finer neighbours have subdivided is always treated in its parts, and a mid-point that no n-cube has evaluated gets the value interpolated from the coarse face. This removed the special cases and is the same rule in every dimension.
+
+Code: `closestfeasible`, `modelfeasible` in [src/stage.jl](../src/stage.jl); `ensurechild!`, `clipconstraints!` in [src/reconstruct.jl](../src/reconstruct.jl). Tests: "constraints in n dimensions: lines, surfaces, volumes". Benchmark: [benchmarks/constraints_nd.jl](benchmarks/constraints_nd.jl) → [results/constraints_nd.csv](benchmarks/results/constraints_nd.csv).
+
+---
+
+## R16. Interpolation order 2
+
+![orders](figures/out/fig_orders.png)
+
+Order 2 keeps the selection of order 1 and then improves the point of every n-cube with a quadratic model fitted on the 4ⁿ points of the n-cube and its halo (one more grid point in every direction). The halo points that are not known are evaluated as one batch. On this stencil the functions 1, ξ_j, ξ_j² − 5, ξ_jξ_l are orthogonal, so the quadratic fit is again a set of plain averages, like the linear one; the point is then moved onto the quadratic model by a few minimum-norm Newton steps (on the model, without function evaluations).
+
+| Problem | Observed order: 0 / 1 / 2 | Extra evaluations of order 2 | Error at the finest step: order 1 → order 2 |
+|---|---|---|---|
+| Circle (2D) | 1.0 / 2.0 / 2.95 | +29 % | 4.8e-7 → 3.4e-9 |
+| Skew closed curve (2D) | 1.0 / 2.0 / 2.97 | +30 % | 1.4e-6 → 3.6e-9 |
+| Sphere (3D) | 0.94 / 2.03 / 3.03 | +34 % | 2.5e-4 → 2.7e-5 |
+| Curve, 2 equations (3D) | 0.93 / 2.01 / 3.04 | +57 % | 6.1e-5 → 3.3e-6 |
+
+- The orders are 1, 2 and 3 in the cube size h (errors ÷2, ÷4, ÷8 per step).
+- For the accuracy of the **points**, order 2 is cheaper than refining: on the skew curve, 1.7e-6 needs 3 603 evaluations with order 2 (6 steps) and about 22 000 with order 1 (9 steps).
+- It does not improve what is drawn between the points: straight segments and flat triangles stay second-order accurate.
+- An n-cube whose halo leaves the examined range keeps its order-1 point; so does one where the correction is larger than half a half-size.
+
+Code: `quadraticmodel`, `quadraticeval`, `quadraticpoints!`, `halokeys` in [src/stage.jl](../src/stage.jl). Test: "interpolation order 2 (halo stencil)". Benchmark: [benchmarks/interpolation_orders.jl](benchmarks/interpolation_orders.jl).
+
+---
+
+## R17. Periodic parameters; automatic lines and surfaces in plots
+
+- Reconstruction across a periodic seam: the points on the two sides of the seam are kept as two points (so nothing is drawn across the whole range) and are marked as identical in `R.twin`. `boundaryfacets` and any search for closed loops use that identification: the closed curve r = 1.5 + 0.3 cos φ has no open end. This gives what "connect across the seam, then leave those lines out when plotting" would give.
+- `mdbmplot(problem)` and Plots' `plot(problem)` draw the reconstruction by default when the solution set is a curve or a surface in at most 3 parameters; `connection = false` gives the points only, `connection = true` forces it. For higher-dimensional sets nothing is reconstructed unless `reconstruct` is called. A 3-dimensional set (tetrahedra) is drawn by the triangles of its boundary.
+
+Code: `twin` in `_reconstruct` ([src/reconstruct.jl](../src/reconstruct.jl)); `autoconnection` in [src/plotdata.jl](../src/plotdata.jl); [ext/MDBMMakieExt.jl](../ext/MDBMMakieExt.jl). Tests: "periodic axis", "plot data and Plots.jl recipes".
+
+---
+
 ## R18. Fractal dimension of a known set; time prediction on long runs
 
 Julia set of z → z² − 1, known dimension **1.2683** (the value used in the 2012 paper). Order 0, uniform refinement from a mesh size of 0.5 down to h = 1.5e-5 (15 steps, 7.7 million n-cubes, 21 million evaluations with up to 1000 iterations each, about 40 s on 8 threads). D̂ = log₂ of the ratio of the numbers of n-cubes of consecutive steps.
@@ -346,3 +414,76 @@ Neighbour query on meshes of mixed cube sizes (find the n-cube across every face
 - Conclusion for the present: hash maps are kept. The tree is the candidate if neighbour queries ever dominate, which they do not in any of the runs measured here.
 
 Benchmark: [benchmarks/storage.jl](benchmarks/storage.jl) → [results/storage.csv](benchmarks/results/storage.csv).
+
+---
+
+## R20. Region boundary: cut the triangles, or move the points onto the constraint
+
+![cut and snap](figures/out/fig_region_cut_snap.png)
+
+`reconstruct(mdbm; constraints = …)` has three modes, all for any number of parameters, equations and constraints:
+
+- `:none` (a): the simplices of the bracketing n-cubes as they are.
+- `:snap` (b): **the constraint appended as an equation** at every point where it is violated: the point is moved onto c = 0 by the smallest displacement that keeps it on the solution set (fitted gradients of the n-cubes around it). No point is created; simplices without a feasible point are dropped; the triangles at the boundary are distorted.
+- `:cut` (c, default): every simplex is cut where the interpolated constraint is zero; new points are created on the boundary and the simplices keep their shape.
+
+Disc 1 − x² − y² ≥ 0 at the coarse tolerance 2e-2: area 4.250 / 3.092 / 3.080 (π = 3.1416), with 273 / 221 / 249 points. At tolerance 1e-3 both are within 0.5 % (cut: 3.1399). On the sphere with the constraint z ≥ 0.2 the snapped boundary points satisfy |c| < 1e-9 and stay within 5e-3 of the sphere (test).
+
+Code: `snapconstraints!`, `clipconstraints!`, `vertexgradients` in [src/reconstruct.jl](../src/reconstruct.jl). Test: "constraints in the reconstruction: cut, snap, none".
+
+---
+
+## R21. Side data as shaded surface; refinement driven by the side data
+
+![side data](figures/out/fig_sidedata.png)
+
+The delayed-oscillator example of R7, drawn as requested: the triangles are shaded by the stored amplitude, the mesh is thin and white.
+
+- `MDBM.interpolatesidedata(mdbm, R)` gives the stored side data at the points of the reconstruction (multilinear interpolation of the values stored at the corners of each n-cube; nothing is evaluated).
+- (a) The adaptive mesh follows the boundary only; the side data has no influence on it (default).
+- (b) **New, optional:** `solve!(…; sidedatatol = 0.25)` also refines an n-cube if the side data varies by more than the tolerance over its corners (here log₁₀ of the amplitude; `sidedatametric` chooses the scalar). The mesh becomes fine around the resonance at δ ≈ Ω² = 1.69: 2 551 n-cubes instead of 709, stability evaluated at 3 623 instead of 1 429 points, amplitude at 2 826 instead of 666.
+- The two criteria work side by side: an n-cube is split if either the boundary error or the side-data variation asks for it.
+- Limit: the criterion sees the side data only at the corners of the present n-cubes, so a ridge much narrower than the coarse n-cubes is not noticed until something else refines there (in the test a tolerance of 20 on a ridge of height 100 was not triggered from the initial mesh, a tolerance of 5 was).
+
+Code: `sideselection` in [src/solve.jl](../src/solve.jl), `interpolatesidedata` in [src/reconstruct.jl](../src/reconstruct.jl). Test: "refinement driven by side data".
+
+---
+
+## R22. Smooth (Bézier) rendering; level grading; orientation
+
+![bezier](figures/out/fig_bezier.png)
+
+- `MDBM.smooth(R, mdbm; subdivisions = 5)` replaces every segment or triangle by cubic Bézier pieces that pass through its points and are tangent there to the fitted solution set (control point = a third of the edge, projected onto the tangent space at the vertex; with the projector of the fitted gradients it holds for any number of equations). No function is evaluated.
+- It makes the picture smooth with far fewer n-cubes. It does **not** make the points more accurate: the curve passes through the same points. Where the fitted gradients are inaccurate small dimples remain (visible in (b)); at a kink of the solution the rounding is wrong.
+- The first version, the quadratic construction of the MATLAB code, is not tangent at the vertices (the two estimates of the edge control point are averaged) and reduced the turning angle by only 40 %; it was replaced.
+- Triangles of a surface from one equation are oriented consistently, normal towards f > 0 (needed for shading; it also tells the two sides apart).
+
+![balancing](figures/out/fig_balancing.png)
+
+Level grading on the flank of the peak curve (tolerance 1e-4, indicator without the inherited-error safeguard): no grading 2 831 evaluations, largest error 9.2e-4; at most 2 levels between neighbours 2 862, 4.6e-4; 2:1 grading 2 883, 1.3e-4. On a curve whose curvature changes gradually (|x|⁶ + |y|⁶ = 1) the three meshes are practically the same (1 376 / 1 376 / 1 384 n-cubes at tolerance 1e-5), so that curve does not show the effect.
+
+---
+
+## R23. Explanatory figures for the article
+
+Made for the engineering-style rewrite of the manuscript; all in `paper/figures/out`, script [figures/src/explain_figures.jl](figures/src/explain_figures.jl).
+
+| Figure | Shows |
+|---|---|
+| `fig_bisection` | bisection of an interval; several roots on an initial mesh; bracketing squares of a curve in the plane (computed) |
+| `fig_fit` | one n-cube: corner values, fitted line, closest point to the centre, gradient; two equations in a square; two equations in a cube (line and its closest point) |
+| `fig_acceptance` | why a point outside its n-cube is kept: a line that cuts a corner has its closest point outside; the acceptance limits in the 2-norm and the 20-norm |
+| `fig_neighbourhoods` | all / facing / sign-change neighbours in 2D; a curve from two equations leaving a cube through two faces |
+| `fig_neighbourschedule` | disc with a thin arm: no neighbour check (arm lost, 2 098 evaluations), check at the end (2 622), check after every step (3 026), with the evaluated points |
+| `fig_indicator_sketch` | what the three error indicators measure in one parent n-cube and its children |
+| `fig_chains` | reconstruction in one n-cube: curve in a square, the ambiguous case with four sign-change edges, surface in a cube with edge / face / cube points, curve in a cube |
+
+![fit](figures/out/fig_fit.png)
+![acceptance](figures/out/fig_acceptance.png)
+![chains](figures/out/fig_chains.png)
+![indicator sketch](figures/out/fig_indicator_sketch.png)
+![neighbour schedule](figures/out/fig_neighbourschedule.png)
+
+Two things these figures made visible:
+- `fig_chains` (b): an n-cube whose two diagonals have opposite signs has a fitted gradient of zero and is **dropped by order 1**; only order 0 keeps it. The reconstruction then joins the four edge points through one point, while the true set has two separate branches (the ambiguous case of marching squares).
+- `fig_indicator_sketch` (a): for a curve y = g(x) the fitted line reproduces all four corner values exactly, so the corner residual is zero although the line is far from the curve.

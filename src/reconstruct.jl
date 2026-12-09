@@ -34,13 +34,84 @@ end
 @inline facecorner(F::Face{N}, b::Int) where {N} =
     ntuple(d -> F.corner[d] + (((b >> (d - 1)) & 1) == 1 ? (UNIT >> F.level[d]) : Int64(0)), Val(N))
 
+struct ReconstructionBuilder{N,D1,Nf,Nc,FT}
+    tiny::SVector{Nf,FT}
+    mixed::Bool                               # n-cubes of different sizes are present
+    vface::Vector{Face{N}}                    # face on which a vertex lies
+    cache::Dict{Face{N},Int}                  # face -> vertex index (0: no point)
+    u::Vector{SVector{N,Float64}}             # vertices in grid coordinates
+    vdim::Vector{Int8}                        # dimension of the face a vertex belongs to
+    simplices::Vector{NTuple{D1,Int}}
+    cube::Vector{Int}
+    # values at mid-points of coarse faces that no n-cube has evaluated, interpolated from the face
+    vf::Dict{PointKey{N},SVector{Nf,FT}}
+    vc::Dict{PointKey{N},SVector{Nc,FT}}
+end
+
+# Function values for the reconstruction: the evaluated value, or the interpolated one at a
+# mid-point of a coarse face (see `ensurechild!`).
+@inline fval(B::ReconstructionBuilder{N,D1,0,Nc,FT}, core::MDBM_Core, key) where {N,D1,Nc,FT} = SVector{0,FT}()
+@inline function fval(B::ReconstructionBuilder, core::MDBM_Core, key)
+    v = get(core.fcache, key, nothing)
+    return v === nothing ? B.vf[key] : v - core.flevel
+end
+@inline cval(B::ReconstructionBuilder{N,D1,Nf,0,FT}, core::MDBM_Core, key) where {N,D1,Nf,FT} = SVector{0,FT}()
+@inline function cval(B::ReconstructionBuilder, core::MDBM_Core, key)
+    v = get(core.ccache, key, nothing)
+    return (v === nothing || any(isnan, v)) ? B.vc[key] : v - core.clevel
+end
+@inline hasf(B::ReconstructionBuilder{N,D1,0}, core::MDBM_Core, key) where {N,D1} = true
+@inline hasf(B::ReconstructionBuilder, core::MDBM_Core, key) = haskey(core.fcache, key) || haskey(B.vf, key)
+@inline hasc(B::ReconstructionBuilder{N,D1,Nf,0}, core::MDBM_Core, key) where {N,D1,Nf} = true
+@inline function hasc(B::ReconstructionBuilder, core::MDBM_Core, key)
+    v = get(core.ccache, key, nothing)
+    return (v !== nothing && !any(isnan, v)) || haskey(B.vc, key)
+end
+
 # An exact zero at a grid node is replaced by a tiny positive value (the same for every face that
 # contains the node). The interpolants stay continuous, and a root that would lie exactly on the
 # common boundary of several faces moves into exactly one of them.
-@inline nodevalue(core::MDBM_Core, key, tiny::SVector) = (v = fvalue(core, key); ifelse.(v .== 0, oftype(v, tiny), v))
+@inline nodevalue(B::ReconstructionBuilder, core::MDBM_Core, key) = (v = fval(B, core, key); ifelse.(v .== 0, B.tiny, v))
+
+"""
+Make sure that every corner of the half-size part `c` of the face `G` has function and
+constraint values. A corner that no n-cube has evaluated (a mid-point of `G` next to which
+there is no finer n-cube) gets the multilinear interpolant of the corner values of `G`.
+The coarse n-cube then sees on that part exactly its own model, and a finer neighbour, where
+there is one, sees the evaluated values; every point has one value for all n-cubes.
+"""
+function ensurechild!(B::ReconstructionBuilder{N,D1,Nf,Nc,FT}, core::MDBM_Core{N}, G::Face{N}, c::Face{N}) where {N,D1,Nf,Nc,FT}
+    fixed = ~Int(c.free)
+    for b in 0:(1<<N)-1
+        (b & fixed) == 0 || continue
+        key = facecorner(c, b)
+        needf = !hasf(B, core, key)
+        needc = !hasc(B, core, key)
+        (needf || needc) || continue
+        f = zero(SVector{Nf,FT})
+        cc = zero(SVector{Nc,FT})
+        gfixed = ~Int(G.free)
+        for bg in 0:(1<<N)-1
+            (bg & gfixed) == 0 || continue
+            w = one(FT)
+            for d in 1:N
+                isfree(G, d) || continue
+                t = (key[d] - G.corner[d]) / (UNIT >> G.level[d])
+                w *= ((bg >> (d - 1)) & 1) == 1 ? t : 1 - t
+            end
+            w == 0 && continue
+            gk = facecorner(G, bg)
+            needf && (f += w * fval(B, core, gk))
+            needc && (cc += w * cval(B, core, gk))
+        end
+        needf && (B.vf[key] = f)
+        needc && (B.vc[key] = cc)
+    end
+    return
+end
 
 "Linear fit of the equations on the corners of the face and its solution point closest to the face centre (ξ = 0 along the fixed axes)."
-function facefit(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, F::Face{N}, tiny::SVector{Nf,FT}=zero(SVector{Nf,FT})) where {N,Nf,Nc,Nfc,NL,FT}
+function facefit(B::ReconstructionBuilder{N,D1,Nf,Nc,FT}, core::MDBM_Core{N}, F::Face{N}) where {N,D1,Nf,Nc,FT}
     Nf == 0 && return true, zero(SVector{N,FT})
     fbar = zero(SVector{Nf,FT})
     G = zero(SMatrix{N,Nf,FT})
@@ -48,7 +119,7 @@ function facefit(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, F::Face{N}, tiny::SVector{N
     fixed = ~Int(F.free)
     for b in 0:(1<<N)-1
         (b & fixed) == 0 || continue
-        v = nodevalue(core, facecorner(F, b), tiny)
+        v = nodevalue(B, core, facecorner(F, b))
         sgn = SVector{N,FT}(ntuple(d -> isfree(F, d) ? (((b >> (d - 1)) & 1) == 1 ? one(FT) : -one(FT)) : zero(FT), Val(N)))
         fbar += v
         G += sgn * v'
@@ -60,13 +131,13 @@ end
 @inline insideface(ξ) = all(x -> abs(x) <= 1 + 1e-9, ξ)
 
 "Value and gradients (columns) of the multilinear interpolant of the corner values of the face at ξ."
-function multilinear(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, F::Face{N}, ξ::SVector{N,FT}, tiny::SVector{Nf,FT}) where {N,Nf,Nc,Nfc,NL,FT}
+function multilinear(B::ReconstructionBuilder{N,D1,Nf,Nc,FT}, core::MDBM_Core{N}, F::Face{N}, ξ::SVector{N,FT}) where {N,D1,Nf,Nc,FT}
     r = zero(SVector{Nf,FT})
     J = zero(SMatrix{N,Nf,FT})
     fixed = ~Int(F.free)
     for b in 0:(1<<N)-1
         (b & fixed) == 0 || continue
-        v = nodevalue(core, facecorner(F, b), tiny)
+        v = nodevalue(B, core, facecorner(F, b))
         t = SVector{N,FT}(ntuple(d -> isfree(F, d) ? (1 + (((b >> (d - 1)) & 1) == 1 ? ξ[d] : -ξ[d])) / 2 : one(FT), Val(N)))
         g = SVector{N,FT}(ntuple(Val(N)) do j
             isfree(F, j) || return zero(FT)
@@ -83,28 +154,29 @@ function multilinear(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, F::Face{N}, ξ::SVector
 end
 
 """
-Point of a face of the lowest dimension (`Nf` free axes, `Nf` equations).
+Point of a face of the lowest dimension (`Nf` free axes, `Nf` equations): the root, inside the
+face, of the multilinear interpolant of the corner values of all equations, found by Newton's
+iteration from the root of the linear fit. For `Nf = 1` the interpolant is linear and the root
+is taken directly; it exists if the two end values have different signs.
 
-- `Nf = 1` (an edge): linear root if the two end values have different signs, zero counting as
-  positive, so that a grid node lying exactly on the solution gives a consistent topology.
-- `Nf > 1`: root of the multilinear interpolant of the corner values (Newton iteration from the
-  root of the linear fit). The interpolant is continuous across neighbouring faces, so a root
-  cannot be lost between two faces as it can with independent linear fits.
+The interpolant is continuous across neighbouring faces, so a root cannot be lost between two
+faces as it can with independent linear fits. An exact zero at a node counts as positive
+(`nodevalue`), which gives a consistent topology when a grid node lies on the solution.
 """
-function leafpoint(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, F::Face{N}, tiny::SVector{Nf,FT}) where {N,Nf,Nc,Nfc,NL,FT}
+function leafpoint(B::ReconstructionBuilder{N,D1,Nf,Nc,FT}, core::MDBM_Core{N}, F::Face{N}) where {N,D1,Nf,Nc,FT}
     Nf == 0 && return true, zero(SVector{N,FT})
     if Nf == 1
         d = trailing_zeros(F.free) + 1
-        a = fvalue(core, F.corner)[1]
-        b = fvalue(core, facecorner(F, 1 << (d - 1)))[1]
+        a = fval(B, core, F.corner)[1]
+        b = fval(B, core, facecorner(F, 1 << (d - 1)))[1]
         (a < 0) == (b < 0) && return false, zero(SVector{N,FT})
         return true, setindex(zero(SVector{N,FT}), clamp(2 * a / (a - b) - 1, -one(FT), one(FT)), d)
     end
-    ok, ξ = facefit(core, F, tiny)
+    ok, ξ = facefit(B, core, F)
     ok || return false, ξ
     all1 = SVector{Nf,Bool}(ntuple(_ -> true, Val(Nf)))
     for _ in 1:12
-        r, J = multilinear(core, F, ξ, tiny)
+        r, J = multilinear(B, core, F, ξ)
         ok, step, _, _ = minnormpoint(J, r, all1)
         ok || return false, ξ
         ξ += step
@@ -112,17 +184,6 @@ function leafpoint(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, F::Face{N}, tiny::SVector
         maximum(abs, step) < 1e-13 && break
     end
     return all(x -> abs(x) <= 1 + 1e-13, ξ), ξ
-end
-
-struct ReconstructionBuilder{N,D1,Nf}
-    tiny::SVector{Nf,Float64}
-    mixed::Bool                               # n-cubes of different sizes are present
-    vface::Vector{Face{N}}                    # face on which a vertex lies
-    cache::Dict{Face{N},Int}                  # face -> vertex index (0: no point)
-    u::Vector{SVector{N,Float64}}             # vertices in grid coordinates
-    vdim::Vector{Int8}                        # dimension of the face a vertex belongs to
-    simplices::Vector{NTuple{D1,Int}}
-    cube::Vector{Int}
 end
 
 function newvertex!(B::ReconstructionBuilder{N}, F::Face{N}, ξ) where {N}
@@ -136,16 +197,10 @@ function newvertex!(B::ReconstructionBuilder{N}, F::Face{N}, u::SVector{N,Float6
     return length(B.u)
 end
 
-function cornersknown(core::MDBM_Core{N}, F::Face{N}) where {N}
-    fixed = ~Int(F.free)
-    for b in 0:(1<<N)-1
-        (b & fixed) == 0 || continue
-        haskey(core.fcache, facecorner(F, b)) || return false
-    end
-    return true
-end
+"A finer n-cube has already used a half-size part of this face."
 function isrefined(B::ReconstructionBuilder{N}, F::Face{N}) where {N}
     B.mixed || return false
+    F.free == 0 && return false
     any(d -> isfree(F, d) && F.level[d] >= MAXLEVEL - 1, 1:N) && return false
     fixed = ~Int(F.free)
     for b in 0:(1<<N)-1
@@ -156,33 +211,24 @@ function isrefined(B::ReconstructionBuilder{N}, F::Face{N}) where {N}
 end
 
 """
-Points of a face of the lowest dimension (`Nf`). If finer n-cubes have already put points on
-the halves of this face, those are used, so that a coarse n-cube ends in the points of its
+Points of a face of the lowest dimension (`Nf`). A face of which finer n-cubes have used a
+half-size part is replaced by its parts, so that a coarse n-cube ends in the points of its
 finer neighbours.
 """
 function leaf!(out::Vector{Int}, B::ReconstructionBuilder{N}, core::MDBM_Core{N,Nf}, F::Face{N}) where {N,Nf}
-    if Nf > 0 && isrefined(B, F)
+    if isrefined(B, F)
         fixed = ~Int(F.free)
-        okc, ξc = leafpoint(core, F, B.tiny)
         for b in 0:(1<<N)-1
             (b & fixed) == 0 || continue
             c = childface(F, b)
-            if haskey(B.cache, c) || cornersknown(core, c)
-                leaf!(out, B, core, c)
-            elseif okc && all(d -> !isfree(F, d) || (ξc[d] >= 0) == (((b >> (d - 1)) & 1) == 1), 1:N)
-                # this part of the face has no finer data: the root of the coarse face, if it lies here
-                v = newvertex!(B, F, ξc)
-                B.cache[c] = v
-                push!(out, v)
-            else
-                B.cache[c] = 0
-            end
+            ensurechild!(B, core, F, c)
+            leaf!(out, B, core, c)
         end
         return out
     end
     v = get(B.cache, F, -1)
     if v == -1
-        ok, ξ = leafpoint(core, F, B.tiny)
+        ok, ξ = leafpoint(B, core, F)
         v = ok ? newvertex!(B, F, ξ) : 0
         B.cache[F] = v
     end
@@ -192,7 +238,7 @@ end
 
 """
 Sum and number of the points that represent the facet `G` of a face: its own point, or, if
-finer n-cubes have subdivided it, the points of its registered parts.
+finer n-cubes have subdivided it, the points of its parts.
 """
 function facetpoints!(B::ReconstructionBuilder{N}, core::MDBM_Core{N,Nf}, G::Face{N}, tmp::Vector{Int}) where {N,Nf}
     acc = zero(SVector{N,Float64})
@@ -209,7 +255,7 @@ function facetpoints!(B::ReconstructionBuilder{N}, core::MDBM_Core{N,Nf}, G::Fac
         for b in 0:(1<<N)-1
             (b & fixed) == 0 || continue
             c = childface(G, b)
-            haskey(B.cache, c) || continue
+            ensurechild!(B, core, G, c)
             a, m = facetpoints!(B, core, c, tmp)
             acc += a
             n += m
@@ -241,7 +287,7 @@ function vertexof!(B::ReconstructionBuilder{N}, core::MDBM_Core{N,Nf}, F::Face{N
     if n == 0
         v = 0
     else
-        ok, ξ = facefit(core, F)
+        ok, ξ = facefit(B, core, F)
         v = ok && insideface(ξ) ? newvertex!(B, F, ξ) : newvertex!(B, F, acc / n, nothing)
     end
     B.cache[F] = v
@@ -271,8 +317,8 @@ function chains!(B::ReconstructionBuilder{N,D1}, core::MDBM_Core{N,Nf}, F::Face{
     return
 end
 
-# A facet that finer n-cubes have subdivided is replaced by its registered parts, so that the
-# coarse n-cube joins the simplices of its finer neighbours on that facet.
+# A facet that finer n-cubes have subdivided is replaced by its parts, so that the coarse n-cube
+# joins the simplices of its finer neighbours on that facet.
 function descend!(B::ReconstructionBuilder{N,D1}, core::MDBM_Core{N,Nf}, G::Face{N}, buf::MVector{D1,Int}, depth::Int,
     icube::Int, tmp::Vector{Int}, tmp2::Vector{Int}) where {N,Nf,D1}
     if facedim(G) > Nf && isrefined(B, G)
@@ -280,7 +326,8 @@ function descend!(B::ReconstructionBuilder{N,D1}, core::MDBM_Core{N,Nf}, G::Face
         for b in 0:(1<<N)-1
             (b & fixed) == 0 || continue
             c = childface(G, b)
-            haskey(B.cache, c) && descend!(B, core, c, buf, depth, icube, tmp, tmp2)
+            ensurechild!(B, core, G, c)
+            descend!(B, core, c, buf, depth, icube, tmp, tmp2)
         end
     else
         chains!(B, core, G, buf, depth, icube, tmp, tmp2)
@@ -303,6 +350,13 @@ struct Reconstruction{D1,PT}
     cube::Vector{Int}
     "names of the parameters (axis labels)"
     names::Vector{Symbol}
+    """
+    `twin[i]`: the point that point `i` is identical with across the seam of a periodic
+    parameter (`i` itself if there is none). The two copies are kept as separate points so
+    that plots have no line across the whole range; `boundaryfacets` and other topological
+    queries use `twin`.
+    """
+    twin::Vector{Int}
 end
 Base.show(io::IO, R::Reconstruction{D1}) where {D1} =
     print(io, "Reconstruction: ", length(R.points), " points, ", length(R.simplices), " simplices of dimension ", D1 - 1)
@@ -323,13 +377,14 @@ reconstruct(m::MDBM_Problem; kwargs...) = reconstruct(m.core; kwargs...)
 function reconstruct(core::MDBM_Core{N,Nf}; clip::Bool=true) where {N,Nf}
     return _reconstruct(core, Val(N - Nf + 1), clip)
 end
-function _reconstruct(core::MDBM_Core{N,Nf,Nc}, ::Val{D1}, clip::Bool) where {N,Nf,Nc,D1}
-    scale = zero(SVector{Nf,Float64})
+function _reconstruct(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, ::Val{D1}, clip::Bool) where {N,Nf,Nc,Nfc,NL,FT,D1}
+    scale = zero(SVector{Nf,FT})
     for v in values(core.fcache)
         scale = max.(scale, abs.(v - core.flevel))
     end
     lo, hi = isempty(core.ncubes) ? (0, 0) : extrema(nc -> Int(maximum(nc.level)), core.ncubes)
-    B = ReconstructionBuilder{N,D1,Nf}(1e-12 * scale, lo != hi, Face{N}[], Dict{Face{N},Int}(), SVector{N,Float64}[], Int8[], NTuple{D1,Int}[], Int[])
+    B = ReconstructionBuilder{N,D1,Nf,Nc,FT}(FT(1e-12) * scale, lo != hi, Face{N}[], Dict{Face{N},Int}(), SVector{N,Float64}[], Int8[],
+        NTuple{D1,Int}[], Int[], Dict{PointKey{N},SVector{Nf,FT}}(), Dict{PointKey{N},SVector{Nc,FT}}())
     sizehint!(B.cache, 4 * length(core.ncubes))
     buf = zero(MVector{D1,Int})
     tmp = Int[]
@@ -341,15 +396,35 @@ function _reconstruct(core::MDBM_Core{N,Nf,Nc}, ::Val{D1}, clip::Bool) where {N,
         chains!(B, core, cubeface(core.ncubes[i]), buf, 1, i, tmp, tmp2)
     end
     u, vdim, simplices, cube = B.u, B.vdim, B.simplices, B.cube
+    # points on the two sides of the seam of a periodic parameter are the same point
+    twin = collect(1:length(u))
+    span = ntuple(d -> core.axes[d].periodic ? Int64(ncells(core.axes[d])) << MAXLEVEL : Int64(0), Val(N))
+    if any(>(0), span)
+        for (F, v) in B.cache
+            v > 0 || continue
+            cor = F.corner
+            onseam = false
+            for d in 1:N
+                if span[d] > 0 && !isfree(F, d) && cor[d] == span[d]
+                    cor = Base.setindex(cor, Int64(0), d)
+                    onseam = true
+                end
+            end
+            onseam || continue
+            v0 = get(B.cache, Face{N}(cor, F.level, F.free), 0)
+            v0 > 0 && (twin[v] = v0)
+        end
+    end
     if clip && Nc > 0
-        simplices, cube = clipconstraints!(u, vdim, simplices, cube, core, B.vface)
+        simplices, cube = clipconstraints!(u, vdim, simplices, cube, core, B)
+        append!(twin, length(twin)+1:length(u))
     end
     points = [ntuple(d -> axisvalue(core.axes[d], x[d]), Val(N)) for x in u]
-    return Reconstruction{D1,eltype(points)}(points, vdim, simplices, cube, Symbol[ax.name for ax in core.axes])
+    return Reconstruction{D1,eltype(points)}(points, vdim, simplices, cube, Symbol[ax.name for ax in core.axes], twin)
 end
 
 "Multilinear interpolation of the constraint values from the corners of the face `F` to the grid coordinate `u`."
-function constraintat(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, F::Face{N}, u::SVector{N,Float64}) where {N,Nf,Nc,Nfc,NL,FT}
+function constraintat(B::ReconstructionBuilder, core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, F::Face{N}, u::SVector{N,Float64}) where {N,Nf,Nc,Nfc,NL,FT}
     c = zero(SVector{Nc,FT})
     fixed = ~Int(F.free)
     for b in 0:(1<<N)-1
@@ -360,7 +435,8 @@ function constraintat(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, F::Face{N}, u::SVector
             t = (u[d] - F.corner[d]) / (UNIT >> F.level[d])
             w *= ((b >> (d - 1)) & 1) == 1 ? t : 1 - t
         end
-        c += w * cvalue(core, facecorner(F, b))
+        w == 0 && continue
+        c += w * cval(B, core, facecorner(F, b))
     end
     return c
 end
@@ -372,8 +448,8 @@ with the smallest index pair, so that neighbouring simplices cut a common face i
 way), and the two parts are treated again; parts without a positive vertex are dropped.
 """
 function clipconstraints!(u::Vector{SVector{N,Float64}}, vdim::Vector{Int8}, simplices::Vector{NTuple{D1,Int}}, cube::Vector{Int},
-    core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, vface::Vector{Face{N}}) where {N,Nf,Nc,Nfc,NL,FT,D1}
-    cv = [constraintat(core, vface[i], u[i]) for i in eachindex(u)]
+    core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, B::ReconstructionBuilder) where {N,Nf,Nc,Nfc,NL,FT,D1}
+    cv = [constraintat(B, core, B.vface[i], u[i]) for i in eachindex(u)]
     stack = Tuple{NTuple{D1,Int},Int}[]
     for l in 1:Nc
         cuts = Dict{Tuple{Int,Int},Int}()
@@ -420,13 +496,14 @@ end
 
 The facets (simplices of one dimension less, as sorted index tuples) that belong to exactly
 one simplex: the boundary of the reconstructed set. For a closed curve or surface inside the
-domain it is empty; anything else there is a gap.
+domain it is empty; anything else there is a gap. Points that are identical across the seam
+of a periodic parameter count as one (`R.twin`), so a set that closes through the seam is closed.
 """
 boundaryfacets(R::Reconstruction{D1}) where {D1} = _boundaryfacets(R, Val(D1 - 1))
 function _boundaryfacets(R::Reconstruction{D1}, ::Val{D0}) where {D1,D0}
     count = Dict{NTuple{D0,Int},Int}()
     for s in R.simplices, skip in 1:D1
-        f = NTuple{D0,Int}(sort!([s[j] for j in 1:D1 if j != skip]))
+        f = NTuple{D0,Int}(sort!([R.twin[s[j]] for j in 1:D1 if j != skip]))
         count[f] = get(count, f, 0) + 1
     end
     return sort!([f for (f, c) in count if c == 1])

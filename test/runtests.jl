@@ -136,6 +136,88 @@ end
     end
 end
 
+@testset "constraints in n dimensions: lines, surfaces, volumes" begin
+    function measure(P)
+        d = length(P) - 1
+        E = hcat((collect(P[k+1]) .- collect(P[1]) for k in 1:d)...)
+        return sqrt(max(det(E' * E), 0.0)) / factorial(d)
+    end
+    total(R) = sum(s -> measure(map(i -> R.points[i], s)), R.simplices; init=0.0)
+    axn(n) = [-2.0:1.0:2.0 for _ in 1:n]
+    # returns: smallest constraint value at the n-cube points and at the points of the reconstruction,
+    # largest |nearest constraint| on the boundary of the reconstruction, its measure
+    function check(m, cons)
+        R = reconstruct(m)
+        pts = collect(zip(getinterpolatedsolution(m)...))
+        used = unique(Iterators.flatten(R.simplices))
+        bnd = unique(Iterators.flatten(boundaryfacets(R)))
+        return (cubepoints=minimum(p -> minimum(cons(p...)), pts), recpoints=minimum(i -> minimum(cons(R.points[i]...)), used),
+            boundary=isempty(bnd) ? 0.0 : maximum(i -> minimum(abs, cons(R.points[i]...)), bnd), measure=total(R), nboundary=length(bnd))
+    end
+    @testset "2 parameters: curve with 3 constraints (more than free dimensions)" begin
+        c(x, y) = (x + 1, y + 1, 2.5 - x - y)
+        r = check(solve!(MDBM_Problem((x, y) -> hypot(x, y) - 2.0, [-3.0:1.0:3.0, -3.0:1.0:3.0]; constraint=c), 6; verbosity=0), c)
+        @test r.cubepoints > -1e-12 && r.recpoints > -1e-12 && r.boundary < 1e-12
+        @test r.nboundary == 4                                              # two arcs
+        @test isapprox(r.measure, 2 * (2π - 210π / 180 - 2 * acos(2.5 / (2 * sqrt(2)))); rtol=1e-3)
+    end
+    @testset "3 parameters" begin
+        sph(x, y, z) = norm((x, y, z)) - 1.0
+        c1(x, y, z) = z - 0.2
+        r = check(solve!(MDBM_Problem(sph, axn(3); constraint=c1), 4; verbosity=0), c1)                 # surface, one constraint
+        @test r.cubepoints > -1e-12 && r.recpoints > -1e-12 && r.boundary < 1e-12
+        @test isapprox(r.measure, 2π * 0.8; rtol=5e-3)
+        c3(x, y, z) = (x, y, z + 0.5)
+        r = check(solve!(MDBM_Problem(sph, axn(3); constraint=c3), 4; verbosity=0), c3)                 # surface, three constraints
+        @test r.cubepoints > -1e-12 && r.recpoints > -1e-12 && r.boundary < 1e-12
+        @test isapprox(r.measure, 2π * 1.5 / 4; rtol=5e-3)
+        cy(x, y, z) = y + 0.3
+        r = check(solve!(MDBM_Problem((x, y, z) -> (sph(x, y, z), z - 0.3x + 0.013), axn(3); constraint=cy), 6; verbosity=0), cy)   # curve
+        @test r.cubepoints > -1e-12 && r.recpoints > -1e-12 && r.boundary < 1e-12 && r.nboundary == 2
+        rr = sqrt(1 - (0.013 / hypot(0.3, 1.0))^2)
+        @test isapprox(r.measure, 2 * rr * acos(-0.3 / rr); rtol=1e-3)
+        cb(x, y, z) = (1 - x^2 - y^2 - z^2, z)
+        mb = solve!(MDBM_Problem(nothing, axn(3); constraint=cb), 40; verbosity=0, refinementratio=0.5, abstol=2e-2, selection=:count)
+        r = check(mb, cb)                                                                                # volume: half ball, tetrahedra
+        @test reconstruct(mb) isa MDBM.Reconstruction{4}
+        @test r.cubepoints > -1e-9 && r.recpoints > -1e-9
+        @test isapprox(r.measure, 2π / 3; rtol=2e-2)
+    end
+    @testset "4 and 5 parameters" begin
+        cz(x, y, z, w) = z - 0.1
+        f2(x, y, z, w) = (norm((x, y, z, w)) - 1.0, w - 0.3x + 0.013)
+        r = check(solve!(MDBM_Problem(f2, axn(4); constraint=cz), 3; verbosity=0), cz)                   # surface from two equations
+        @test r.cubepoints > -1e-12 && r.recpoints > -1e-12 && r.boundary < 1e-12
+        rr = sqrt(1 - (0.013 / hypot(0.3, 1.0))^2)
+        @test isapprox(r.measure, 2π * rr * (rr - 0.1); rtol=1.5e-2)
+        cc(x, y, z, w) = (y + 0.3, 0.6 - y)
+        f3(x, y, z, w) = (norm((x, y, z, w)) - 1.0, w - 0.3x + 0.013, z + 0.2y - 0.021)
+        r = check(solve!(MDBM_Problem(f3, axn(4); constraint=cc), 4; verbosity=0), cc)                   # curve from three equations, two constraints
+        @test r.cubepoints > -1e-12 && r.recpoints > -1e-12 && r.boundary < 1e-12 && r.nboundary == 4
+        cw(x, y, z, w) = w - 0.2
+        mv = solve!(MDBM_Problem((x, y, z, w) -> norm((x, y, z, w)) - 1.0, axn(4); constraint=cw), 2; verbosity=0)
+        r = check(mv, cw)                                                                                # 3-dimensional solution set in 4D
+        @test reconstruct(mv) isa MDBM.Reconstruction{4}
+        @test r.cubepoints > -1e-12 && r.recpoints > -1e-12 && r.boundary < 1e-12
+        θ0 = acos(0.2)
+        @test isapprox(r.measure, 4π * (θ0 / 2 - sin(2θ0) / 4); rtol=6e-2)                              # coarse: 2 steps
+        c5(x, y, z, w, v) = (y + 0.3, v + 0.5)
+        f5(x, y, z, w, v) = (norm((x, y, z, w, v)) - 1.0, w - 0.3x + 0.013, z + 0.2y - 0.021)
+        m5 = solve!(MDBM_Problem(f5, axn(5); constraint=c5), 2; verbosity=0)
+        r = check(m5, c5)
+        @test !isempty(m5.ncubes) && r.cubepoints > -1e-12 && r.recpoints > -1e-12 && r.boundary < 1e-12
+    end
+    @testset "a constraint that excludes the whole solution gives nothing" begin
+        m = solve!(MDBM_Problem((x, y, z) -> norm((x, y, z)) - 1.0, axn(3); constraint=(x, y, z) -> z - 1.5), 3; verbosity=0)
+        @test isempty(m.ncubes) && isempty(reconstruct(m).simplices)
+    end
+    @testset "order 0 with a constraint: points are feasible" begin
+        m = solve!(MDBM_Problem((x, y) -> hypot(x, y) - 2.0, [-3.0:1.0:3.0, -3.0:1.0:3.0]; constraint=(x, y) -> x - y), 5; verbosity=0, interpolationorder=0)
+        x, y = getinterpolatedsolution(m)
+        @test !isempty(x) && minimum(x .- y) > -1e-12
+    end
+end
+
 @testset "ordered constraint functions and side data" begin
     n1 = Threads.Atomic{Int}(0)
     n2 = Threads.Atomic{Int}(0)
@@ -200,6 +282,10 @@ end
         deg[b] += 1
     end
     @test count(==(1), deg) == 0                            # closed through the periodic boundary
+    Rp = reconstruct(m)
+    @test isempty(boundaryfacets(Rp))                       # the reconstruction is closed through the seam
+    @test count(i -> Rp.twin[i] != i, eachindex(Rp.twin)) >= 1
+    @test maximum(s -> abs(Rp.points[s[1]][1] - Rp.points[s[2]][1]), Rp.simplices) < 1.0   # and no segment spans the φ range
     # continuation from a single cube: the neighbour check wraps around the periodic axis
     full = solve!(MDBM_Problem(f, axp), 3; verbosity=0, neighbourcheck=:never)
     one = MDBM_Problem(f, axp)

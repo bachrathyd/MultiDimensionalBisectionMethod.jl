@@ -7,9 +7,13 @@ Options of the in-cube interpolation.
 - `normp`, `ncubetolerance`: an order-1 cube is kept if `norm(ξ*, normp) < 1 + ncubetolerance`
   (ξ* is the fitted point in the local coordinate of the cube).
 - `requiresignchange`: order 1 additionally requires a sign change of every equation.
-- `constraintpinning`: `:infeasible` pins the point to `c = 0` only if the fitted point of
-  the equations violates the constraint; `:mixed` pins it in every cube where the
-  constraint changes sign; `:auto` is `:mixed` for constraint-only problems, else `:infeasible`.
+- `constraintpinning`: the point of an n-cube is always the closest point to its centre on
+  the fitted solution set that satisfies the linear model of every constraint (any number
+  of parameters, equations and constraints); an n-cube without such a point is dropped.
+  `:closest` pins a constraint to `c = 0` only where that is necessary; `:mixed` first tries
+  to pin every constraint boundary that passes through the n-cube (the representation of the
+  boundary of a region) and falls back to `:closest`; `:auto` is `:mixed` for constraint-only
+  problems and `:closest` otherwise.
 - `errorindicator`:
   - `:model` — largest difference, inside the cube, between the linear model of the parent
     cube and the linear model of this cube, as a distance and divided by 4 (the expected
@@ -164,11 +168,67 @@ end
         n > 0 ? inv(n) : FT(Inf)
     end)
     Ghat = SMatrix{N,M,FT}(ntuple(i -> (j = (i - 1) ÷ N + 1; mask[j] ? G[i] * w[j] : zero(FT)), Val(N * M)))
-    all(isfinite, w) || return false, zero(SVector{N,FT}), Ghat, SMatrix{M,M,FT}(I)
+    all(isfinite, w) || return false, zero(SVector{N,FT}), Ghat, SMatrix{M,M,FT}(I), zero(SVector{M,FT})
     A = Ghat' * Ghat + SMatrix{M,M,FT}(Diagonal(SVector{M,FT}(ntuple(j -> mask[j] ? zero(FT) : one(FT), Val(M)))))
-    det(A) > 1e-12 || return false, zero(SVector{N,FT}), Ghat, A
-    ξ = Ghat * (A \ (-(fbar .* w)))
-    return true, ξ, Ghat, A
+    det(A) > 1e-12 || return false, zero(SVector{N,FT}), Ghat, A, zero(SVector{M,FT})
+    y = A \ (-(fbar .* w))             # ξ = Σ_j y_j ĝ_j: y_j has the sign of the Lagrange multiplier of row j
+    return true, Ghat * y, Ghat, A, y
+end
+
+"Every constraint of the linear model holds at ξ (up to round-off)."
+@inline function modelfeasible(G::SMatrix{N,M,FT}, fbar::SVector{M,FT}, ξ::SVector{N,FT}, ::Val{Nf}) where {N,M,FT,Nf}
+    for j in Nf+1:M
+        gj = G[:, j]
+        fbar[j] + dot(gj, ξ) < -1e-10 * (abs(fbar[j]) + norm(gj)) && return false
+    end
+    return true
+end
+
+"""
+Closest point to the cube centre that satisfies the linear models of the equations selected by
+`eqmask` (rows `1:Nf`) and of all constraints `c >= 0` (rows `Nf+1:M`): the least-distance
+problem  min ‖ξ‖  s.t.  ḡ_iᵀξ + f̄_i = 0,  ḡ_jᵀξ + c̄_j ≥ 0,  solved by an active-set iteration.
+The most violated constraint is pinned (made an equation); a pinned constraint whose
+multiplier is negative is released. At most `N` rows can be pinned; if a constraint is
+still violated then, the linear model has no feasible point and `ok = false`.
+Returns `(ok, ξ, Ĝ, A, mask)` with `mask` = equations and pinned constraints.
+"""
+function closestfeasible(G::SMatrix{N,M,FT}, fbar::SVector{M,FT}, eqmask::SVector{M,Bool}, ::Val{Nf}) where {N,M,FT,Nf}
+    mask = eqmask
+    ok, ξ, Ghat, A, y = minnormpoint(G, fbar, mask)
+    ok || return false, ξ, Ghat, A, mask
+    for _ in 1:(2 * (M - Nf) + 2)
+        worst = 0
+        worstdist = zero(FT)
+        for j in Nf+1:M
+            mask[j] && continue
+            gj = G[:, j]
+            gn = norm(gj)
+            v = fbar[j] + dot(gj, ξ)
+            v < -1e-10 * (abs(fbar[j]) + gn) || continue
+            gn > 0 || return false, ξ, Ghat, A, mask        # a constraint that is negative everywhere in the model
+            if v / gn < worstdist
+                worst, worstdist = j, v / gn
+            end
+        end
+        if worst != 0
+            count(mask) < N || return false, ξ, Ghat, A, mask
+            mask = setindex(mask, true, worst)
+        else
+            release = 0
+            lowest = zero(FT)
+            for j in Nf+1:M
+                if mask[j] && y[j] < lowest
+                    release, lowest = j, y[j]
+                end
+            end
+            release == 0 && return true, ξ, Ghat, A, mask
+            mask = setindex(mask, false, release)
+        end
+        ok, ξ, Ghat, A, y = minnormpoint(G, fbar, mask)
+        ok || return false, ξ, Ghat, A, mask
+    end
+    return modelfeasible(G, fbar, ξ, Val(Nf)), ξ, Ghat, A, mask
 end
 
 "Mean, sum of squares, fitted gradient and sign flags of the corner values of a cube."
@@ -216,61 +276,61 @@ function fitcube(m::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N
     end
 
     # equations that are identically zero in the linear model put no condition on ξ
-    mask = equationmask(fbar, G, Val(Nf))
-    nactive = count(mask)
-    ok, ξ, Ghat, A = minnormpoint(G, fbar, mask)
+    eqmask = equationmask(fbar, G, Val(Nf))
+    # constraints whose sign changes in the n-cube: its boundary passes through
+    mixed = SVector{Nfc,Bool}(ntuple(j -> j > Nf && anyneg[j], Val(Nfc)))
 
-    if Nc > 0 && nactive < N
-        pinmixed = opt.constraintpinning === :mixed || (opt.constraintpinning === :auto && Nf == 0)
-        added = false
-        while nactive < N
+    # The point of the n-cube: the closest point to its centre on the fitted solution set that
+    # satisfies every constraint. A constraint is pinned (becomes an equation) only where needed.
+    ok, ξ, Ghat, A, mask = closestfeasible(G, fbar, eqmask, Val(Nf))
+    pinmixed = opt.constraintpinning === :mixed || (opt.constraintpinning === :auto && Nf == 0)
+    if pinmixed && any(mixed) && count(eqmask) < N
+        # Boundary representation: pin the boundaries that pass through the n-cube (nearest first, as
+        # many as there are free dimensions) if their common point is feasible and acceptable.
+        m2 = eqmask
+        n2 = count(eqmask)
+        while n2 < N
             best = 0
             bestscore = FT(Inf)
             for j in Nf+1:Nfc
-                (mask[j] || !anyneg[j]) && continue              # only constraints that change sign
-                gj = G[:, j]
-                pinmixed || !ok || fbar[j] + dot(gj, ξ) < 0 || continue
-                gn = norm(gj)
+                (mixed[j] && !m2[j]) || continue
+                gn = norm(G[:, j])
                 score = gn > 0 ? abs(fbar[j]) / gn : FT(Inf)
                 if score < bestscore
                     best, bestscore = j, score
                 end
             end
             best == 0 && break
-            mask = setindex(mask, true, best)
-            nactive += 1
-            added = true
+            m2 = setindex(m2, true, best)
+            n2 += 1
         end
-        if added
-            basemask = equationmask(fbar, G, Val(Nf))
-            ok, ξ, Ghat, A = minnormpoint(G, fbar, mask)
-            if Nf == 0 && !(ok && norm(ξ, opt.normp) < 1 + opt.ncubetolerance)
-                # Constraint-only problem, several boundaries in one n-cube, and their common point is
-                # not in it. The n-cube still contains a part of the region and must not be dropped:
-                # pin one boundary only (the first whose point is acceptable), or none.
-                found = false
-                for j in 1:Nfc
-                    (mask[j] && !basemask[j]) || continue
-                    m1 = setindex(basemask, true, j)
-                    ok1, ξ1, Ghat1, A1 = minnormpoint(G, fbar, m1)
-                    if ok1 && norm(ξ1, opt.normp) < 1 + opt.ncubetolerance
-                        mask, ok, ξ, Ghat, A = m1, ok1, ξ1, Ghat1, A1
-                        found = true
-                        break
-                    end
+        ok2, ξ2, Ghat2, A2, _ = minnormpoint(G, fbar, m2)
+        if ok2 && norm(ξ2, opt.normp) < 1 + opt.ncubetolerance && modelfeasible(G, fbar, ξ2, Val(Nf))
+            ok, ξ, Ghat, A, mask = ok2, ξ2, Ghat2, A2, m2
+        elseif n2 > count(eqmask) + 1
+            # several boundaries whose common point is not acceptable: the nearest one alone
+            for j in Nf+1:Nfc
+                (m2[j] && !eqmask[j]) || continue
+                m1 = setindex(eqmask, true, j)
+                ok1, ξ1, Ghat1, A1, _ = minnormpoint(G, fbar, m1)
+                if ok1 && norm(ξ1, opt.normp) < 1 + opt.ncubetolerance && modelfeasible(G, fbar, ξ1, Val(Nf))
+                    ok, ξ, Ghat, A, mask = ok1, ξ1, Ghat1, A1, m1
+                    break
                 end
-                if !found
-                    mask = basemask
-                    ok, ξ, Ghat, A = minnormpoint(G, fbar, mask)
-                end
-                nactive = count(mask)
             end
         end
     end
+    # the indicator covers everything whose zero set passes through the n-cube
+    errmask = eqmask .| mixed .| mask
+    nactive = count(errmask)
 
     if opt.interpolationorder == 0
         signok || return false, blank
-        ok || return true, CubeData{N,Nfc,FT,NL}(zero(SVector{N,FT}), fbar, G, mask, parent, seed.pfbar, seed.pg, seed.perr, FT(NaN))
+        # midpoint of the n-cube, moved to the closest point that satisfies the constraints
+        ok0, ξ0, _, _, mask0 = closestfeasible(G, fbar, zero(SVector{Nfc,Bool}), Val(Nf))
+        ok0 || return false, blank
+        norm(ξ0, opt.normp) < 1 + opt.ncubetolerance || return false, blank
+        ok || return true, CubeData{N,Nfc,FT,NL}(ξ0, fbar, G, mask0, parent, seed.pfbar, seed.pg, seed.perr, FT(NaN))
     else
         ok || return false, blank
         norm(ξ, opt.normp) < 1 + opt.ncubetolerance || return false, blank
@@ -281,8 +341,9 @@ function fitcube(m::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N
     # corner residual of the linear fits, expressed as a distance
     r2 = zero(FT)
     for j in 1:Nfc
-        mask[j] || continue
+        errmask[j] || continue
         g2 = sum(abs2, G[:, j])
+        g2 > 0 || continue
         r2 += max(ss[j] / nco - fbar[j]^2 - g2, zero(FT)) / g2
     end
     e_res = sqrt(r2) * norm(half) / sqrt(FT(N))
@@ -297,9 +358,11 @@ function fitcube(m::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N
         # largest difference of the two linear models over the cube: |Δf̄| + Σ_d |ΔG_d|
         d2 = zero(FT)
         for j in 1:Nfc
-            mask[j] || continue
+            errmask[j] || continue
+            gp = norm(G[:, j] ./ half)
+            gp > 0 || continue
             Δ = abs(fbar[j] - seed.pfbar[j]) + sum(abs, G[:, j] - seed.pg[:, j])
-            d2 += (Δ / norm(G[:, j] ./ half))^2
+            d2 += (Δ / gp)^2
         end
         e_mod = sqrt(d2) / 4
     end
@@ -311,7 +374,7 @@ function fitcube(m::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N
     # nothing is fitted in an n-cube without an equation and without a pinned constraint (the
     # interior of the feasible region of a constraint-only problem): there is nothing to refine
     nactive == 0 && (err = zero(FT))
-    p = opt.interpolationorder == 0 ? zero(SVector{N,FT}) : ξ
+    p = opt.interpolationorder == 0 ? closestfeasible(G, fbar, zero(SVector{Nfc,Bool}), Val(Nf))[2] : ξ
     return true, CubeData{N,Nfc,FT,NL}(p, fbar, G, mask, parent, seed.pfbar, seed.pg, seed.perr, err)
 end
 

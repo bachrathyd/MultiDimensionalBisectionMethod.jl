@@ -8,8 +8,8 @@ polar(φ, r) = r - 1.5 - 0.3 * cos(φ)
 axes = (MDBM.GridAxis(range(-π, π; length=9), :φ; periodic=true), :r => 0:0.5:3)
 closed = MDBM.solve!(MDBM.MDBM_Problem(polar, axes), 4; verbosity=0)
 curve = MDBM.reconstruct(closed)
-println("periodic axis: ", curve, "; ends inside the φ range: ",
-    count(e -> abs(abs(curve.points[e[1]][1]) - π) > 1e-9, MDBM.boundaryfacets(curve)))
+println("periodic axis: ", curve, "; open ends: ", length(MDBM.boundaryfacets(curve)),
+    " (the two sides of the seam φ = ±π are identified: curve.twin)")
 
 # 2) Axis with vector-valued ticks: the parameter runs along a polygon in the plane.
 #    Where do the edges of a triangle cross circles of radius r?

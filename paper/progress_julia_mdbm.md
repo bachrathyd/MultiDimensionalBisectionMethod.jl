@@ -3,20 +3,29 @@
 Plan: [plan.md](plan.md) §4. Updated: 2026-12-08.
 Environment: Julia 1.12.6; package at v0.2.2 + unreleased vectorized evaluation on `master`.
 
-## Phase status
+## Phase status (updated 2026-12-09)
 
-| Phase | Branch | State | Tests | Benchmark |
-|---|---|---|---|---|
-| P0 Baseline tests and benchmark harness | `test-baseline` | done, not committed | 18 pass | baseline_v0.2.2.csv |
-| P1 Type stability and options | `typestable-core` | not started | – | – |
-| P2 Storage back-ends, f/c separated | `storage-backends` | not started | – | – |
-| P3 Interpolation orders, constraints | `interp-orders` | not started | – | – |
-| P4 Neighbour modes | `neighbour-modes` | not started | – | – |
-| P5 Adaptivity v2 | `adaptive-v2` | not started | – | – |
-| P6 Time prediction | `time-prediction` | not started | – | – |
-| P7 In-cube simplices | `incube-simplices` | not started | – | – |
-| P8 Bézier rendering | `bezier-plot` | not started | – | – |
-| P9 Release | `release-1.0` | not started | – | – |
+All work is on branch `v1` (pushed), package `MultiDimensionalBisectionMethod`, 264 tests passing. "Results" refers to sections of [results.md](results.md).
+
+| Phase | Content | State | Results |
+|---|---|---|---|
+| P0 | Baseline tests and benchmark of MDBM.jl v0.2.2 | done (`test-baseline`) | R10 |
+| P1 | Core rewrite: integer virtual grid, bits-type cubes, function-independent core, options as keywords, precompile workload | done | R10 |
+| P2 | Storage: separate hash maps for f, c, side data; comparison with sorted vector and 2ⁿ-tree | hash maps in the solver; sorted vector and tree **benchmarked stand-alone only** | R19 |
+| P3 | Interpolation: order 0, 1, 2 (halo stencil); constraints by closest feasible point in any dimension | done | R15, R16 |
+| P4 | Neighbour check: modes `:signchange`, `:facing`, `:all`; schedule `:end`, `:every`, `:never`; mixed sizes; periodic | done | R9, R18 |
+| P5 | Adaptivity: indicators `:model` (default), `:parent`, `:residual`, `:max`; inherited error; selection rules; 2:1 and global level balancing | done; neighbour-consistency indicator **not done** | R2–R4 |
+| P5b | Predictive refinement (optional) | done | R14 |
+| P5c | Refinement driven by side data (`sidedatatol`, optional) | done | (to be added to results) |
+| P6 | Step log, prediction from the running box-counting dimension, time and evaluation budget, 5 s announcement threshold | done | R12, R18 |
+| P6b | Dense start / automatic strategy for cheap functions, non-memoized mode | **not done** | – |
+| P7 | Reconstruction inside the n-cubes: any dimension, mixed sizes, periodic seam, constraints by `:cut` or `:snap` | done | R1, R5, R6, R8, R15, R17 |
+| P8 | Plots.jl recipes, Makie extension, automatic lines/surfaces, `smooth` (cubic Bézier) | done; GLMakie not run in this environment, Plots recipes not rendered | R17 |
+| P9 | README, settings guide, Documenter pages, examples | README, guide, 9 examples done; docs not built; registration and repository rename **not done** | – |
+| P10 | Live plotting during long runs | **not done** | – |
+| P11 | Swept-domain wrapper (separate publication) | **not done** | – |
+| P12 | Port of the remaining MATLAB / old Julia examples | 9 new examples; 35 old scripts in `examples/legacy_v0.2/` **not ported** | – |
+| – | `axesextend!`, ordered constraints, side data, contour levels (`recreate`), vectorized evaluation | done | R7, R13 |
 
 ## Found in the code survey (2026-12-08) — nothing measured yet
 
@@ -224,3 +233,17 @@ Not done
 - Tolerance 0.25 loses real parts.
 - Tests: 206, all pass.
 - Manuscript: not yet written (belongs to §7 or §9).
+
+## 2026-12-09 — general constraints, order 2, fractal dimension, storage benchmark, snap, side-data refinement, smoothing
+
+- Constraints (R15): point of an n-cube = closest point to its centre on the fitted solution set satisfying every constraint (`closestfeasible`, active set). Tested for curves, surfaces, volumes in 2–6 parameters; feasibility to round-off for linear constraints.
+- Reconstruction: a coarse face subdivided by finer neighbours is always treated in its parts; a mid-point without an evaluation gets the value interpolated from the coarse face (`ensurechild!`). The special fallbacks were removed.
+- Reconstruction with constraints: `constraints = :cut` (new boundary points, undistorted simplices), `:snap` (infeasible points moved onto c = 0 within the solution set, no new point; the variant "append the constraint as an equation"), `:none`. Disc area: cut 3.1399, snap within 0.5 % of π.
+- Periodic seam: points on the two sides identified (`R.twin`); plots unchanged.
+- Order 2 (R16): closed-form orthogonal quadratic fit on the halo stencil; measured orders 1 / 2 / 3; +27…57 % evaluations.
+- Box-counting dimension (R18): Julia set c = −1: 1.2680 (reference 1.2683) with the neighbour check after every step; 1.168 without it. Time prediction within 2–20 % for steps of 3–24 s.
+- Storage (R19): hash map kept; tree 1.5–2× faster for neighbour queries, slower for point lookups; all below 0.2 µs per operation.
+- Side data: `sidedatatol` / `sidedatametric` refine where the stored quantity varies strongly; off by default.
+- `smooth(R, mdbm)`: cubic Bézier pieces tangent to the fitted solution set (PN-triangle construction with the projector of the fitted gradients); gives gentler turning, not more accurate points (the first, quadratic version copied from the MATLAB code was not tangent at the vertices and was replaced).
+- Plots: lines/surfaces drawn by default for curves and surfaces in ≤ 3 parameters; a 3-dimensional set is drawn by its boundary triangles.
+- Precompilation of the package: 32–41 s (limit about 40 s) — at the limit; the workload has to be trimmed if more is added.

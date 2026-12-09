@@ -10,6 +10,11 @@ Keywords
   `globalleveldiff` (see [`refine!`](@ref));
 - neighbours: `neighbourcheck` = `:end` (once after the last step), `:every` (after every
   step) or `:never`; `neighbourmode`, `maxneighbouriteration` (see [`checkneighbour!`](@ref));
+- side data: with `sidedatatol > 0` an n-cube is refined in addition if the side data varies
+  by more than `sidedatatol` over its corners (largest minus smallest value of
+  `sidedatametric(s)`, by default the value itself or its first component). The default 0
+  switches this off: the side data then has no influence on the mesh. Use it with an
+  adaptive rule (`abstol`, `refinementratio`);
 - budget: `timelimit` (seconds) and `evaluationlimit` for this call. Before a step the cost
   of the step is predicted from the previous ones (see [`predictstep`](@ref)); the
   refinement stops if the prediction exceeds what is left of the budget;
@@ -22,6 +27,7 @@ function solve!(m::MDBM_Problem{N}, iteration::Integer;
     maxleveldiff::Integer=1, globalleveldiff::Integer=0,
     neighbourcheck::Symbol=:end, neighbourmode::Symbol=:signchange, maxneighbouriteration::Integer=0,
     timelimit::Real=Inf, evaluationlimit::Real=Inf, predictionthreshold::Real=5.0,
+    sidedatatol::Real=0.0, sidedatametric=defaultsidemetric,
     verbosity::Integer=1, kwargs...) where {N}
     neighbourcheck in (:end, :every, :never) || throw(ArgumentError("unknown neighbourcheck $neighbourcheck"))
     opt = FitOptions(; kwargs...)
@@ -55,8 +61,9 @@ function solve!(m::MDBM_Problem{N}, iteration::Integer;
             end
         end
         logk = length(m.log)
+        also = sidedatatol > 0 && m.sidedata !== nothing ? sideselection(m, sidedatatol, sidedatametric) : nothing
         nsplit = refine!(m.core; directions=directions, refinementratio=refinementratio, abstol=abstol, selection=selection,
-            maxleveldiff=maxleveldiff, globalleveldiff=globalleveldiff)
+            maxleveldiff=maxleveldiff, globalleveldiff=globalleveldiff, also=also)
         if nsplit == 0
             verbosity >= 1 && println("  no cube needs refinement; stopped before step $k")
             break
@@ -123,4 +130,25 @@ function report(m::MDBM_Core, verbosity::Integer, step::Integer, from::Int)
         end
     end
     return
+end
+
+defaultsidemetric(s::Real) = float(s)
+defaultsidemetric(s) = float(first(s))
+
+"Flags of the n-cubes over whose corners the side data varies by more than `tol`."
+function sideselection(m::MDBM_Problem{N}, tol::Real, metric) where {N}
+    core = m.core
+    flags = fill(false, length(core.ncubes))
+    for (i, nc) in enumerate(core.ncubes)
+        core.fitted[i] || continue
+        lo, hi, cnt = Inf, -Inf, 0
+        for b in 0:(1<<N)-1
+            v = get(m.sidecache, cornerkey(nc, b), nothing)
+            v === nothing && continue
+            x = metric(v)
+            lo, hi, cnt = min(lo, x), max(hi, x), cnt + 1
+        end
+        flags[i] = cnt >= 2 && hi - lo > tol
+    end
+    return flags
 end

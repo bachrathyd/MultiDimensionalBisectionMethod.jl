@@ -575,6 +575,87 @@ end
     @test length(boundaryfacets(reconstruct(b))) == 2
 end
 
+@testset "constraints in the reconstruction: cut, snap, none" begin
+    area(R) = sum(R.simplices) do s
+        (a, b, c) = (R.points[s[1]], R.points[s[2]], R.points[s[3]])
+        norm(cross([b[1] - a[1], b[2] - a[2], length(a) > 2 ? b[3] - a[3] : 0.0], [c[1] - a[1], c[2] - a[2], length(a) > 2 ? c[3] - a[3] : 0.0])) / 2
+    end
+    disc(x, y) = 1 - x^2 - y^2
+    md = solve!(MDBM_Problem(nothing, ax2; constraint=disc), 40; verbosity=0, refinementratio=0.5, abstol=1e-3)
+    Rn, Rc, Rs = reconstruct(md; constraints=:none), reconstruct(md; constraints=:cut), reconstruct(md; constraints=:snap)
+    @test length(Rs.points) == length(Rn.points) && length(Rs.simplices) <= length(Rn.simplices)      # snapping creates no point
+    @test length(Rc.points) > length(Rn.points)                                                        # cutting does
+    @test abs(area(Rc) - pi) < 2e-3 * pi && abs(area(Rs) - pi) < 5e-3 * pi && area(Rn) > 1.02 * pi
+    @test minimum(i -> disc(Rs.points[i]...), unique(Iterators.flatten(Rs.simplices))) > -2e-3       # every point moved into the disc
+    @test_throws ArgumentError reconstruct(md; constraints=:other)
+    @test length(reconstruct(md; clip=false).points) == length(Rn.points)
+    # surface in 3D with a plane constraint: the snapped points stay on the sphere and reach the plane
+    sph(x, y, z) = norm((x, y, z)) - 1.0
+    cz(x, y, z) = z - 0.2
+    ms = solve!(MDBM_Problem(sph, ax3; constraint=cz), 4; verbosity=0)
+    S = reconstruct(ms; constraints=:snap)
+    used = unique(Iterators.flatten(S.simplices))
+    @test minimum(i -> cz(S.points[i]...), used) > -1e-9
+    @test maximum(i -> abs(sph(S.points[i]...)), used) < 5e-3
+    @test isapprox(area(S), 2π * 0.8; rtol=1e-2)
+    bnd = unique(Iterators.flatten(boundaryfacets(S)))
+    @test maximum(i -> abs(cz(S.points[i]...)), bnd) < 1e-9
+end
+
+@testset "refinement driven by side data" begin
+    # region: the unit square; side data with a sharp ridge along x + y = 0.3
+    s(x, y) = 1 / (0.01 + (x + y - 0.3)^2)
+    c(x, y) = (1 - abs(x), 1 - abs(y))
+    kw = (verbosity=0, refinementratio=0.5, abstol=5e-2, selection=:count)
+    plain = solve!(MDBM_Problem(nothing, ax2; constraint=c, sidedata=s), 12; kw...)
+    ridge = solve!(MDBM_Problem(nothing, ax2; constraint=c, sidedata=s), 12; sidedatatol=5.0, kw...)
+    @test length(ridge.ncubes) > 3 * length(plain.ncubes)
+    lv = getcubelevel(ridge)
+    x, y = getinterpolatedsolution(ridge)
+    dist = [abs(x[i] + y[i] - 0.3) for i in eachindex(x)]
+    @test maximum(lv[dist.<0.05]) == maximum(lv)                         # finest along the ridge
+    @test maximum(lv[dist.>0.9]) <= maximum(lv) - 3                      # coarse far from it
+    @test MDBM.defaultsidemetric((amplitude=2, tag=7)) == 2.0
+    # the default leaves the mesh unchanged
+    again = solve!(MDBM_Problem(nothing, ax2; constraint=c, sidedata=s), 12; sidedatatol=0.0, kw...)
+    @test Set(again.ncubes) == Set(plain.ncubes)
+end
+
+@testset "smooth (Bezier) version of a reconstruction" begin
+    m = solve!(MDBM_Problem(nsphere, ax2), 2; verbosity=0)
+    R = reconstruct(m)
+    Rs = MDBM.smooth(R, m; subdivisions=4)
+    @test length(Rs.simplices) == 4 * length(R.simplices)
+    @test isempty(boundaryfacets(Rs))
+    # the curve passes through the same points (their error is not changed) but turns more gently:
+    # largest angle between consecutive segments
+    function turning(R)
+        inc = [Int[] for _ in R.points]
+        for (j, sg) in enumerate(R.simplices), i in sg
+            push!(inc[i], j)
+        end
+        maximum(eachindex(R.points)) do i
+            length(inc[i]) == 2 || return 0.0
+            d = map(inc[i]) do j
+                a, b = R.simplices[j]
+                o = a == i ? b : a
+                collect(R.points[o]) .- collect(R.points[i])
+            end
+            pi - acos(clamp(dot(d[1], d[2]) / (norm(d[1]) * norm(d[2])), -1, 1))
+        end
+    end
+    @test all(i -> Rs.points[i] == R.points[i], eachindex(R.points))
+    @test turning(Rs) < turning(R) / 2
+    m3 = solve!(MDBM_Problem(nsphere, ax3), 2; verbosity=0)
+    R3 = reconstruct(m3)
+    S3 = MDBM.smooth(R3, m3; subdivisions=3)
+    @test length(S3.simplices) == 9 * length(R3.simplices) && isempty(boundaryfacets(S3))
+    @test maximum(p -> abs(norm(p) - 1), S3.points) < 1.2 * maximum(p -> abs(norm(p) - 1), R3.points)   # no bulge beyond the error of the points
+    mr = solve!(MDBM_Problem(nothing, ax2; constraint=(x, y) -> 1 - x^2 - y^2), 2; verbosity=0)
+    Rr = reconstruct(mr)
+    @test MDBM.smooth(Rr, mr) === Rr                                      # a region is returned unchanged
+end
+
 @testset "stepwise use and contour levels" begin
     m = MDBM_Problem(nsphere, ax2)
     interpolate!(m)

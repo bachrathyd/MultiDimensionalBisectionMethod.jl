@@ -343,7 +343,7 @@ the face on which point `i` lies: `N` for the point of an n-cube), `simplices` (
 `N - Nf + 1` point indices: segments for a curve, triangles for a surface, …) and
 `cube[j]` (index of the n-cube of simplex `j`).
 """
-struct Reconstruction{D1,PT}
+struct Reconstruction{D1,PT,GT}
     points::Vector{PT}
     facedim::Vector{Int8}
     simplices::Vector{NTuple{D1,Int}}
@@ -357,27 +357,37 @@ struct Reconstruction{D1,PT}
     queries use `twin`.
     """
     twin::Vector{Int}
+    "the points in grid coordinates (used by `smooth`)"
+    grid::Vector{GT}
 end
 Base.show(io::IO, R::Reconstruction{D1}) where {D1} =
     print(io, "Reconstruction: ", length(R.points), " points, ", length(R.simplices), " simplices of dimension ", D1 - 1)
 
 """
-    reconstruct(mdbm; clip = true) -> Reconstruction
+    reconstruct(mdbm; constraints = :cut) -> Reconstruction
 
 Simplicial approximation of the solution set built inside the bracketing n-cubes from the
 function values already computed (no new evaluation, no neighbour search).
 
-With `clip = true` the simplices are cut at the constraint boundaries: the constraint values
-are interpolated (multilinearly, from the corner values) to the points, and every simplex is
-cut where the linear interpolant of a constraint along its edges is zero, so that the
-reconstruction ends on `c = 0`. Points created by a cut have `facedim = -1`.
+Treatment of the constraints (any number of parameters, equations and constraints):
+- `:cut` (default): the constraint values are interpolated to the points and every simplex is
+  cut where the linear interpolant of a constraint along its edges is zero. New points are
+  created on the boundary (`facedim = -1`); the simplices stay undistorted.
+- `:snap`: no point is created. A point at which a constraint is negative is moved onto
+  `c = 0` within the solution set (the constraint is appended to the equations at that point,
+  with the gradients fitted in the n-cubes around it), and simplices without any feasible
+  point are dropped. The simplices at the boundary are distorted, the number of points and
+  simplices does not grow.
+- `:none`: the constraints are ignored.
 For a constraint-only problem the result is a mesh of the feasible region.
 """
 reconstruct(m::MDBM_Problem; kwargs...) = reconstruct(m.core; kwargs...)
-function reconstruct(core::MDBM_Core{N,Nf}; clip::Bool=true) where {N,Nf}
-    return _reconstruct(core, Val(N - Nf + 1), clip)
+function reconstruct(core::MDBM_Core{N,Nf}; constraints::Symbol=:cut, clip::Union{Nothing,Bool}=nothing) where {N,Nf}
+    clip === false && (constraints = :none)
+    constraints in (:cut, :snap, :none) || throw(ArgumentError("constraints must be :cut, :snap or :none"))
+    return _reconstruct(core, Val(N - Nf + 1), constraints)
 end
-function _reconstruct(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, ::Val{D1}, clip::Bool) where {N,Nf,Nc,Nfc,NL,FT,D1}
+function _reconstruct(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, ::Val{D1}, constraints::Symbol) where {N,Nf,Nc,Nfc,NL,FT,D1}
     scale = zero(SVector{Nf,FT})
     for v in values(core.fcache)
         scale = max.(scale, abs.(v - core.flevel))
@@ -415,12 +425,14 @@ function _reconstruct(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, ::Val{D1}, clip::Bool)
             v0 > 0 && (twin[v] = v0)
         end
     end
-    if clip && Nc > 0
+    if Nc > 0 && constraints === :cut
         simplices, cube = clipconstraints!(u, vdim, simplices, cube, core, B)
         append!(twin, length(twin)+1:length(u))
+    elseif Nc > 0 && constraints === :snap
+        simplices, cube = snapconstraints!(u, simplices, cube, core, B)
     end
     points = [ntuple(d -> axisvalue(core.axes[d], x[d]), Val(N)) for x in u]
-    return Reconstruction{D1,eltype(points)}(points, vdim, simplices, cube, Symbol[ax.name for ax in core.axes], twin)
+    return Reconstruction{D1,eltype(points),SVector{N,Float64}}(points, vdim, simplices, cube, Symbol[ax.name for ax in core.axes], twin, u)
 end
 
 "Multilinear interpolation of the constraint values from the corners of the face `F` to the grid coordinate `u`."
@@ -489,6 +501,143 @@ function clipconstraints!(u::Vector{SVector{N,Float64}}, vdim::Vector{Int8}, sim
         simplices, cube = out, outcube
     end
     return simplices, cube
+end
+
+"Mean of the gradients (with respect to the grid coordinate) fitted in the n-cubes that use each point."
+function vertexgradients(u, simplices::Vector{NTuple{D1,Int}}, cube::Vector{Int}, core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}) where {N,Nf,Nc,Nfc,NL,FT,D1}
+    G = fill(zero(SMatrix{N,Nfc,FT,NL}), length(u))
+    cnt = zeros(Int, length(u))
+    for (s, ic) in zip(simplices, cube)
+        nc = core.ncubes[ic]
+        scale = SVector{N,FT}(ntuple(d -> FT(2) / (UNIT >> nc.level[d]), Val(N)))       # dξ/du
+        g = core.data[ic].g .* scale
+        for i in s
+            G[i] += g
+            cnt[i] += 1
+        end
+    end
+    for i in eachindex(G)
+        cnt[i] > 0 && (G[i] /= cnt[i])
+    end
+    return G
+end
+
+"""
+Move every point at which a constraint is negative onto the constraint boundary within the
+solution set: the smallest displacement δ with  G_fᵀδ = 0  and  g_cᵀδ = -c  for the violated
+constraints (the constraint appended to the equations), with the interpolated constraint value
+and the mean fitted gradients at the point. Simplices without a feasible point are dropped.
+"""
+function snapconstraints!(u::Vector{SVector{N,Float64}}, simplices::Vector{NTuple{D1,Int}}, cube::Vector{Int},
+    core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, B::ReconstructionBuilder) where {N,Nf,Nc,Nfc,NL,FT,D1}
+    cv = [constraintat(B, core, B.vface[i], u[i]) for i in eachindex(u)]
+    feasible0 = [all(>=(0), c) for c in cv]
+    G = vertexgradients(u, simplices, cube, core)
+    for i in eachindex(u)
+        feasible0[i] && continue
+        c = cv[i]
+        for _ in 1:3                                              # the violated set may change after a move
+            any(<(0), c) || break
+            mask = SVector{Nfc,Bool}(ntuple(j -> j <= Nf ? true : c[j-Nf] < 0, Val(Nfc)))
+            rhs = SVector{Nfc,FT}(ntuple(j -> j <= Nf ? zero(FT) : (c[j-Nf] < 0 ? c[j-Nf] : zero(FT)), Val(Nfc)))
+            ok, δ, _, _, _ = minnormpoint(G[i], rhs, mask)
+            if !ok                                                # more rows than free dimensions: the constraints alone
+                mask = SVector{Nfc,Bool}(ntuple(j -> j > Nf && c[j-Nf] < 0, Val(Nfc)))
+                ok, δ, _, _, _ = minnormpoint(G[i], rhs, mask)
+                ok || break
+            end
+            u[i] += δ
+            c += SVector{Nc,FT}(ntuple(l -> dot(G[i][:, Nf+l], δ), Val(Nc)))
+        end
+    end
+    keep = [any(i -> feasible0[i], s) for s in simplices]
+    return simplices[keep], cube[keep]
+end
+
+"""
+    smooth(R::Reconstruction, mdbm; subdivisions = 4) -> Reconstruction
+
+Curved version of a reconstructed curve or surface for plotting: every segment or triangle is
+replaced by `subdivisions` (per edge) pieces on a cubic Bézier curve / triangle that passes
+through its vertices and is tangent, there, to the solution set fitted in the n-cubes. The
+control point next to a vertex is a third of the edge projected onto the tangent space at
+that vertex (the construction of "PN triangles", with the projector of the fitted gradients
+in place of a normal vector, so it holds for any number of equations). No function is
+evaluated and the vertices are not moved: the result looks smooth with far fewer n-cubes, its
+accuracy is that of the vertices. At a kink of the solution the rounding is wrong.
+Regions (no equation) and sets of dimension above 2 are returned unchanged.
+"""
+smooth(R::Reconstruction, m::MDBM_Problem; kwargs...) = smooth(R, m.core; kwargs...)
+function smooth(R::Reconstruction{D1}, core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}; subdivisions::Integer=4) where {D1,N,Nf,Nc,Nfc,NL,FT}
+    (Nf == 0 || D1 < 2 || D1 > 3 || subdivisions < 2) && return R
+    n = Int(subdivisions)
+    w = [x / UNIT for x in R.grid]                                 # coordinates in units of the initial cells
+    Gall = vertexgradients(R.grid, R.simplices, R.cube, core)
+    # projector onto the tangent space of the fitted solution set at every point
+    P = map(Gall) do g
+        A = SMatrix{N,Nf,Float64}(g[:, SVector{Nf,Int}(ntuple(identity, Val(Nf)))]) * UNIT
+        M = A' * A
+        abs(det(M)) > 1e-300 ? SMatrix{N,N,Float64}(I) - A * (M \ A') : SMatrix{N,N,Float64}(I)
+    end
+    # control point next to vertex a on the edge a-b: a third of the chord, projected onto the tangent space at a
+    control(a, b) = w[a] + P[a] * (w[b] - w[a]) / 3
+    newgrid = copy(R.grid)
+    edgepoints = Dict{Tuple{Int,Int,Int},Int}()                    # (a, b, k): point at k/n from a towards b, a < b
+    function edgepoint(a, b, k)
+        a > b && return edgepoint(b, a, n - k)
+        k == 0 && return a
+        k == n && return b
+        return get!(edgepoints, (a, b, k)) do
+            t = k / n
+            x = (1 - t)^3 * w[a] + 3 * (1 - t)^2 * t * control(a, b) + 3 * (1 - t) * t^2 * control(b, a) + t^3 * w[b]
+            push!(newgrid, x * UNIT)
+            length(newgrid)
+        end
+    end
+    simplices = NTuple{D1,Int}[]
+    cube = Int[]
+    if D1 == 2
+        for (s, ic) in zip(R.simplices, R.cube), k in 1:n
+            push!(simplices, (edgepoint(s[1], s[2], k - 1), edgepoint(s[1], s[2], k)))
+            push!(cube, ic)
+        end
+    else
+        for (s, ic) in zip(R.simplices, R.cube)
+            a, b, c = s
+            b210, b120, b201, b102, b021, b012 = control(a, b), control(b, a), control(a, c), control(c, a), control(b, c), control(c, b)
+            E = (b210 + b120 + b201 + b102 + b021 + b012) / 6
+            b111 = E + (E - (w[a] + w[b] + w[c]) / 3) / 2
+            idx = Dict{Tuple{Int,Int},Int}()                       # (i, j): barycentric (n-i-j, i, j)/n
+            for i in 0:n, j in 0:n-i
+                k = n - i - j
+                idx[(i, j)] = if j == 0
+                    edgepoint(a, b, i)
+                elseif i == 0
+                    edgepoint(a, c, j)
+                elseif k == 0
+                    edgepoint(b, c, j)
+                else
+                    sa, sb, sc = k / n, i / n, j / n
+                    x = sa^3 * w[a] + sb^3 * w[b] + sc^3 * w[c] + 3 * sa^2 * sb * b210 + 3 * sa * sb^2 * b120 + 3 * sa^2 * sc * b201 +
+                        3 * sa * sc^2 * b102 + 3 * sb^2 * sc * b021 + 3 * sb * sc^2 * b012 + 6 * sa * sb * sc * b111
+                    push!(newgrid, x * UNIT)
+                    length(newgrid)
+                end
+            end
+            for i in 0:n-1, j in 0:n-1-i
+                push!(simplices, (idx[(i, j)], idx[(i + 1, j)], idx[(i, j + 1)]))
+                push!(cube, ic)
+                if i + j < n - 1
+                    push!(simplices, (idx[(i + 1, j)], idx[(i + 1, j + 1)], idx[(i, j + 1)]))
+                    push!(cube, ic)
+                end
+            end
+        end
+    end
+    points = [ntuple(d -> axisvalue(core.axes[d], x[d]), Val(N)) for x in newgrid]
+    nnew = length(newgrid) - length(R.grid)
+    return Reconstruction{D1,eltype(points),SVector{N,Float64}}(points, vcat(R.facedim, fill(Int8(-2), nnew)), simplices, cube, R.names,
+        vcat(R.twin, length(R.twin)+1:length(newgrid)), newgrid)
 end
 
 """

@@ -14,7 +14,7 @@ using LinearAlgebra
 
 export MDBM_Problem, GridAxis, NCube,
     solve!, interpolate!, refine!, checkneighbour!,
-    connect, triangulation, reconstruct, boundaryfacets, Reconstruction,
+    connect, triangulation, reconstruct, boundaryfacets, Reconstruction, smooth,
     linecoordinates, cubeoutlines, EvaluatedPoints, CubeOutlines, mdbmplot, mdbmplot!,
     getinterpolatedsolution, getinterpolatedgradient,
     getevaluatedpoints, getevaluatedfunctionvalues, getevaluatedconstraintvalues,

@@ -13,6 +13,9 @@ if its error indicator is at least `abstol` and at least the threshold of the ru
 - `:meanmax` — `r·mean + (1-r)·max`,
 - `:count`   — the largest `r` fraction of the cubes.
 
+`also`: a vector of flags, one per n-cube; flagged n-cubes are split in addition (used by
+`solve!` for the refinement driven by the side data).
+
 Level balancing (only relevant when not every cube is split):
 - `maxleveldiff > 0`: a cube that touches a cube more than `maxleveldiff` levels finer is
   split as well (`1` gives the usual 2:1 grading); `0` switches it off;
@@ -20,7 +23,8 @@ Level balancing (only relevant when not every cube is split):
 """
 refine!(m::MDBM_Problem; kwargs...) = refine!(m.core; kwargs...)
 function refine!(m::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}; directions=1:N, refinementratio::Real=1.0, abstol::Real=0.0,
-    selection::Symbol=:minmax, maxleveldiff::Integer=1, globalleveldiff::Integer=0) where {N,Nf,Nc,Nfc,NL,FT}
+    selection::Symbol=:minmax, maxleveldiff::Integer=1, globalleveldiff::Integer=0,
+    also::Union{Nothing,AbstractVector{Bool}}=nothing) where {N,Nf,Nc,Nfc,NL,FT}
     n = length(m.ncubes)
     sel = copy(m.fitted)
     if refinementratio < 1 || abstol > 0
@@ -41,6 +45,11 @@ function refine!(m::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}; directions=1:N, refinementrati
             for i in 1:n
                 fin[i] && (sel[i] = errs[i] >= thr && errs[i] >= abstol)
             end
+        end
+    end
+    if also !== nothing                                 # n-cubes selected by another criterion (side data)
+        for i in 1:n
+            m.fitted[i] && also[i] && (sel[i] = true)
         end
     end
     if !all(sel)

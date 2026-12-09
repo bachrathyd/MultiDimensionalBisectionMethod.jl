@@ -56,7 +56,7 @@ or with Plots.jl: `plot(problem)`, `plot!(curve)`, `plot!(MDBM.CubeOutlines(prob
 
 For curves and surfaces (up to 3 parameters) `mdbmplot(problem)` and `plot(problem)` draw the lines or triangles by default; `connection = false` gives the points only. For higher-dimensional solution sets only the points are drawn unless a reconstruction is requested explicitly with `reconstruct`.
 
-![method](paper/figures/out/fig_method_circle.png)
+![method](assets/fig_method_circle.png)
 
 ## What it does
 
@@ -75,9 +75,9 @@ For curves and surfaces (up to 3 parameters) `mdbmplot(problem)` and `plot(probl
 | Batched evaluation | threaded by default; `vectorized = fv` hands all new points of a step to one call (GPU, cluster) |
 | Axes | non-uniform grids, periodic parameters, vector-valued ticks, `axesextend!` |
 
-![adaptive](paper/figures/out/fig_adaptive_curve.png)
+![adaptive](assets/fig_adaptive_curve.png)
 
-![side data](paper/figures/out/fig_sidedata.png)
+![side data](assets/fig_sidedata.png)
 
 ## Choosing the settings
 

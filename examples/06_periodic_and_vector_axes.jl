@@ -9,7 +9,7 @@ axes = (MDBM.GridAxis(range(-π, π; length=9), :φ; periodic=true), :r => 0:0.5
 closed = MDBM.solve!(MDBM.MDBMProblem(polar, axes), 4; verbosity=0)
 curve = MDBM.reconstruct(closed)
 println("periodic axis: ", curve, "; open ends: ", length(MDBM.boundaryfacets(curve)),
-    " (the two sides of the seam φ = ±π are identified: curve.twin)")
+    " (the points on the two sides of the seam φ = ±π are paired in `curve.twin`)")
 
 # 2) Axis with vector-valued ticks: the parameter runs along a polygon in the plane.
 #    Where do the edges of a triangle cross circles of radius r?

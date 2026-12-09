@@ -93,8 +93,41 @@ reconstruction (`R.points`, `R.simplices`).
 
 `R.points` is the list of vertices and `R.simplices` the list of faces (1-based vertex
 indices). Any mesh package that accepts vertices and faces can write STL, OBJ or VTK from
-them.
+them; a Wavefront OBJ file needs no package:
+
+```julia
+R = MDBM.reconstruct(problem)                 # a surface: three parameters, one equation
+open("surface.obj", "w") do io
+    for p in R.points
+        println(io, "v ", p[1], " ", p[2], " ", p[3])
+    end
+    for (i, j, k) in R.simplices
+        println(io, "f ", i, " ", j, " ", k)
+    end
+end
+```
+
+For a curve, `MDBM.polylines(R)` gives the point indices of every branch in order; write
+`R.points[branch]` row by row for a CSV file.
 
 ## How do I cite the package?
 
 See the [home page](index.md#Citing).
+
+## Glossary
+
+| Term | Meaning |
+|---|---|
+| parameter | one of the unknowns `x₁ … xₙ`; one axis of the grid |
+| n-cube | a cell of the grid: an interval for one parameter, a rectangle for two, a box for three, and so on |
+| bracketing n-cube | an n-cube that the solution passes through; only these are kept and refined |
+| level | how many times an n-cube was halved; its edge is `2^-level` times the initial cell |
+| interpolation order | 0: the centre of the n-cube; 1: a point on the fitted plane (default); 2: a point on a fitted quadratic surface |
+| error indicator | the estimated distance of the point of an n-cube from the true solution; compared with `abstol` |
+| neighbour check | search in the cells next to the bracketing n-cubes for parts of the solution that the grid missed |
+| simplex | the simplest piece of a mesh: a segment (curve), a triangle (surface), a tetrahedron (volume) |
+| boundary facet | a side of a simplex that belongs to no other simplex: an end point of a curve, a free edge of a surface |
+| side data | anything your function computes besides the value that decides the solution; stored at the evaluated points |
+| periodic axis | a parameter whose last tick is the same point as its first one (an angle, a phase) |
+| box-counting dimension | how fast the number of bracketing n-cubes grows per halving: 1 for a curve, 2 for a surface, in between for a fractal set |
+

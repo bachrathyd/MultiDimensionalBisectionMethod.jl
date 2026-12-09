@@ -50,8 +50,16 @@ end
 """
     triangulation(edges)
 
-Triangles (triples of cube indices) from the 4-cycles of the edge graph returned by
-[`connect`](@ref); each cycle gives two triangles.
+Triangles (triples of n-cube indices) from the 4-cycles of the edge graph returned by
+[`connect`](@ref); each cycle gives two triangles. This is the classic way to draw a surface
+from the points of the n-cubes (uniform refinement only); [`reconstruct`](@ref) gives a
+watertight surface also for n-cubes of different size.
+
+# Examples
+```julia
+x, y, z = getinterpolatedsolution(problem)
+faces = triangulation(connect(problem))      # indices into x, y, z
+```
 """
 function triangulation(edges::Vector{Tuple{Int,Int}})
     isempty(edges) && return Tuple{Int,Int,Int}[]

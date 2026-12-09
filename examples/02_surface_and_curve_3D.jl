@@ -23,6 +23,8 @@ println("largest distance of the intersection points from sphere 1: ", maximum(p
 
 # gradients of the fitted equations at the points (physical units), e.g. for a tangent direction
 gradients = MDBM.getinterpolatedgradient(cut)
+println("gradients of the two equations at the first point of the curve (columns):
+", gradients[1])
 
 if @isdefined(Makie)
     fig, ax, _ = MDBM.mdbmplot(surface1; color=(:steelblue, 0.3), transparency=true, axis=(aspect=:data,))

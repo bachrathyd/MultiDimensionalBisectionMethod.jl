@@ -338,10 +338,29 @@ end
 """
     Reconstruction
 
-Result of [`reconstruct`](@ref): `points` (physical coordinates), `facedim[i]` (dimension of
-the face on which point `i` lies: `N` for the point of an n-cube), `simplices` (tuples of
-`N - Nf + 1` point indices: segments for a curve, triangles for a surface, …) and
-`cube[j]` (index of the n-cube of simplex `j`).
+The result of [`reconstruct`](@ref) and [`smooth`](@ref): the solution set as a mesh of
+simplices (segments for a curve, triangles for a surface, tetrahedra for a volume).
+
+# Fields
+- `points`: the vertices, each an `SVector` of the parameter values (in the type of the axes).
+- `simplices`: tuples of `N - Nf + 1` indices into `points`; 2 for a segment, 3 for a triangle.
+  For one equation the order of the indices gives a consistent orientation.
+- `cube[j]`: index of the n-cube (in `problem.ncubes`) in which simplex `j` lies.
+- `facedim[i]`: dimension of the face of the n-cube on which point `i` lies (`N`: inside).
+- `names`: the names of the parameters, used as axis labels.
+- `twin[i]`: for a periodic parameter, the index of the copy of point `i` on the other side of
+  the seam (`i` itself otherwise). The copies are separate points so that a plot has no line
+  across the whole range; [`boundaryfacets`](@ref) and [`polylines`](@ref) treat them as one.
+- `grid`: the points in grid coordinates (used by [`smooth`](@ref)).
+
+# Examples
+```julia
+R = reconstruct(problem)
+xs = [p[1] for p in R.points]                       # first parameter of every vertex
+segments = [(R.points[i], R.points[j]) for (i, j) in R.simplices]    # a curve
+```
+
+See also [`linecoordinates`](@ref) and [`mdbmplot`](@ref) for plotting.
 """
 struct Reconstruction{D1,PT,GT}
     points::Vector{PT}

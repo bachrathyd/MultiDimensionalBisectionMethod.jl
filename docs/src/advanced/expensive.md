@@ -62,11 +62,13 @@ prediction exceeds what is left:
 ```@example ex
 g(x, y) = sin(5x) * cos(4y) - 0.2
 p = MDBM.MDBMProblem(g, (:x => -2:0.25:2, :y => -2:0.25:2))
-MDBM.solve!(p, 20; evaluationlimit = 20_000, verbosity = 1)
+MDBM.solve!(p, 20; evaluationlimit = 20_000, verbosity = 1)   # verbosity = 2 prints one line per step
 ```
 
 The result is a consistent solution at the last completed step; call `solve!` again to
-continue. [`predictstep`](@ref) returns the prediction itself:
+continue. A limit is compared with a prediction, which exists only after two completed steps:
+the first two steps always run, and the final count can differ from the limit by the error of
+the prediction (a few percent for a smooth solution). [`predictstep`](@ref) returns the prediction itself:
 
 ```@example ex
 MDBM.predictstep(p)

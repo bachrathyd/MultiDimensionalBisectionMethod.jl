@@ -9,8 +9,22 @@ _npar(::Reconstruction{D1,PT}) where {D1,PT} = fieldcount(PT)
 """
     linecoordinates(R::Reconstruction{2}; dims = nothing) -> (xs, ys[, zs])
 
-The segments of a reconstructed curve as coordinate vectors with `NaN` between the segments.
-`dims` selects the parameters to plot (default: the first two or three).
+The segments of a reconstructed curve as coordinate vectors with `NaN` between the segments —
+the form that every plotting package draws with one line command. `dims` selects the parameters
+(default: the first two, or the first three if there are three or more).
+
+The segments are in no particular order; for the points of a branch in order use
+[`polylines`](@ref).
+
+# Examples
+```julia
+R = reconstruct(problem)
+xs, ys = linecoordinates(R)
+lines(xs, ys)                                # Makie;  plot(xs, ys) with Plots.jl
+xs, zs = linecoordinates(R; dims = (1, 3))   # another projection
+```
+
+See also [`cubeoutlines`](@ref), [`mdbmplot`](@ref).
 """
 function linecoordinates(R::Reconstruction{2}; dims=nothing)
     d = _dims(_npar(R), dims)

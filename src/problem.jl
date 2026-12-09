@@ -146,8 +146,8 @@ Creating the problem evaluates nothing except one point (to find the number of e
 - `constraint`: one function returning a number or several numbers, or a tuple of such
   functions `(c1, c2, …)`. The functions of a tuple are evaluated in this order, each
   only in the n-cubes that are not entirely infeasible for the previous ones: put the
-  cheap constraints first and the expensive ones last. (A value `NaN` returned by a
-  constraint in a tuple is taken as "not evaluated yet" and is computed again.)
+  cheap constraints first and the expensive ones last. The keyword may also be written
+  `constraints`.
 - `sidedata = s`: `s(x...)` is evaluated at the corner points of the bracketing n-cubes at
   which every constraint is non-negative, and stored (see [`getsidedata`](@ref)). It
   takes no part in the method; use it for quantities needed only in the feasible region.
@@ -214,7 +214,7 @@ end
 end
 Base.propertynames(m::MDBMProblem) = (fieldnames(MDBMProblem)..., fieldnames(MDBMCore)...)
 
-function MDBMProblem(f, axes; constraint=nothing, vectorized=nothing, sidedata=nothing, Nf=nothing, Nc=nothing,
+function MDBMProblem(f, axes; constraint=nothing, constraints=nothing, vectorized=nothing, sidedata=nothing, Nf=nothing, Nc=nothing,
     contour_level_f=nothing, contour_level_c=nothing, valuetype::Union{Nothing,Type}=nothing)
     ax = Tuple(toaxis(a, i) for (i, a) in enumerate(axes))
     N = length(ax)
@@ -222,6 +222,8 @@ function MDBMProblem(f, axes; constraint=nothing, vectorized=nothing, sidedata=n
     seen = Any[]                                    # floating-point types returned at the first grid point
     first!(g, what) = ((n, T) = firstoutput(g, x0, what); push!(seen, T); n)
     nf = Nf === nothing ? (f === nothing ? 0 : first!(f, "the function")) : Nf
+    (constraint === nothing || constraints === nothing) || throw(ArgumentError("give the constraints either as `constraint = …` or as `constraints = …`, not both"))
+    constraint = constraint === nothing ? constraints : constraint
     cs = constraint === nothing ? () : constraint isa Tuple ? constraint : (constraint,)
     sizes = Nc === nothing ? map(c -> first!(c, "a constraint"), cs) : Nc isa Integer ? (length(cs) == 1 ? (Nc,) :
                                                                                  throw(ArgumentError("give Nc as a tuple, one entry per constraint function"))) : Tuple(Nc)

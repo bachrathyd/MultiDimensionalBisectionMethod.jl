@@ -893,6 +893,11 @@ end
     @test_throws ArgumentError MDBM.getinterpolatedsolution(MDBM.MDBMProblem(c2, ax))           # not solved yet
     @test_throws ArgumentError MDBM.reconstruct(MDBM.MDBMProblem(c2, ax))
     @test nameof(parentmodule(MDBM.solve!)) === :CommonSolve
+    circ(x, y) = x^2 + y^2 - 4.0
+    pa = MDBM.solve!(MDBM.MDBMProblem(circ, (-3:1.0:3, -3:1.0:3); constraint=(x, y) -> x), 3; verbosity=0)
+    pb = MDBM.solve!(MDBM.MDBMProblem(circ, (-3:1.0:3, -3:1.0:3); constraints=(x, y) -> x), 3; verbosity=0)
+    @test length(pa.ncubes) == length(pb.ncubes) > 0
+    @test_throws ArgumentError MDBM.MDBMProblem(circ, (-3:1.0:3, -3:1.0:3); constraint=(x, y) -> x, constraints=(x, y) -> y)
 
     # reconstruction: values at grid nodes that are zero up to round-off do not create branchings
     dcurve(d, b, w) = (d - w^2 - b * cos(2pi * w), 0.1 * w + b * sin(2pi * w))     # ~1e-17 at nodes where cos(2πw) = 0 and d = w²

@@ -2,8 +2,4 @@
 Manifest.toml
 
 Manifest.toml
-paper/figures/Manifest.toml
-paper/figures/out/fig_bezier.pdf
-paper/figures/out/fig_sidedata.pdf
 docs/build
-paper/reviews/gemini_input/

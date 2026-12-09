@@ -163,7 +163,8 @@ Creating the problem evaluates nothing except one point (to find the number of e
   `points`; each stage then makes one call instead of a threaded loop over `f`.
 
 - `contour_level_f`, `contour_level_c`: solve `f = level` (and `c >= level`) instead of
-  zero; a number, or one value per equation / constraint. See also [`recreate`](@ref).
+  zero; a number, or one value per equation / constraint. Several levels on the same stored
+  values: [`solvelevels`](@ref) (or [`recreate`](@ref)).
 
 Without `vectorized`, `f`, the constraints and the side-data function are called from several
 threads when Julia runs with more than one, and must be thread-safe (no shared work arrays).

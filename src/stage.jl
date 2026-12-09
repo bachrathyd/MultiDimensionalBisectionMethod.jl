@@ -29,6 +29,14 @@ Options of the in-cube interpolation.
   - `:max` — the largest of the three.
   A cube without a parent (initial grid, neighbour check) counts as not converged, except
   with `:residual`.
+- `errormetric`: how the error indicator measures the displacement `Δx` of a point (`Δx` in
+  the units of the parameters): `nothing` — Euclidean length (with `abstol` given per
+  parameter: in units of these tolerances); a symmetric positive definite `N×N` matrix `W` —
+  `√(Δxᵀ W Δx)`, and the closest points are computed in this metric; a function
+  `(Δx, x) -> distance`, `x` being the point of the n-cube as a tuple of parameter values (as
+  passed to `f`) — the displacements are computed in the parameter units and the function
+  gives their size, e.g. a tolerance that depends on the position. Usually given to
+  [`solve!`](@ref).
 - `inheritederror`: the indicator of a cube is at least this fraction of its parent's
   indicator (default 1/4, the reduction expected from one halving; `0` switches it off).
   It keeps a cube from being declared converged by one accidental agreement with its
@@ -46,6 +54,8 @@ Base.@kwdef struct FitOptions
     normp::Float64 = 20.0
     ncubetolerance::Float64 = NaN
     errorscale::Vector{Float64} = Float64[]
+    errormetric::Any = nothing
+    errorfactor::Matrix{Float64} = zeros(0, 0)
     requiresignchange::Bool = false
     constraintpinning::Symbol = :auto
     errorindicator::Symbol = :model
@@ -67,27 +77,38 @@ end
 # over the n-cube. For one equation it is Δ/‖g‖. For several equations the displacement that
 # changes equation j by ±Δ_j is Ĝ(ĜᵀĜ)⁻¹(±Δ̂), which is larger than the single distances when the
 # gradients are close to parallel; the largest norm over the sign patterns is taken.
-@inline function modeldistance(Gp::SMatrix{N,M,FT}, Δ::SVector{M,FT}, mask::SVector{M,Bool}) where {N,M,FT}
+# `measure` gives the size of a displacement vector in the coordinates of `Gp` (default: its length).
+@inline function modeldistance(Gp::SMatrix{N,M,FT}, Δ::SVector{M,FT}, mask::SVector{M,Bool}, measure::F=norm) where {N,M,FT,F}
     w = SVector{M,FT}(ntuple(Val(M)) do j
         mask[j] || return zero(FT)
         n = norm(Gp[:, j])
         n > 0 ? inv(n) : zero(FT)
     end)
     dist = Δ .* w
-    simple = norm(dist)
     k = count(>(0), w)
-    (k <= 1 || k > N || k > 6) && return simple
+    (k <= 1 || k > N || k > 6) && return separatedistance(Gp, dist, w, measure)
     Ghat = SMatrix{N,M,FT}(ntuple(i -> Gp[i] * w[(i-1)÷N+1], Val(N * M)))
     A = Ghat' * Ghat + SMatrix{M,M,FT}(Diagonal(SVector{M,FT}(ntuple(j -> w[j] > 0 ? zero(FT) : one(FT), Val(M)))))
-    det(A) > 1e-12 || return simple
+    det(A) > 1e-12 || return separatedistance(Gp, dist, w, measure)
     B = Ghat / A
     rank = SVector{M,Int}(ntuple(j -> count(>(0), w[SOneTo(j)]) - 1, Val(M)))
     worst = zero(FT)
     for bits in 0:(1<<(k-1))-1
         s = SVector{M,FT}(ntuple(j -> (w[j] > 0 && rank[j] > 0 && ((bits >> (rank[j] - 1)) & 1) == 1) ? -dist[j] : dist[j], Val(M)))
-        worst = max(worst, norm(B * s))
+        worst = max(worst, FT(measure(B * s)))
     end
     return worst
+end
+
+# The distances of the single equations combined as independent displacements along their normals.
+@inline function separatedistance(Gp::SMatrix{N,M,FT}, dist::SVector{M,FT}, w::SVector{M,FT}, measure::F) where {N,M,FT,F}
+    measure === norm && return norm(dist)
+    s = zero(FT)
+    for j in 1:M
+        w[j] > 0 || continue
+        s += FT(measure(Gp[:, j] * (w[j] * dist[j])))^2
+    end
+    return sqrt(s)
 end
 
 """
@@ -106,6 +127,18 @@ function fitoptions(; also=(), kwargs...)
     opt.errorindicator in (:model, :parent, :residual, :max) || throw(ArgumentError("errorindicator = :$(opt.errorindicator): it must be :model, :parent, :residual or :max"))
     opt.constraintpinning in (:auto, :closest, :mixed) || throw(ArgumentError("constraintpinning = :$(opt.constraintpinning): it must be :auto, :closest or :mixed"))
     (isnan(opt.ncubetolerance) || opt.ncubetolerance >= 0) || throw(ArgumentError("ncubetolerance must not be negative"))
+    em = opt.errormetric
+    if em isa AbstractMatrix
+        isempty(opt.errorscale) || throw(ArgumentError("give either `abstol` per parameter or `errormetric`, not both"))
+        W = Matrix{Float64}(em)
+        (size(W, 1) == size(W, 2) && all(isfinite, W) && W ≈ W') || throw(ArgumentError("errormetric: the matrix must be square and symmetric"))
+        C = cholesky(Symmetric((W + W') / 2); check=false)
+        issuccess(C) || throw(ArgumentError("errormetric: the matrix must be positive definite"))
+        opt = FitOptions(; (k => getfield(opt, k) for k in fieldnames(FitOptions) if k !== :errorfactor)..., errorfactor=Matrix(C.U))
+    elseif em !== nothing
+        em isa Function || throw(ArgumentError("errormetric must be `nothing`, a symmetric positive definite matrix or a function (Δx, x) -> distance"))
+        isempty(opt.errorscale) || throw(ArgumentError("give either `abstol` per parameter or `errormetric`, not both"))
+    end
     return opt
 end
 
@@ -214,13 +247,16 @@ function feasible(m::MDBMCore{N,Nf,Nc}, nc::NCube{N}, rng::UnitRange{Int}) where
     return true
 end
 
-"Half edge lengths of the cube in physical units."
+"""
+Half edge lengths of the cube in physical units. Along an axis whose ticks are not numbers
+(vectors, user types) the unit is the cell of the initial grid.
+"""
 @inline function halfsize(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}) where {N,Nf,Nc,Nfc,NL,FT}
     SVector{N,FT}(ntuple(d -> _half(FT, axisvalue(m.axes[d], nc.corner[d]),
-            axisvalue(m.axes[d], nc.corner[d] + (UNIT >> nc.level[d]))), Val(N)))
+            axisvalue(m.axes[d], nc.corner[d] + (UNIT >> nc.level[d])), nc.level[d]), Val(N)))
 end
-@inline _half(::Type{FT}, a::Real, b::Real) where {FT} = FT(b - a) / 2
-@inline _half(::Type{FT}, a, b) where {FT} = one(FT)
+@inline _half(::Type{FT}, a::Real, b::Real, level) where {FT} = FT(b - a) / 2
+@inline _half(::Type{FT}, a, b, level) where {FT} = ldexp(one(FT), -level - 1)
 
 # Minimum-norm solution ξ = -G (GᵀG)⁻¹ f̄ of the fitted linear equations selected by `mask`,
 # computed with unit-length gradient columns so that the rank test is scale independent.
@@ -404,26 +440,17 @@ function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,
     half = halfsize(m, nc)
     # with a tolerance per parameter the distances are measured in units of these tolerances
     isempty(opt.errorscale) || (half = half ./ SVector{N,FT}(ntuple(d -> FT(opt.errorscale[d]), Val(N))))
-    # corner residual of the linear fits, expressed as a distance
-    r2 = zero(FT)
-    for j in 1:Nfc
-        errmask[j] || continue
-        g2 = sum(abs2, G[:, j])
-        g2 > 0 || continue
-        r2 += max(ss[j] / nco - fbar[j]^2 - g2, zero(FT)) / g2
-    end
-    e_res = sqrt(r2) * norm(half) / sqrt(FT(N))
-    # A cube without a parent (initial grid, neighbour check) has no parent-based estimate;
-    # the corner residual alone cannot see pure axis-aligned curvature, so such a cube
-    # counts as not converged.
-    e_par = FT(Inf)
-    e_mod = FT(Inf)
-    if all(isfinite, parent)
-        e = Ghat * (A \ (Ghat' * (parent - ξ)))
-        e_par = norm(e .* half)
-        # largest difference of the two linear models over the cube: |Δf̄| + Σ_d |ΔG_d|
-        Δ = SVector{Nfc,FT}(ntuple(j -> errmask[j] ? abs(fbar[j] - seed.pfbar[j]) + sum(abs, G[:, j] - seed.pg[:, j]) : zero(FT), Val(Nfc)))
-        e_mod = modeldistance(G ./ half, Δ, errmask) / 4
+    metric = opt.errormetric
+    e_res, e_par, e_mod = if metric === nothing
+        errorestimates(G, fbar, ss, errmask, ξ, Ghat, A, parent, seed, half, G ./ half, norm, norm)
+    elseif metric isa AbstractMatrix
+        # W = UᵀU: lengths ‖UΔx‖, closest points in the coordinates y = Ux (gradients U⁻ᵀ∇f)
+        U = SMatrix{N,N,FT}(opt.errorfactor)
+        errorestimates(G, fbar, ss, errmask, ξ, Ghat, A, parent, seed, half, transpose(U) \ (G ./ half), norm, dx -> norm(U * dx))
+    else
+        x = physicalpoint(m, nc, ξ)
+        measure = dx -> FT(metric(dx, x))::FT
+        errorestimates(G, fbar, ss, errmask, ξ, Ghat, A, parent, seed, half, G ./ half, measure, measure)
     end
     ind = opt.errorindicator
     err = ind === :model ? e_mod : ind === :parent ? e_par : ind === :residual ? e_res : max(e_mod, e_par, e_res)
@@ -435,6 +462,36 @@ function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,
     nactive == 0 && (err = zero(FT))
     p = opt.interpolationorder == 0 ? closestfeasible(G, fbar, zero(SVector{Nfc,Bool}), Val(Nf))[2] : ξ
     return true, CubeData{N,Nfc,FT,NL}(p, fbar, G, mask, parent, seed.pfbar, seed.pg, seed.perr, err)
+end
+
+# The three error indicators of an n-cube. `measure` is the size of a displacement given in the
+# parameter units; `Gm` are the gradients in the coordinates in which the closest points are
+# computed and `gmeasure` the size of a displacement in those coordinates.
+@inline function errorestimates(G::SMatrix{N,Nfc,FT}, fbar, ss, errmask, ξ, Ghat, A, parent, seed, half::SVector{N,FT},
+    Gm::SMatrix{N,Nfc,FT}, gmeasure::F1, measure::F2) where {N,Nfc,FT,F1,F2}
+    nco = 1 << N
+    # corner residual of the linear fits, expressed as a distance
+    r2 = zero(FT)
+    for j in 1:Nfc
+        errmask[j] || continue
+        g2 = sum(abs2, G[:, j])
+        g2 > 0 || continue
+        r2 += max(ss[j] / nco - fbar[j]^2 - g2, zero(FT)) / g2
+    end
+    e_res = sqrt(r2) * FT(measure(half)) / sqrt(FT(N))
+    # A cube without a parent (initial grid, neighbour check) has no parent-based estimate;
+    # the corner residual alone cannot see pure axis-aligned curvature, so such a cube
+    # counts as not converged.
+    e_par = FT(Inf)
+    e_mod = FT(Inf)
+    if all(isfinite, parent)
+        e = Ghat * (A \ (Ghat' * (parent - ξ)))
+        e_par = FT(measure(e .* half))
+        # largest difference of the two linear models over the cube: |Δf̄| + Σ_d |ΔG_d|
+        Δ = SVector{Nfc,FT}(ntuple(j -> errmask[j] ? abs(fbar[j] - seed.pfbar[j]) + sum(abs, G[:, j] - seed.pg[:, j]) : zero(FT), Val(Nfc)))
+        e_mod = modeldistance(Gm, Δ, errmask, gmeasure) / 4
+    end
+    return e_res, e_par, e_mod
 end
 
 """
@@ -483,6 +540,8 @@ end
 
 function fitstage(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, parents::Vector{CubeData{N,Nfc,FT,NL}},
     opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
+    (opt.errormetric isa AbstractMatrix && size(opt.errorfactor) != (N, N)) &&
+        throw(ArgumentError("errormetric: the matrix must be $N×$N, one row and column per parameter"))
     outc = NCube{N}[]
     outd = CubeData{N,Nfc,FT,NL}[]
     for i in eachindex(cands)

@@ -105,7 +105,7 @@ getevaluatedconstraintvalues(m::MDBMCore) = [m.ccache[k] for k in sort!(collect(
 
 The error indicator of every bracketing n-cube: the estimated distance of its point from the
 solution, in the units of the parameters (relative to the tolerances, if `abstol` was given per
-parameter). It is the quantity that the adaptive refinement compares with `abstol`. `Inf` marks
+parameter, or in the metric `errormetric`). It is the quantity that the adaptive refinement compares with `abstol`. `Inf` marks
 an n-cube without a parent to compare with (initial grid, or found by the last neighbour
 check); `0` an n-cube in the interior of a region.
 

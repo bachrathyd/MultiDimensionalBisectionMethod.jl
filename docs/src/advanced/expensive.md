@@ -99,7 +99,7 @@ With `verbosity ≥ 1` a step predicted to take more than `predictionthreshold` 
 Every value is stored under the integer coordinates of its point. Consequently:
 
 - a second `solve!` continues where the first stopped;
-- `MDBM.recreate(problem; contour_level_f = …)` computes another level set on the stored
+- `MDBM.solvelevels(problem, levels, steps)` (or `MDBM.recreate(problem; contour_level_f = …)`) computes further level sets on the stored
   values;
 - `MDBM.axesextend!` enlarges the box without recomputing the old part;
 - the stored points and values are available for your own post-processing:

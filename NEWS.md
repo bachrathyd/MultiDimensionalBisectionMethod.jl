@@ -8,7 +8,9 @@ for the changes to make in existing scripts.
 
 - **Adaptive refinement to a tolerance** (`abstol`, `refinementratio`, `selection`): an error
   indicator from the comparison of the parent's and the child's fitted model, level grading,
-  and a tolerance per parameter (`abstol = (tol₁, tol₂, …)`) for parameters of different units.
+  and a tolerance per parameter (`abstol = (tol₁, tol₂, …)`) for parameters of different units;
+  a general error metric (`errormetric`: a weight matrix or a function `(Δx, x) -> distance`).
+- **Several contour levels** on the same stored values (`solvelevels`).
 - **Reconstruction** (`reconstruct`): segments, triangles, tetrahedra … built inside the
   n-cubes from the stored values, without gaps between n-cubes of different size, cut at the
   constraint boundaries, coincident points merged; `smooth` for third-order points and a curved form, `polylines` for

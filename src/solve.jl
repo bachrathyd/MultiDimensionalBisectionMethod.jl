@@ -40,6 +40,11 @@ This is the method of `CommonSolve.solve!` for an [`MDBMProblem`](@ref).
 - budget: `timelimit` (seconds) and `evaluationlimit` for this call. Before a step the cost
   of the step is predicted from the previous ones (see [`predictstep`](@ref)); the
   refinement stops if the prediction exceeds what is left of the budget;
+- `errormetric`: how the error is measured for the adaptive refinement when the parameters
+  have different units or scales: a symmetric positive definite matrix `W` (distance
+  `√(Δxᵀ W Δx)`; `Diagonal(1 ./ tol.^2)` with `abstol = 1` is the same as `abstol = tol`) or
+  a function `(Δx, x) -> distance` (for example a tolerance that depends on the position
+  `x`); compared with the number `abstol`. See [`FitOptions`](@ref);
 - `verbosity`: `0` silent, `1` one summary line, `2` one line per step, `3` one line per
   stage. From `verbosity = 1` on, a step that is predicted to take at least
   `predictionthreshold` seconds (default 5) is announced before it starts.
@@ -58,10 +63,17 @@ adaptive = MDBM.solve!(MDBM.MDBMProblem(f, grid), 50;               # refine to 
 MDBM.solve!(uniform, 2; verbosity = 2)                              # two more steps, one line per step
 
 budget = MDBM.solve!(MDBM.MDBMProblem(f, grid), 20; evaluationlimit = 5_000)
+
+# y is ten times more important than x; tolerance relative to the distance from the origin
+weighted = MDBM.solve!(MDBM.MDBMProblem(f, grid), 50; abstol = 1e-3, refinementratio = 0.5,
+                       selection = :count, errormetric = [1.0 0.0; 0.0 100.0])
+relative = MDBM.solve!(MDBM.MDBMProblem(f, grid), 50; abstol = 1e-2, refinementratio = 0.5,
+                       selection = :count, errormetric = (dx, x) -> sqrt(sum(abs2, dx)) / (0.1 + hypot(x...)))
 ```
 
 See also [`MDBMProblem`](@ref), [`getinterpolatedsolution`](@ref), [`reconstruct`](@ref),
-[`FitOptions`](@ref), [`refine!`](@ref), [`checkneighbour!`](@ref), [`predictstep`](@ref).
+[`FitOptions`](@ref), [`refine!`](@ref), [`checkneighbour!`](@ref), [`predictstep`](@ref),
+[`solvelevels`](@ref).
 """
 function solve!(m::MDBMProblem{N}, iteration::Integer;
     directions=1:N, refinementratio::Real=1.0, abstol::Union{Real,Tuple,AbstractVector}=0.0, selection::Symbol=:minmax,
@@ -148,6 +160,43 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
         nbad > 0 && println("  note: the function is NaN or Inf at ", nbad, " of the evaluated points; n-cubes with such a corner are not kept")
     end
     return m
+end
+
+"""
+    solvelevels(problem, levels, steps; kwargs...) -> Vector of problems
+
+Solve `f = level` for every entry of `levels`, one after the other, with the keywords of
+[`solve!`](@ref). Returns one solved problem per level, in the order of `levels`.
+
+The problems share the stored values: a point evaluated for one level is not evaluated again
+for another, so the initial grid is evaluated once and the levels close to each other share
+most of their evaluations. `problem` is the template (its axes, functions and keywords); its
+own n-cubes are not changed, but it shares the stored values and therefore sees the new ones.
+
+An entry of `levels` is what `contour_level_f` accepts: a number for one equation, a tuple
+with one value per equation for several. For a problem without equations (`f = nothing`) the
+levels are those of the constraints, `c >= level`. The constraint level of `problem` is kept.
+
+# Examples
+```julia
+import MultiDimensionalBisectionMethod as MDBM
+
+prob = MDBM.MDBMProblem((x, y) -> x^2 + 2y^2, (:x => -2:0.5:2, :y => -2:0.5:2))
+rings = MDBM.solvelevels(prob, [0.25, 1.0, 2.25], 5; verbosity = 0)
+MDBM.getinterpolatedsolution(rings[2])        # points of x² + 2y² = 1
+length(prob.fcache)                           # evaluations of all three levels together
+```
+
+See also [`recreate`](@ref), [`MDBMProblem`](@ref) (`contour_level_f`).
+"""
+function solvelevels(m::MDBMProblem{N,Nf,Nc}, levels, steps::Integer; kwargs...) where {N,Nf,Nc}
+    isempty(levels) && throw(ArgumentError("give at least one level"))
+    out = typeof(m)[]
+    for level in levels
+        p = Nf > 0 ? recreate(m; contour_level_f=level, contour_level_c=m.clevel) : recreate(m; contour_level_c=level)
+        push!(out, solve!(p, steps; kwargs...))
+    end
+    return out
 end
 
 function summarize!(core::MDBMCore, from::Int)

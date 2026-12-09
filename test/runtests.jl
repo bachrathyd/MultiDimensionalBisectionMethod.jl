@@ -940,3 +940,60 @@ end
     @test !any(isnan, sd)
     @test maximum(abs(sd[i] - sum(Rd.points[i])) for i in eachindex(sd)) < 1e-6
 end
+
+@testset "error metric" begin
+    f(x, y) = y - 0.3 * sin(3x) - 0.8 * exp(-40 * (x - 0.31)^2)
+    grid = (:x => -2:0.5:2, :y => -2:0.5:2)
+    kw = (; refinementratio=0.5, selection=:count, verbosity=0)
+    run(; k...) = MDBM.solve!(MDBM.MDBMProblem(f, grid), 50; kw..., k...)
+    base = run(abstol=1e-3)
+    # the identity matrix and the Euclidean norm as a function give the plain result
+    for em in (Matrix(1.0I, 2, 2), (dx, x) -> norm(dx))
+        p = run(abstol=1e-3, errormetric=em)
+        @test p.ncubes == base.ncubes
+        @test getcubeerror(p) ≈ getcubeerror(base)
+    end
+    # a diagonal matrix is the same as one tolerance per parameter
+    pt = run(abstol=(1e-3, 1e-2))
+    pd = run(abstol=1.0, errormetric=Diagonal([1 / 1e-3^2, 1 / 1e-2^2]))
+    @test pd.ncubes == pt.ncubes
+    # every n-cube ends below the tolerance in the requested metric
+    pm = run(abstol=1e-3, errormetric=[1.0 0.5; 0.5 2.0])
+    @test maximum(getcubeerror(pm)) < 1e-3
+    rel = (dx, x) -> norm(dx) / (0.1 + hypot(x...))
+    pr = run(abstol=1e-2, errormetric=rel)
+    @test maximum(getcubeerror(pr)) < 1e-2
+    @test length(pr.ncubes) < length(base.ncubes)
+    @test_throws ArgumentError run(abstol=1e-3, errormetric=[1.0 2.0; 0.0 1.0])     # not symmetric
+    @test_throws ArgumentError run(abstol=1e-3, errormetric=[1.0 0.0; 0.0 -1.0])    # not positive definite
+    @test_throws ArgumentError run(abstol=1e-3, errormetric=Matrix(1.0I, 3, 3))     # wrong size
+    @test_throws ArgumentError run(abstol=1e-3, errormetric=[1.0, 2.0])
+    @test_throws ArgumentError run(abstol=(1e-3, 1e-3), errormetric=rel)
+    # axis of vectors: the error is measured in cells of the initial grid and decreases with refinement
+    pv = MDBM.MDBMProblem((p, y) -> y - p[1]^2, (GridAxis([[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]], :p), -1:0.5:5))
+    MDBM.solve!(pv, 30; abstol=1e-3, kw...)
+    @test maximum(getcubeerror(pv)) < 1e-3
+end
+
+@testset "several levels" begin
+    prob = MDBMProblem((x, y) -> x^2 + 2y^2, (:x => -2:0.5:2, :y => -2:0.5:2))
+    levels = [0.25, 1.0, 2.25]
+    rings = MDBM.solvelevels(prob, levels, 5; verbosity=0)
+    @test length(rings) == 3
+    for (l, p) in zip(levels, rings)
+        x, y = getinterpolatedsolution(p)
+        @test maximum(abs.(x .^ 2 .+ 2 .* y .^ 2 .- l)) < 1e-3
+        @test p.fcache === prob.fcache
+    end
+    @test isempty(prob.steps)                       # the template itself is not solved
+    single = sum(l -> length(solve!(MDBMProblem((x, y) -> x^2 + 2y^2, (:x => -2:0.5:2, :y => -2:0.5:2); contour_level_f=l), 5; verbosity=0).fcache), levels)
+    @test length(prob.fcache) < single
+    # two equations: one tuple per level
+    two = MDBMProblem((x, y, z) -> (x^2 + y^2 + z^2, z), (-2:0.5:2, -2:0.5:2, -2:0.5:2))
+    @test length(MDBM.solvelevels(two, [(1.0, 0.0), (1.0, 0.5)], 3; verbosity=0)) == 2
+    # constraint-only problem: the levels are those of the constraint
+    reg = MDBMProblem(nothing, (-2:0.5:2, -2:0.5:2); constraint=(x, y) -> 1 - x^2 - y^2)
+    rr = MDBM.solvelevels(reg, [0.0, 0.5], 3; verbosity=0)
+    @test length(rr[2].ncubes) < length(rr[1].ncubes)
+    @test_throws ArgumentError MDBM.solvelevels(prob, Float64[], 3)
+end

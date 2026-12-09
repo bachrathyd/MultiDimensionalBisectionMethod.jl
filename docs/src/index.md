@@ -54,9 +54,6 @@ using Pkg
 Pkg.add("MultiDimensionalBisectionMethod")
 ```
 
-Until the package is registered, install it from the repository:
-`Pkg.add(url = "https://github.com/bachrathyd/MultiDimensionalBisectionMethod.jl")`.
-
 The name is long on purpose (it says what the package does); the usual way to load it is
 
 ```julia

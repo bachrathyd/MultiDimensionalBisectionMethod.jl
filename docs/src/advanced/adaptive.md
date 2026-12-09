@@ -50,6 +50,34 @@ errors = MDBM.getcubeerror(adaptive)          # its error indicator
 (levels = extrema(levels), largest_indicator = maximum(errors))
 ```
 
+## Parameters of different units: the error metric
+
+`abstol = (tol₁, tol₂, …)` measures the error in units of one tolerance per parameter. For a
+coupling between the parameters, or a tolerance that changes over the box, give
+`errormetric`; the error is then compared with the number `abstol`:
+
+- a symmetric positive definite matrix `W`: the length of a displacement `Δx` is
+  `√(Δxᵀ W Δx)`. `W = Diagonal(1 ./ tol.^2)` with `abstol = 1` is the same as
+  `abstol = tol`; off-diagonal terms weight combinations of the parameters.
+- a function `(Δx, x) -> distance`: `Δx` is the displacement in the units of the parameters
+  (an `SVector`), `x` the point of the n-cube as a tuple of parameter values. A relative
+  tolerance, for example, divides by the size of `x`:
+
+```@example ad
+relative = MDBM.solve!(MDBM.MDBMProblem(f, grid), 80; abstol = 1e-2, refinementratio = 0.5,
+                       selection = :count, verbosity = 0,
+                       errormetric = (dx, x) -> hypot(dx...) / (0.1 + hypot(x...)))
+weighted = MDBM.solve!(MDBM.MDBMProblem(f, grid), 80; abstol = 1e-4, refinementratio = 0.5,
+                       selection = :count, verbosity = 0,
+                       errormetric = [0.01 0.0; 0.0 1.0])     # an error in x counts 10 times less
+(relative = length(relative.ncubes), weighted = length(weighted.ncubes), plain = length(adaptive.ncubes))
+```
+
+With a matrix the closest points are computed in that metric. With a function the
+displacements are computed in the units of the parameters and the function gives their size.
+For an axis whose ticks are not numbers (vectors, user types) the unit of that axis is one
+cell of the initial grid.
+
 ## The selection rule
 
 In every step the n-cubes with an indicator of at least `abstol` are candidates. Of these,

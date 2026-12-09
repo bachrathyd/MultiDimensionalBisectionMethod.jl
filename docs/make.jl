@@ -53,7 +53,7 @@ makedocs(;
     format=Documenter.HTML(;
         prettyurls=get(ENV, "CI", "false") == "true",
         canonical="https://bachrathyd.github.io/MultiDimensionalBisectionMethod.jl",
-        edit_link="master",
+        edit_link="main",
         size_threshold=600_000, size_threshold_warn=300_000,
     ),
     pages=pages,
@@ -61,4 +61,4 @@ makedocs(;
     warnonly=get(ENV, "CI", "false") == "true" ? false : [:missing_docs, :cross_references, :docs_block],
 )
 
-deploydocs(; repo="github.com/bachrathyd/MultiDimensionalBisectionMethod.jl", devbranch="master", push_preview=true)
+deploydocs(; repo="github.com/bachrathyd/MultiDimensionalBisectionMethod.jl", devbranch="main", push_preview=true)

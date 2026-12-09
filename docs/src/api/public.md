@@ -27,6 +27,7 @@ axesextend!
 
 ```@docs
 solve!(::MDBMProblem, ::Integer)
+solvelevels
 FitOptions
 interpolate!
 refine!

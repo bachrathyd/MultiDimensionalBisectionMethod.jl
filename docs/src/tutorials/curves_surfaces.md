@@ -103,8 +103,22 @@ root once.
 
 ## Contour levels other than zero
 
-`contour_level_f` shifts the level without changing the function, and [`recreate`](@ref) starts
-a new level on the evaluations already made:
+`contour_level_f` shifts the level without changing the function. [`solvelevels`](@ref) solves
+several levels one after the other on the same stored values, so the initial grid is evaluated
+once:
+
+```@example cs
+ellipse = MDBM.MDBMProblem((x, y) -> x^2 + 2y^2, (:x => -2:0.5:2, :y => -2:0.5:2))
+rings = MDBM.solvelevels(ellipse, [0.25, 1.0, 2.25], 5; verbosity = 0)
+
+fig = Figure(); ax = Axis(fig[1, 1]; aspect = DataAspect(), xlabel = "x", ylabel = "y")
+for r in rings
+    MDBM.mdbmplot!(ax, MDBM.reconstruct(r))
+end
+fig
+```
+
+[`recreate`](@ref) does the same for one level at a time:
 
 ```@example cs
 f2(x, y) = x^2 + y^2

@@ -18,11 +18,9 @@ It detects **sign changes**: a jump or a pole (1/x at 0) is found like a root.
 
 ## Installation
 
-Until the package is registered:
-
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/bachrathyd/MDBM.jl", rev = "v1")
+Pkg.add("MultiDimensionalBisectionMethod")
 ```
 
 Requires Julia 1.10 or newer. Plotting needs one of the Makie backends (`GLMakie`, `CairoMakie`) or `Plots`; none of them is a dependency.

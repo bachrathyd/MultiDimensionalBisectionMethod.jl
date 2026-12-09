@@ -3,7 +3,10 @@ Options of the in-cube interpolation.
 
 - `interpolationorder`: `0` keeps every cube with a sign change of all equations and uses
   its midpoint; `1` fits a hyperplane to every equation and takes the fitted solution
-  point closest to the cube centre.
+  point closest to the cube centre; `2` selects the n-cubes as order 1 and then improves
+  the point with a quadratic fit on the `4^N` points of the n-cube and its halo (one more
+  grid point in every direction). The halo points that are not known are evaluated, which
+  costs additional evaluations; an n-cube at the edge of the range keeps its order-1 point.
 - `normp`, `ncubetolerance`: an order-1 cube is kept if `norm(ξ*, normp) < 1 + ncubetolerance`
   (ξ* is the fitted point in the local coordinate of the cube).
 - `requiresignchange`: order 1 additionally requires a sign change of every equation.
@@ -402,6 +405,16 @@ function stage!(m::MDBM_Problem{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, par
         newf = evaluate_f!(m, missingkeys(core.fcache, cands))
     end
     outc, outd = fitstage(core, cands, parents, opt)
+    if opt.interpolationorder == 2 && !isempty(outc)
+        halo = halokeys(core, outc)
+        Nf > 0 && (newf += evaluate_f!(m, [k for k in halo if !haskey(core.fcache, k)]))
+        for g in eachindex(m.c)
+            j0 = first(m.cgroups[g])
+            miss = [k for k in halo if (v = get(core.ccache, k, nothing); v === nothing || isnan(v[j0]))]
+            newc += evaluate_c!(core, m.c[g], m.cgroups[g], miss)
+        end
+        quadraticpoints!(core, outc, outd, opt)
+    end
     m.sidedata === nothing || evaluate_side!(m, outc)
     push!(core.log, StepLog(kind, ncand, length(outc), newf, newc, (time_ns() - t0) / 1e9))
     return outc, outd
@@ -475,4 +488,115 @@ function predictedchildren(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCu
         keep[i] = !ok || norm(ξ, opt.normp) < 1 + opt.predictivetolerance
     end
     return cands[keep], seeds[keep]
+end
+
+# ---- order 2: quadratic fit on the n-cube and its halo --------------------------------------
+
+"Grid key of the stencil point `j ∈ {-1,0,1,2}^N` of an n-cube (ξ = 2j - 1 ∈ {-3,-1,1,3}); `nothing` outside a non-periodic range."
+@inline function stencilkey(core::MDBM_Core{N}, nc::NCube{N}, j::NTuple{N,Int}) where {N}
+    key = nc.corner
+    for d in 1:N
+        k = nc.corner[d] + j[d] * (UNIT >> nc.level[d])
+        span = Int64(ncells(core.axes[d])) << MAXLEVEL
+        if core.axes[d].periodic
+            k = mod(k, span)
+        elseif k < 0 || k > span
+            return nothing
+        end
+        key = Base.setindex(key, k, d)
+    end
+    return key
+end
+
+"All stencil points of the n-cubes whose whole stencil lies in the range (sorted, unique)."
+function halokeys(core::MDBM_Core{N}, cubes::Vector{NCube{N}}) where {N}
+    keys = Set{PointKey{N}}()
+    idx = CartesianIndices(ntuple(_ -> -1:2, Val(N)))
+    for nc in cubes
+        all(I -> stencilkey(core, nc, Tuple(I)) !== nothing, idx) || continue
+        for I in idx
+            push!(keys, stencilkey(core, nc, Tuple(I))::PointKey{N})
+        end
+    end
+    return sort!(collect(keys))
+end
+
+"""
+Quadratic model of every component on the stencil {-3,-1,1,3}^N of an n-cube. The functions
+1, ξ_j, ξ_j² - 5 and ξ_j ξ_l (j ≠ l) are mutually orthogonal on the stencil, so the least-squares
+coefficients are plain averages:
+    a = ⟨φ⟩,  b_j = ⟨ξ_j φ⟩ / 5,  d_j = ⟨(ξ_j² - 5) φ⟩ / 16,  q_jl = ⟨ξ_j ξ_l φ⟩ / 25,
+    φ(ξ) ≈ a + Σ b_j ξ_j + Σ d_j (ξ_j² - 5) + Σ_{j<l} q_jl ξ_j ξ_l .
+Returns `(ok, a, b, d, q)`; `ok = false` if a stencil point is outside the range or not evaluated.
+"""
+function quadraticmodel(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}) where {N,Nf,Nc,Nfc,NL,FT}
+    a = zero(SVector{Nfc,FT})
+    b = zero(SMatrix{N,Nfc,FT,NL})
+    d = zero(SMatrix{N,Nfc,FT,NL})
+    q = zero(SMatrix{N,N,FT}) * zero(FT)                      # placeholder for the type of ξ ξᵀ
+    Q = zero(vec(q) * a')                                     # (N²) × Nfc
+    n = 0
+    for I in CartesianIndices(ntuple(_ -> -1:2, Val(N)))
+        key = stencilkey(core, nc, Tuple(I))
+        key === nothing && return false, a, b, d, Q
+        (Nf == 0 || haskey(core.fcache, key)) || return false, a, b, d, Q
+        if Nc > 0
+            cv = get(core.ccache, key, nothing)
+            (cv === nothing || any(isnan, cv)) && return false, a, b, d, Q
+        end
+        v = SVector{Nfc,FT}(vcat(fvalue(core, key), cvalue(core, key)))
+        ξ = SVector{N,FT}(ntuple(k -> FT(2 * I[k] - 1), Val(N)))
+        a += v
+        b += ξ * v'
+        d += (ξ .* ξ .- 5) * v'
+        Q += vec(ξ * ξ') * v'
+        n += 1
+    end
+    return true, a / n, b / (5n), d / (16n), Q / (25n)
+end
+
+"Value and gradient (columns) of the quadratic model at ξ."
+@inline function quadraticeval(a::SVector{M,FT}, b::SMatrix{N,M,FT}, d::SMatrix{N,M,FT}, Q, ξ::SVector{N,FT}) where {N,M,FT}
+    r = a + b' * ξ + d' * (ξ .* ξ .- 5)
+    J = b + 2 * (d .* ξ)
+    for i in 1:M
+        Qi = SMatrix{N,N,FT}(Q[:, i])
+        Qo = Qi - Diagonal(diag(Qi))                          # mixed terms only
+        r = setindex(r, r[i] + dot(ξ, Qo * ξ) / 2, i)
+        g = Qo * ξ
+        J = J + SMatrix{N,M,FT}(ntuple(k -> (k - 1) ÷ N + 1 == i ? g[(k-1)%N+1] : zero(FT), Val(N * M)))
+    end
+    return r, J
+end
+
+"""
+Replace the order-1 point of every accepted n-cube by a point on the solution set of its
+quadratic model: minimum-norm Newton steps from the order-1 point, with the same equations and
+pinned constraints. The order-1 point is kept if the stencil is incomplete, the iteration does
+not converge within half a half-size of the order-1 point, or the new point violates a constraint.
+"""
+function quadraticpoints!(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, cubes::Vector{NCube{N}}, data::Vector{CubeData{N,Nfc,FT,NL}},
+    opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
+    for i in eachindex(cubes)
+        dt = data[i]
+        any(dt.active) || continue
+        ok, a, b, d, Q = quadraticmodel(core, cubes[i])
+        ok || continue
+        ξ = dt.p
+        converged = false
+        for _ in 1:10
+            r, J = quadraticeval(a, b, d, Q, ξ)
+            okk, step, _, _, _ = minnormpoint(J, r, dt.active)
+            okk || break
+            ξ += step
+            maximum(abs, ξ - dt.p) < 0.5 || break            # the correction of an accepted point must be small
+            if maximum(abs, step) < 1e-13
+                converged = true
+                break
+            end
+        end
+        (converged && modelfeasible(dt.g, dt.fbar, ξ, Val(Nf))) || continue
+        data[i] = CubeData{N,Nfc,FT,NL}(ξ, dt.fbar, dt.g, dt.active, dt.parent, dt.pfbar, dt.pg, dt.perr, dt.err)
+    end
+    return data
 end

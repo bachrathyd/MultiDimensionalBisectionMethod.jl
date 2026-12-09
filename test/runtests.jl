@@ -71,6 +71,38 @@ end
     end
 end
 
+@testset "interpolation order 2 (halo stencil)" begin
+    skew(x, y) = (x - 0.13)^2 / 1.3 + (y + 0.07)^2 + 0.2 * x * y + 0.15 * sin(3x) - 1.0
+    dskew(x, y) = hypot(2 * (x - 0.13) / 1.3 + 0.2y + 0.45 * cos(3x), 2 * (y + 0.07) + 0.2x)
+    err(m) = ((x, y) = getinterpolatedsolution(m); maximum(abs.(skew.(x, y)) ./ dskew.(x, y)))
+    run(o, k) = solve!(MDBM_Problem(skew, ax2), k; verbosity=0, interpolationorder=o)
+    e1 = [err(run(1, k)) for k in (5, 6)]
+    e2 = [err(run(2, k)) for k in (5, 6)]
+    @test 1.8 < log2(e1[1] / e1[2]) < 2.2                 # order 1: second-order error
+    @test 2.7 < log2(e2[1] / e2[2]) < 3.3                 # order 2: third-order error
+    @test e2[2] < e1[2] / 20
+    a, b = run(1, 6), run(2, 6)
+    @test Set(a.ncubes) == Set(b.ncubes)                  # the selection of the n-cubes is that of order 1
+    @test 1.1 < length(b.fcache) / length(a.fcache) < 1.5 # the halo costs additional evaluations
+    # the quadratic fit reproduces a quadratic function exactly
+    m = solve!(MDBM_Problem((x, y) -> 0.3x^2 - 0.2x * y + 0.1y^2 + x - 0.8y - 0.4, ax2), 3; verbosity=0, interpolationorder=2)
+    @test any(nc -> MDBM.quadraticmodel(m.core, nc)[1], m.ncubes)
+    x, y = getinterpolatedsolution(m)
+    f(x, y) = 0.3x^2 - 0.2x * y + 0.1y^2 + x - 0.8y - 0.4
+    inner = [i for i in eachindex(x) if abs(x[i]) < 1.7 && abs(y[i]) < 1.7]         # whole stencil inside the range
+    @test maximum(abs.(f.(x[inner], y[inner]))) < 1e-12
+    # three parameters, two equations, a constraint; n-cubes at the edge of the range keep order 1
+    g(x, y, z) = (norm((x, y, z)) - 1.0, z - 0.3x + 0.013)
+    c(x, y, z) = y + 0.3
+    m3 = solve!(MDBM_Problem(g, ax3; constraint=c), 4; verbosity=0, interpolationorder=2)
+    m1 = solve!(MDBM_Problem(g, ax3; constraint=c), 4; verbosity=0, interpolationorder=1)
+    r(m) = maximum(p -> abs(norm(p) - 1), zip(getinterpolatedsolution(m)...))
+    @test r(m3) < r(m1) / 3
+    @test minimum(getinterpolatedsolution(m3)[2]) > -0.3 - 1e-12
+    edge = solve!(MDBM_Problem((x, y) -> y - 0.3x - 1.9, ax2), 3; verbosity=0, interpolationorder=2)  # line near the upper edge
+    @test !isempty(edge.ncubes) && maximum(abs.(getinterpolatedsolution(edge)[2] .- 0.3 .* getinterpolatedsolution(edge)[1] .- 1.9)) < 1e-12
+end
+
 @testset "gradient in physical units" begin
     m = solve!(MDBM_Problem((x, y) -> 3x - 2y - 0.1, [0.0:0.5:1.0, 0.0:0.25:1.0]), 2; verbosity=0)
     @test all(g -> g ≈ SMatrix{2,1}(3.0, -2.0), getinterpolatedgradient(m))

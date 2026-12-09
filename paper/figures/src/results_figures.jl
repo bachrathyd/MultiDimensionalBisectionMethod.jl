@@ -259,7 +259,26 @@ function fig_prediction()
     savefig("fig_prediction", fig)
 end
 
-const ALL = (; fig_method_circle, fig_adaptive_curve, fig_cost_error, fig_indicators, fig_surface, fig_constraints, fig_sidedata, fig_branch_codim2, fig_neighbourgraph, fig_prediction)
+# ---------------------------------------------------------------------------------------------
+function fig_orders()
+    raw = readdlm(joinpath(RES, "interpolation_orders.csv"), ';'; skipstart=1)
+    names = unique(raw[:, 1])
+    fig = Figure(size=(1000, 520))
+    cols = (:gray40, :black, :crimson); mks = (:rect, :circle, :utriangle)
+    for (k, name) in enumerate(names)
+        ax1 = Axis(fig[1, k]; xscale=log10, yscale=log10, xlabel="cube size h [-]", ylabel=k == 1 ? "largest distance error [-]" : "", title=String(name), titlesize=12)
+        ax2 = Axis(fig[2, k]; xscale=log10, yscale=log10, xlabel="function evaluations", ylabel=k == 1 ? "largest distance error [-]" : "")
+        for o in 0:2
+            rows = [i for i in axes(raw, 1) if raw[i, 1] == name && raw[i, 2] == o]
+            scatterlines!(ax1, Float64.(raw[rows, 4]), Float64.(raw[rows, 7]); color=cols[o+1], marker=mks[o+1], label="order $o")
+            scatterlines!(ax2, Float64.(raw[rows, 6]), Float64.(raw[rows, 7]); color=cols[o+1], marker=mks[o+1])
+        end
+        k == 1 && axislegend(ax1; position=:rb, framevisible=false, labelsize=10)
+    end
+    savefig("fig_orders", fig)
+end
+
+const ALL = (; fig_method_circle, fig_adaptive_curve, fig_cost_error, fig_indicators, fig_surface, fig_constraints, fig_sidedata, fig_branch_codim2, fig_neighbourgraph, fig_prediction, fig_orders)
 for name in (isempty(ARGS) ? keys(ALL) : Symbol.(ARGS))
     r = ALL[name]()
     r === nothing || r isa Bool || println(name, " => ", r)

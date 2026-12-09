@@ -406,6 +406,7 @@ function _reconstruct(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, ::Val{D1}, constraints
         chains!(B, core, cubeface(core.ncubes[i]), buf, 1, i, tmp, tmp2)
     end
     u, vdim, simplices, cube = B.u, B.vdim, B.simplices, B.cube
+    Nf == 1 && D1 == N && N >= 2 && orient!(simplices, cube, u, core)
     # points on the two sides of the seam of a periodic parameter are the same point
     twin = collect(1:length(u))
     span = ntuple(d -> core.axes[d].periodic ? Int64(ncells(core.axes[d])) << MAXLEVEL : Int64(0), Val(N))
@@ -433,6 +434,24 @@ function _reconstruct(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, ::Val{D1}, constraints
     end
     points = [ntuple(d -> axisvalue(core.axes[d], x[d]), Val(N)) for x in u]
     return Reconstruction{D1,eltype(points),SVector{N,Float64}}(points, vdim, simplices, cube, Symbol[ax.name for ax in core.axes], twin, u)
+end
+
+"""
+One equation (a hypersurface): order the vertices of every simplex so that its normal points in
+the direction of the gradient fitted in its n-cube, i.e. towards f > 0. All simplices are then
+oriented consistently (needed for shading, and it tells the two sides apart).
+"""
+function orient!(simplices::Vector{NTuple{D1,Int}}, cube::Vector{Int}, u::Vector{SVector{N,Float64}}, core::MDBM_Core{N}) where {N,D1}
+    for j in eachindex(simplices)
+        s = simplices[j]
+        nc = core.ncubes[cube[j]]
+        g = SVector{N,Float64}(ntuple(d -> core.data[cube[j]].g[d, 1] * 2.0 / (UNIT >> nc.level[d]), Val(N)))
+        E = hcat(ntuple(k -> (u[s[k+1]] - u[s[1]]) / UNIT, Val(N - 1))..., g * UNIT)
+        if det(E) < 0
+            simplices[j] = (s[2], s[1], ntuple(k -> s[k+2], Val(D1 - 2))...)
+        end
+    end
+    return simplices
 end
 
 "Multilinear interpolation of the constraint values from the corners of the face `F` to the grid coordinate `u`."
@@ -656,4 +675,42 @@ function _boundaryfacets(R::Reconstruction{D1}, ::Val{D0}) where {D1,D0}
         count[f] = get(count, f, 0) + 1
     end
     return sort!([f for (f, c) in count if c == 1])
+end
+
+"""
+    interpolatesidedata(mdbm, R::Reconstruction; metric = defaultsidemetric) -> Vector{Float64}
+
+The stored side data at the points of a reconstruction, for colouring it: for every simplex the
+values stored at the corners of its n-cube are interpolated multilinearly to its points (corners
+without a stored value, i.e. infeasible ones, are left out and the weights renormalised), and a
+point used by several n-cubes gets the mean. Nothing is evaluated. `NaN` where no value exists.
+"""
+function interpolatesidedata(m::MDBM_Problem{N}, R::Reconstruction; metric=defaultsidemetric) where {N}
+    core = m.core
+    acc = zeros(length(R.grid))
+    cnt = zeros(Int, length(R.grid))
+    for (s, ic) in zip(R.simplices, R.cube)
+        nc = core.ncubes[ic]
+        for i in s
+            u = R.grid[i]
+            num = 0.0
+            den = 0.0
+            for b in 0:(1<<N)-1
+                v = get(m.sidecache, cornerkey(nc, b), nothing)
+                v === nothing && continue
+                w = 1.0
+                for d in 1:N
+                    t = clamp((u[d] - nc.corner[d]) / (UNIT >> nc.level[d]), 0.0, 1.0)
+                    w *= ((b >> (d - 1)) & 1) == 1 ? t : 1 - t
+                end
+                num += w * metric(v)
+                den += w
+            end
+            if den > 0
+                acc[i] += num / den
+                cnt[i] += 1
+            end
+        end
+    end
+    return [cnt[i] > 0 ? acc[i] / cnt[i] : NaN for i in eachindex(acc)]
 end

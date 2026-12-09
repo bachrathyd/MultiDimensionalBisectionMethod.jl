@@ -6,6 +6,7 @@ using CairoMakie, LinearAlgebra, Printf, DelimitedFiles
 const OUT = joinpath(@__DIR__, "..", "out")
 const RES = joinpath(@__DIR__, "..", "..", "benchmarks", "results")
 set_theme!(Theme(fontsize=13, Axis=(xgridvisible=false, ygridvisible=false)))
+set_theme!(Theme(fontsize=16, Axis=(xgridvisible=false, ygridvisible=false)))
 savefig(name, fig) = (save(joinpath(OUT, name * ".png"), fig; px_per_unit=2); println("saved ", name))
 
 bump(x, y) = y - 0.3 * sin(3x) - 0.8 * exp(-40 * (x - 0.31)^2)
@@ -278,7 +279,7 @@ function fig_orders()
     savefig("fig_orders", fig)
 end
 
-const ALL = (; fig_method_circle, fig_adaptive_curve, fig_cost_error, fig_indicators, fig_surface, fig_constraints, fig_sidedata, fig_branch_codim2, fig_neighbourgraph, fig_prediction, fig_orders)
+const ALL = (; fig_method_circle, fig_adaptive_curve, fig_cost_error, fig_indicators, fig_surface, fig_constraints, fig_branch_codim2, fig_neighbourgraph, fig_prediction, fig_orders)
 for name in (isempty(ARGS) ? keys(ALL) : Symbol.(ARGS))
     r = ALL[name]()
     r === nothing || r isa Bool || println(name, " => ", r)

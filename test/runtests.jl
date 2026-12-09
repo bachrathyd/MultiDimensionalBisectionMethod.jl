@@ -277,6 +277,12 @@ end
     @test all(i -> vals[i].amplitude == hypot(xs[i], ys[i]), eachindex(vals))
     @test all(i -> c1(xs[i], ys[i]) >= 0 && c2(xs[i], ys[i]) >= 0, eachindex(vals))   # feasible points only
     @test length(vals) < length(m.ccache)
+    R = reconstruct(m)
+    col = MDBM.interpolatesidedata(m, R; metric=v -> v.amplitude)
+    used = unique(Iterators.flatten(R.simplices))
+    @test length(col) == length(R.points) && !any(isnan, col[used])
+    @test maximum(i -> abs(col[i] - hypot(R.points[i]...)), used) < 0.05    # amplitude = distance from the origin here
+    @test ns[] == length(vals)                                               # nothing was evaluated for it
 end
 
 @testset "neighbour check" begin
@@ -414,6 +420,11 @@ end
     end
     @testset "closed surface, also with a grid node exactly on it" begin
         R = reconstruct(solve!(MDBM_Problem(nsphere, ax3), 3; verbosity=0))     # (±1,0,0) … are grid nodes with f = 0
+        # consistent orientation: every triangle normal points outwards (towards f > 0)
+        @test all(R.simplices) do t
+            a, b, c = collect.((R.points[t[1]], R.points[t[2]], R.points[t[3]]))
+            dot(cross(b - a, c - a), (a + b + c) / 3) > 0
+        end
         @test isempty(boundaryfacets(R))
         @test euler(R) == 2
         @test maximum(p -> abs(norm(p) - 1), R.points) < 5e-3

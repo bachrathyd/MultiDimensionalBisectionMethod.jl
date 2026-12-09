@@ -1,0 +1,480 @@
+# Explanatory figures of the manuscript (how the method works). Everything that can be computed
+# with the package is computed with it; the sketches of single n-cubes use the formulas of the fit.
+# Run:  julia --project=paper/figures -t 4 paper/figures/src/explain_figures.jl [name ...]
+import MultiDimensionalBisectionMethod as MDBM
+using CairoMakie, LinearAlgebra, Printf
+
+const OUT = joinpath(@__DIR__, "..", "out")
+set_theme!(Theme(fontsize=17, Axis=(xgridvisible=false, ygridvisible=false), Axis3=(xgridvisible=false, ygridvisible=false, zgridvisible=false, xspinesvisible=false, yspinesvisible=false, zspinesvisible=false)))
+function savefig(name, fig)
+    save(joinpath(OUT, name * ".png"), fig; px_per_unit=2)
+    save(joinpath(OUT, name * ".pdf"), fig)
+    println("saved ", name)
+end
+include(joinpath(@__DIR__, "..", "..", "..", "examples", "sidedata_delayed_oscillator.jl"))   # delayed-oscillator functions
+const POS, NEG = :firebrick, :royalblue
+bare!(ax) = (hidedecorations!(ax); hidespines!(ax))
+square!(ax; x0=-1.0, y0=-1.0, s=2.0, kw...) = lines!(ax, [x0, x0 + s, x0 + s, x0, x0], [y0, y0, y0 + s, y0 + s, y0]; color=:black, kw...)
+
+"Linear fit on the corners of [-1,1]^n: mean value and gradient (the closed-form pseudoinverse)."
+function cornerfit(f, n)
+    corners = [ntuple(d -> ((b >> (d - 1)) & 1) == 1 ? 1.0 : -1.0, n) for b in 0:2^n-1]
+    v = [f(c...) for c in corners]
+    fbar = sum(v) / 2^n
+    g = [sum(c[d] * vi for (c, vi) in zip(corners, v)) / 2^n for d in 1:n]
+    return fbar, g, corners, v
+end
+"Zero line of fbar + g·ξ in the plane, clipped to |ξ| <= lim."
+function fitline(fbar, g; lim=1.6)
+    p0 = -fbar * g / dot(g, g)
+    t = [-g[2], g[1]] / norm(g)
+    return [Point2f(p0 .+ s .* t) for s in (-lim, lim)], Point2f(p0)
+end
+"Zero contour of f on a grid as line segments (for drawing the exact curve)."
+function zerocurve!(ax, f; xr=range(-1.6, 1.6; length=241), yr=xr, kw...)
+    z = [f(x, y) for x in xr, y in yr]
+    contour!(ax, xr, yr, z; levels=[0.0], kw...)
+end
+
+# ---------------------------------------------------------------------------------------------
+function fig_bisection()
+    fig = Figure(size=(1100, 400))
+    # (a) one root, interval halving
+    f(x) = 0.25 * (x - 0.3)^3 + 0.6 * (x - 0.3) + 0.15
+    ax = Axis(fig[1, 1]; title="(a) bisection", xlabel="x", ylabel="f(x)")
+    xs = range(-2, 2; length=200)
+    lines!(ax, xs, f.(xs); color=:black)
+    hlines!(ax, [0]; color=:gray)
+    a, b = -2.0, 2.0
+    for k in 0:3
+        y = -2.6 - 0.35k
+        lines!(ax, [a, b], [y, y]; color=:black, linewidth=3)
+        scatter!(ax, [a, b], [y, y]; color=[f(a) > 0 ? POS : NEG, f(b) > 0 ? POS : NEG], markersize=11)
+        c = (a + b) / 2
+        f(c) * f(a) > 0 ? (a = c) : (b = c)
+    end
+    text!(ax, -1.9, -2.2; text="bracketing interval, halved", fontsize=13)
+    ylims!(ax, -4.1, 3.2)
+    # (b) several roots on an initial mesh
+    g(x) = sin(2.2x) + 0.25x
+    ax = Axis(fig[1, 2]; title="(b) several roots: initial mesh", xlabel="x", ylabel="f(x)")
+    lines!(ax, xs, g.(xs); color=:black)
+    hlines!(ax, [0]; color=:gray)
+    ticks = range(-2, 2; length=9)
+    for (l, r) in zip(ticks[1:end-1], ticks[2:end])
+        g(l) * g(r) <= 0 && poly!(ax, Rect(l, -1.7, r - l, 3.4); color=(:orange, 0.25))
+    end
+    scatter!(ax, ticks, zeros(9); color=[g(t) > 0 ? POS : NEG for t in ticks], markersize=11)
+    text!(ax, -1.95, 1.75; text="red: f > 0, blue: f < 0;  shaded: sign change", fontsize=13)
+    ylims!(ax, -1.9, 2.2)
+    # (c) one equation in two parameters: computed with the package
+    h(x, y) = (x - 0.15)^2 / 1.6 + (y + 0.1)^2 - 1.1
+    ax = Axis(fig[1, 3]; title="(c) curve in the plane: bracketing squares", xlabel="x", ylabel="y", aspect=DataAspect())
+    m = MDBM.MDBM_Problem(h, (:x => -2.0:1.0:2.0, :y => -2.0:1.0:2.0))
+    MDBM.solve!(m, 1; verbosity=0, interpolationorder=0, neighbourcheck=:never)
+    xo, yo = MDBM.cubeoutlines(m)
+    for nc in m.ncubes
+        x0, y0 = MDBM.coordinates(m.core, nc.corner)
+        poly!(ax, Rect(x0, y0, 0.5, 0.5); color=(:orange, 0.3))
+    end
+    lines!(ax, xo, yo; color=:black, linewidth=0.7)
+    for t in -2:1:2
+        lines!(ax, [t, t], [-2, 2]; color=(:gray, 0.5), linewidth=0.5)
+        lines!(ax, [-2, 2], [t, t]; color=(:gray, 0.5), linewidth=0.5)
+    end
+    zerocurve!(ax, h; xr=range(-2, 2; length=301), color=:black, linewidth=1.5)
+    xe, ye = MDBM.getevaluatedpoints(m)
+    scatter!(ax, xe, ye; color=[h(x, y) > 0 ? POS : NEG for (x, y) in zip(xe, ye)], markersize=7)
+    limits!(ax, -2.1, 2.1, -2.1, 2.1)
+    savefig("fig_bisection", fig)
+end
+
+# ---------------------------------------------------------------------------------------------
+function fig_fit()
+    fig = Figure(size=(1100, 420))
+    # (a) one equation in a square
+    f1(x, y) = y - 0.45 * x^2 - 0.55 * x + 0.05
+    fb, g, corners, v = cornerfit(f1, 2)
+    ax = Axis(fig[1, 1]; title="(a) one equation: fitted line,\nclosest point, gradient", aspect=DataAspect())
+    bare!(ax); square!(ax)
+    zerocurve!(ax, f1; color=(:black, 0.45), linewidth=1.5)
+    seg, p = fitline(fb, g)
+    lines!(ax, seg; color=:crimson, linewidth=2.5)
+    scatter!(ax, [Point2f(c) for c in corners]; color=[x > 0 ? POS : NEG for x in v], markersize=15)
+    for (c, x) in zip(corners, v)
+        text!(ax, c[1] + 0.07sign(c[1]), c[2] + 0.07sign(c[2]); text=@sprintf("%+.2f", x), align=(c[1] > 0 ? :left : :right, c[2] > 0 ? :bottom : :top), fontsize=14)
+    end
+    scatter!(ax, [Point2f(0, 0)]; color=:black, marker=:cross, markersize=14)
+    lines!(ax, [Point2f(0, 0), p]; color=:black, linestyle=:dash)
+    scatter!(ax, [p]; color=:crimson, markersize=16)
+    arrows2d!(ax, [p], [Vec2f(0.55 .* g ./ norm(g))]; color=:forestgreen, shaftwidth=3, tipwidth=12, tiplength=14)
+    text!(ax, p[1] + 0.62 * g[1] / norm(g), p[2] + 0.62 * g[2] / norm(g); text="gradient", color=:forestgreen, fontsize=14)
+    limits!(ax, -1.75, 1.75, -1.75, 1.75)
+    # (b) two equations in a square
+    f2(x, y) = x + 0.3 * y^2 + 0.35 * y - 0.25
+    fb2, g2, _, _ = cornerfit(f2, 2)
+    ax = Axis(fig[1, 2]; title="(b) two equations:\ncommon point of the two fitted lines", aspect=DataAspect())
+    bare!(ax); square!(ax)
+    zerocurve!(ax, f1; color=(:crimson, 0.4), linewidth=1.5)
+    zerocurve!(ax, f2; color=(:royalblue, 0.4), linewidth=1.5)
+    lines!(ax, fitline(fb, g)[1]; color=:crimson, linewidth=2.5)
+    lines!(ax, fitline(fb2, g2)[1]; color=:royalblue, linewidth=2.5)
+    G = hcat(g, g2)
+    ξ = -G * ((G' * G) \ [fb, fb2])
+    scatter!(ax, [Point2f(0, 0)]; color=:black, marker=:cross, markersize=14)
+    scatter!(ax, [Point2f(ξ)]; color=:black, markersize=17)
+    arrows2d!(ax, [Point2f(ξ), Point2f(ξ)], [Vec2f(0.5 .* g ./ norm(g)), Vec2f(0.5 .* g2 ./ norm(g2))]; color=[:crimson, :royalblue], shaftwidth=3, tipwidth=12, tiplength=14)
+    limits!(ax, -1.75, 1.75, -1.75, 1.75)
+    # (c) two equations in a cube: line, closest point to the centre
+    h1(x, y, z) = z - 0.35x - 0.2y - 0.15 + 0.1 * x * y
+    h2(x, y, z) = y + 0.5x - 0.3z + 0.2 - 0.1 * z^2
+    a1, n1, _, _ = cornerfit(h1, 3)
+    a2, n2, _, _ = cornerfit(h2, 3)
+    ax3 = Axis3(fig[1, 3]; title="(c) two equations in a cube:\nline, closest point to the centre", aspect=:data, azimuth=1.25, elevation=0.5)
+    hidedecorations!(ax3)
+    for (i, j) in ((1, 2), (1, 3), (2, 4), (3, 4), (5, 6), (5, 7), (6, 8), (7, 8), (1, 5), (2, 6), (3, 7), (4, 8))
+        c = [(((b >> 0) & 1) * 2 - 1, ((b >> 1) & 1) * 2 - 1, ((b >> 2) & 1) * 2 - 1) for b in 0:7]
+        lines!(ax3, [Point3f(c[i]), Point3f(c[j])]; color=:black, linewidth=1)
+    end
+    function plane!(a, n, col)                      # fitted plane a + n·ξ = 0, drawn over two parameters
+        k = argmax(abs.(n)); o = setdiff(1:3, k)
+        pts = Point3f[]
+        for s in (-1.0, 1.0), t in (-1.0, 1.0)
+            q = zeros(3); q[o[1]] = s; q[o[2]] = t; q[k] = -(a + n[o[1]] * s + n[o[2]] * t) / n[k]
+            push!(pts, Point3f(q))
+        end
+        mesh!(ax3, pts, [1 2 3; 2 4 3]; color=(col, 0.3), transparency=true, shading=NoShading)
+    end
+    plane!(a1, n1, :crimson); plane!(a2, n2, :royalblue)
+    G3 = hcat(n1, n2)
+    ξ3 = -G3 * ((G3' * G3) \ [a1, a2])
+    dir = normalize(cross(n1, n2))
+    lines!(ax3, [Point3f(ξ3 .- 1.6 .* dir), Point3f(ξ3 .+ 1.6 .* dir)]; color=:black, linewidth=3)
+    scatter!(ax3, [Point3f(0, 0, 0)]; color=:black, marker=:cross, markersize=14)
+    lines!(ax3, [Point3f(0, 0, 0), Point3f(ξ3)]; color=:black, linestyle=:dash)
+    scatter!(ax3, [Point3f(ξ3)]; color=:black, markersize=17)
+    lines!(ax3, [Point3f(ξ3), Point3f(ξ3 .+ 0.6 .* normalize(n1))]; color=:crimson, linewidth=3)
+    lines!(ax3, [Point3f(ξ3), Point3f(ξ3 .+ 0.6 .* normalize(n2))]; color=:royalblue, linewidth=3)
+    savefig("fig_fit", fig)
+end
+
+# ---------------------------------------------------------------------------------------------
+function fig_acceptance()
+    fig = Figure(size=(1100, 430))
+    cases = (("(a) through the middle:\npoint inside", (0.25, [0.6, 1.0])), ("(b) cuts a corner: closest point\noutside the n-cube, kept", (-1.3, [0.6, 0.8])),
+        ("(c) misses the n-cube:\nrejected", (-2.3, [0.6, 0.8])))
+    θ = range(0, 2π; length=400)
+    pnorm(p, r) = [Point2f(r * sign(cos(t)) * abs(cos(t))^(2 / p), r * sign(sin(t)) * abs(sin(t))^(2 / p)) for t in θ]
+    for (k, (title, (fb, g))) in enumerate(cases)
+        ax = Axis(fig[1, k]; title=title, aspect=DataAspect()); bare!(ax)
+        poly!(ax, Rect(-1, -1, 2, 2); color=(:gray, 0.12), strokecolor=:black, strokewidth=1.5)
+        lines!(ax, pnorm(2, 1.5); color=:forestgreen, linestyle=:dash, label="‖ξ‖₂ = 1.5")
+        lines!(ax, pnorm(20, 1.5); color=:darkorange, label="‖ξ‖₂₀ = 1.5 (default)")
+        lines!(ax, pnorm(2, sqrt(2)); color=(:forestgreen, 0.5), linestyle=:dot, label="‖ξ‖₂ = √2 (corners)")
+        seg, p = fitline(fb, g; lim=3.0)
+        lines!(ax, seg; color=:crimson, linewidth=2.5)
+        scatter!(ax, [Point2f(0, 0)]; color=:black, marker=:cross, markersize=14)
+        lines!(ax, [Point2f(0, 0), p]; color=:black, linestyle=:dash)
+        scatter!(ax, [p]; color=:crimson, markersize=16)
+        text!(ax, -1.95, -2.05; text=@sprintf("‖ξ*‖₂ = %.2f,  ‖ξ*‖∞ = %.2f", norm(p), maximum(abs, p)), fontsize=14)
+        limits!(ax, -2.1, 2.1, -2.2, 2.1)
+        k == 3 && axislegend(ax; position=:lt, framevisible=false, labelsize=12, patchsize=(22, 10))
+    end
+    savefig("fig_acceptance", fig)
+end
+
+# ---------------------------------------------------------------------------------------------
+function fig_neighbourhoods()
+    fig = Figure(size=(1100, 400))
+    f(x, y) = y - 0.5x - 0.2 - 0.15 * x^2
+    for (k, (title, cells)) in enumerate((("(a) all touching (3ⁿ − 1)", [(i, j) for i in -1:1, j in -1:1 if (i, j) != (0, 0)]),
+        ("(b) facing (2n)", [(-1, 0), (1, 0), (0, -1), (0, 1)]), ("(c) across faces with\na sign change", nothing)))
+        ax = Axis(fig[1, k]; title=title, aspect=DataAspect()); bare!(ax)
+        if cells === nothing
+            cells = Tuple{Int,Int}[]
+            sgn(x, y) = f(x, y) > 0
+            sgn(-1, -1) != sgn(-1, 1) && push!(cells, (-1, 0))
+            sgn(1, -1) != sgn(1, 1) && push!(cells, (1, 0))
+            sgn(-1, -1) != sgn(1, -1) && push!(cells, (0, -1))
+            sgn(-1, 1) != sgn(1, 1) && push!(cells, (0, 1))
+        end
+        for (i, j) in cells
+            poly!(ax, Rect(-1 + 2i, -1 + 2j, 2, 2); color=(:orange, 0.35))
+        end
+        poly!(ax, Rect(-1, -1, 2, 2); color=(:gray, 0.25))
+        for t in (-3, -1, 1, 3)
+            lines!(ax, [t, t], [-3, 3]; color=:black, linewidth=0.8)
+            lines!(ax, [-3, 3], [t, t]; color=:black, linewidth=0.8)
+        end
+        zerocurve!(ax, f; xr=range(-3, 3; length=301), color=:black, linewidth=2)
+        scatter!(ax, [Point2f(x, y) for x in (-1, 1), y in (-1, 1)][:]; color=[f(x, y) > 0 ? POS : NEG for x in (-1, 1), y in (-1, 1)][:], markersize=14)
+        limits!(ax, -3.1, 3.1, -3.1, 3.1)
+    end
+    # (d) two equations in 3D: the line leaves through the faces on which both equations change sign
+    ax3 = Axis3(fig[1, 4]; title="(d) curve in 3D (two equations)", aspect=:data, azimuth=1.0, elevation=0.3)
+    hidedecorations!(ax3)
+    cube(c; kw...) = begin
+        v = [Point3f(c .+ (((b >> 0) & 1) * 2 - 1, ((b >> 1) & 1) * 2 - 1, ((b >> 2) & 1) * 2 - 1)) for b in 0:7]
+        for (i, j) in ((1, 2), (1, 3), (2, 4), (3, 4), (5, 6), (5, 7), (6, 8), (7, 8), (1, 5), (2, 6), (3, 7), (4, 8))
+            lines!(ax3, [v[i], v[j]]; kw...)
+        end
+    end
+    cube((0, 0, 0); color=:black, linewidth=1.5)
+    p0, d = [0.1, -0.2, 0.15], normalize([1.0, 0.25, 0.2])
+    for s in (-1, 1)                                   # the two faces x = ±1 are crossed
+        cube((2s, 0, 0); color=(:darkorange, 0.9), linewidth=1)
+        t = (s - p0[1]) / d[1]
+        scatter!(ax3, [Point3f(p0 .+ t .* d)]; color=:crimson, markersize=14)
+        mesh!(ax3, [Point3f(s, -1, -1), Point3f(s, 1, -1), Point3f(s, -1, 1), Point3f(s, 1, 1)], [1 2 3; 2 4 3]; color=(:orange, 0.35), transparency=true, shading=NoShading)
+    end
+    lines!(ax3, [Point3f(p0 .- 3.2 .* d), Point3f(p0 .+ 3.2 .* d)]; color=:black, linewidth=3)
+    savefig("fig_neighbourhoods", fig)
+end
+
+# ---------------------------------------------------------------------------------------------
+# disc with a thin arm: the coarse mesh finds the disc, the arm only through the neighbour check
+arm(x, y) = min(hypot(x + 0.9, y + 0.2) - 0.75, ((x - 0.3) / 1.5)^2 + ((y - 0.1 - 0.3 * (x - 0.3)) / 0.07)^2 - 1)
+function fig_neighbourschedule()
+    fig = Figure(size=(1100, 400))
+    for (k, (nb, title)) in enumerate(((:never, "(a) no neighbour check"), (:end, "(b) check after the last step"), (:every, "(c) check after every step")))
+        m = MDBM.solve!(MDBM.MDBM_Problem(arm, (:x => -2.0:1.0:2.0, :y => -2.0:1.0:2.0)), 6; verbosity=0, neighbourcheck=nb)
+        ax = Axis(fig[1, k]; title="$title\n$(length(m.fcache)) evaluations", aspect=DataAspect(), xlabel="x", ylabel=k == 1 ? "y" : "")
+        xe, ye = MDBM.getevaluatedpoints(m)
+        scatter!(ax, xe, ye; color=(:black, 0.55), markersize=2.5)
+        MDBM.mdbmplot!(ax, MDBM.reconstruct(m); color=:crimson, linewidth=1.6)
+        limits!(ax, -2.1, 2.1, -1.3, 1.3)
+    end
+    savefig("fig_neighbourschedule", fig)
+end
+
+# ---------------------------------------------------------------------------------------------
+# what the error indicators measure, on one parent n-cube and its children
+function fig_indicator_sketch()
+    f(x, y) = y - 0.55 * x^2 - 0.25 * x + 0.3
+    fig = Figure(size=(1100, 430))
+    fb, g, corners, v = cornerfit(f, 2)
+    # (a) corner residual
+    ax = Axis(fig[1, 1]; title="(a) corner residual:\nfitted line against the corner values", aspect=DataAspect()); bare!(ax)
+    square!(ax); zerocurve!(ax, f; color=(:black, 0.45), linewidth=1.5)
+    lines!(ax, fitline(fb, g)[1]; color=:crimson, linewidth=2.5)
+    for (c, x) in zip(corners, v)
+        fit = fb + dot(g, collect(c))
+        scatter!(ax, [Point2f(c)]; color=x > 0 ? POS : NEG, markersize=15)
+        text!(ax, c[1] + 0.08sign(c[1]), c[2] + 0.08sign(c[2]); text=@sprintf("f = %+.2f\nfit %+.2f", x, fit), align=(c[1] > 0 ? :left : :right, c[2] > 0 ? :bottom : :top), fontsize=13)
+    end
+    limits!(ax, -2.2, 2.2, -1.9, 1.9)
+    # children: fits in the two halves that the curve crosses most clearly (all four are drawn)
+    child(cx, cy) = begin
+        fc(x, y) = f(cx + x / 2, cy + y / 2)
+        fbc, gc, _, _ = cornerfit(fc, 2)
+        seg, p = fitline(fbc, gc; lim=1.25)
+        ([Point2f(cx + q[1] / 2, cy + q[2] / 2) for q in seg], Point2f(cx + p[1] / 2, cy + p[2] / 2), fbc, gc)
+    end
+    pseg, pp = fitline(fb, g)
+    for (k, title) in enumerate(("(b) parent–child point:\ndistance of the parent's point\nfrom the child's line", "(c) parent–child model:\nlargest gap of the two lines\ninside the child"))
+        ax = Axis(fig[1, k+1]; title=title, aspect=DataAspect()); bare!(ax)
+        square!(ax); lines!(ax, [0, 0], [-1, 1]; color=:black, linewidth=0.7); lines!(ax, [-1, 1], [0, 0]; color=:black, linewidth=0.7)
+        zerocurve!(ax, f; color=(:black, 0.45), linewidth=1.5)
+        lines!(ax, pseg; color=:crimson, linewidth=2, linestyle=:dash)
+        for (cx, cy) in ((-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5))
+            seg, p, fbc, gc = child(cx, cy)
+            norm(collect(p) .- [cx, cy], Inf) < 0.75 || continue          # children that are kept
+            lines!(ax, seg; color=:royalblue, linewidth=2.5)
+            if k == 1
+                # foot of the parent's point on the child's line
+                ξp = 2 .* (collect(pp) .- [cx, cy])
+                foot = ξp .- (fbc + dot(gc, ξp)) .* gc ./ dot(gc, gc)
+                q = Point2f(cx + foot[1] / 2, cy + foot[2] / 2)
+                lines!(ax, [pp, q]; color=:forestgreen, linewidth=3)
+            else
+                # gap between parent's and child's line along the child's edges: shade between the two lines in the child
+                xs = range(cx - 0.5, cx + 0.5; length=30)
+                ypar = [-(fb + g[1] * x) / g[2] for x in xs]
+                ych = [cy + (-(fbc + gc[1] * 2 * (x - cx)) / gc[2]) / 2 for x in xs]
+                band!(ax, xs, ypar, ych; color=(:forestgreen, 0.45))
+            end
+        end
+        scatter!(ax, [pp]; color=:crimson, markersize=15)
+        limits!(ax, -1.5, 1.5, -1.3, 1.3)
+    end
+    Label(fig[2, 1:3], "grey: exact curve;  red: fit in the parent n-cube (dashed in b, c) and its point;  blue: fits in the children;  green: what the indicator measures"; fontsize=14)
+    savefig("fig_indicator_sketch", fig)
+end
+
+# ---------------------------------------------------------------------------------------------
+function fig_balancing()
+    # The curve with a peak: without any safeguard the indicator leaves coarse n-cubes next to fine ones on the
+    # flank of the peak. (On a curve whose curvature changes gradually, e.g. |x|^6 + |y|^6 = 1, the three meshes
+    # are practically the same: 1376 / 1376 / 1384 n-cubes at a tolerance of 1e-5.)
+    f(x, y) = y - 0.3 * sin(3x) - 0.8 * exp(-40 * (x - 0.31)^2)
+    df(x, y) = hypot(0.9 * cos(3x) - 64 * (x - 0.31) * exp(-40 * (x - 0.31)^2), 1.0)
+    fig = Figure(size=(1100, 430))
+    for (k, (md, title)) in enumerate(((0, "(a) no grading"), (2, "(b) at most 2 levels
+between neighbours"), (1, "(c) at most 1 level
+(2:1 grading)")))
+        m = MDBM.solve!(MDBM.MDBM_Problem(f, (:x => -2.0:0.5:2.0, :y => -2.0:0.5:2.0)), 80; verbosity=0, refinementratio=0.5, abstol=1e-4, selection=:count,
+            maxleveldiff=md, inheritederror=0.0)
+        x, y = MDBM.getinterpolatedsolution(m)
+        err = maximum(abs.(f.(x, y)) ./ df.(x, y))
+        lv = MDBM.getcubelevel(m)
+        ax = Axis(fig[1, k]; title=@sprintf("%s
+%d evaluations, largest error %.1e", title, length(m.fcache), err), aspect=DataAspect(), xlabel="x", ylabel=k == 1 ? "y" : "")
+        xo, yo = MDBM.cubeoutlines(m)
+        lines!(ax, xo, yo; color=:black, linewidth=0.6)
+        MDBM.mdbmplot!(ax, MDBM.reconstruct(m); color=:crimson, linewidth=1.5)
+        limits!(ax, 0.4, 0.95, 0.12, 0.67)
+        println("balancing maxleveldiff=$md: cubes=", length(m.ncubes), " evals=", length(m.fcache), " err=", err, " levels ", extrema(lv))
+    end
+    savefig("fig_balancing", fig)
+end
+
+# ---------------------------------------------------------------------------------------------
+# reconstruction inside one n-cube: points on the faces of every dimension and the simplices between them
+function onecube(f, n; order=1)
+    m = MDBM.MDBM_Problem(f, ntuple(_ -> [-1.0, 1.0], n))
+    MDBM.interpolate!(m; interpolationorder=order)
+    return m, MDBM.reconstruct(m)
+end
+function wirecube!(ax3; kw...)
+    v = [Point3f(((b >> 0) & 1) * 2 - 1, ((b >> 1) & 1) * 2 - 1, ((b >> 2) & 1) * 2 - 1) for b in 0:7]
+    for (i, j) in ((1, 2), (1, 3), (2, 4), (3, 4), (5, 6), (5, 7), (6, 8), (7, 8), (1, 5), (2, 6), (3, 7), (4, 8))
+        lines!(ax3, [v[i], v[j]]; kw...)
+    end
+end
+const LEVELCOLOR = Dict(0 => :black, 1 => :dodgerblue, 2 => :forestgreen, 3 => :crimson)
+function fig_chains()
+    fig = Figure(size=(1100, 820))
+    # (a) line through a square
+    f(x, y) = y - 0.4x - 0.25 - 0.1 * x * y
+    m, R = onecube(f, 2)
+    ax = Axis(fig[1, 1]; title="(a) curve in a square", aspect=DataAspect()); bare!(ax); square!(ax)
+    scatter!(ax, [Point2f(x, y) for x in (-1, 1), y in (-1, 1)][:]; color=[f(x, y) > 0 ? POS : NEG for x in (-1, 1), y in (-1, 1)][:], markersize=13)
+    MDBM.mdbmplot!(ax, R; color=:black, linewidth=2.5)
+    for k in (1, 2)
+        scatter!(ax, Point2f[Point2f(R.points[i]) for i in eachindex(R.points) if R.facedim[i] == k]; color=LEVELCOLOR[k == 2 ? 3 : 1], markersize=17)
+    end
+    scatter!(ax, [Point2f(0, 0)]; color=:black, marker=:cross, markersize=12)
+    limits!(ax, -1.4, 1.4, -1.4, 1.4)
+    # (b) ambiguous case: the two diagonals have opposite signs
+    fs(x, y) = x * y + 0.12
+    m, R = onecube(fs, 2; order=0)                     # the linear fit has no gradient here: the n-cube is kept by order 0 only
+    ax = Axis(fig[1, 2]; title="(b) ambiguous: four edges with a sign change", aspect=DataAspect()); bare!(ax); square!(ax)
+    zerocurve!(ax, fs; xr=range(-1, 1; length=201), color=(:black, 0.4), linewidth=1.5)
+    scatter!(ax, [Point2f(x, y) for x in (-1, 1), y in (-1, 1)][:]; color=[fs(x, y) > 0 ? POS : NEG for x in (-1, 1), y in (-1, 1)][:], markersize=13)
+    MDBM.mdbmplot!(ax, R; color=:black, linewidth=2.5)
+    for k in (1, 2)
+        scatter!(ax, Point2f[Point2f(R.points[i]) for i in eachindex(R.points) if R.facedim[i] == k]; color=LEVELCOLOR[k == 2 ? 3 : 1], markersize=17)
+    end
+    limits!(ax, -1.4, 1.4, -1.4, 1.4)
+    # (c) surface through a cube
+    g(x, y, z) = 0.9z + x + 0.8y - 0.35 + 0.1 * x * y
+    m, R = onecube(g, 3)
+    ax3 = Axis3(fig[2, 1]; title="(c) surface in a cube:
+edge, face and cube points", aspect=:data, azimuth=0.35, elevation=0.3); hidedecorations!(ax3)
+    wirecube!(ax3; color=:black, linewidth=1)
+    MDBM.mdbmplot!(ax3, R; color=(:gray, 0.35), wireframe=true, transparency=true, shading=NoShading)
+    s = R.simplices[1]
+    mesh!(ax3, [Point3f(R.points[i]) for i in s], [1 2 3]; color=(:orange, 0.9), shading=NoShading)
+    for k in (1, 2, 3)
+        scatter!(ax3, Point3f[Point3f(R.points[i]) for i in eachindex(R.points) if R.facedim[i] == k]; color=LEVELCOLOR[k], markersize=16 + 2k,
+            label=("edge points", "face points", "cube point")[k])
+    end
+    axislegend(ax3; position=:rb, framevisible=false, labelsize=13)
+    # (d) two equations in a cube: curve
+    h1(x, y, z) = z - 0.35x - 0.2y - 0.15 + 0.1 * x * y
+    h2(x, y, z) = y + 0.5x - 0.3z + 0.2 - 0.1 * z^2
+    m, R = onecube((x, y, z) -> (h1(x, y, z), h2(x, y, z)), 3)
+    ax3 = Axis3(fig[2, 2]; title="(d) curve in a cube (two equations):
+face points and cube point", aspect=:data, azimuth=1.2, elevation=0.4); hidedecorations!(ax3)
+    wirecube!(ax3; color=:black, linewidth=1)
+    MDBM.mdbmplot!(ax3, R; color=:black, linewidth=3)
+    for k in (2, 3)
+        scatter!(ax3, Point3f[Point3f(R.points[i]) for i in eachindex(R.points) if R.facedim[i] == k]; color=LEVELCOLOR[k], markersize=16 + 2k)
+    end
+    savefig("fig_chains", fig)
+end
+
+# ---------------------------------------------------------------------------------------------
+function fig_bezier()
+    sphere(x, y, z) = sqrt(x^2 + y^2 + z^2) - 1.0
+    m = MDBM.solve!(MDBM.MDBM_Problem(sphere, ntuple(_ -> -2.0:1.0:2.0, 3)), 2; verbosity=0)
+    R = MDBM.reconstruct(m)
+    S = MDBM.smooth(R, m; subdivisions=5)
+    fig = Figure(size=(1100, 470))
+    for (k, (X, title)) in enumerate(((R, "(a) flat triangles: $(length(R.simplices))"), (S, "(b) cubic patches,
+every edge in 5 parts")))
+        ax3 = Axis3(fig[1, k]; title=title, aspect=:data, azimuth=0.9, elevation=0.35); hidedecorations!(ax3)
+        MDBM.mdbmplot!(ax3, X; color=:lightsteelblue, wireframe=(k == 1))
+    end
+    # (c) one triangle: vertices, fitted gradients, the patch over the flat triangle
+    area(t) = norm(cross(collect(R.points[t[2]]) .- collect(R.points[t[1]]), collect(R.points[t[3]]) .- collect(R.points[t[1]])))
+    cand = [j for (j, t) in enumerate(R.simplices) if all(i -> R.points[i][1] > 0.3 && R.points[i][2] > 0.3 && R.points[i][3] > 0.3, t)]
+    j = cand[argmax([area(R.simplices[q]) for q in cand])]
+    s = R.simplices[j]
+    one = MDBM.Reconstruction{3,eltype(R.points),eltype(R.grid)}(R.points, R.facedim, [s], [R.cube[j]], R.names, R.twin, R.grid)
+    So = MDBM.smooth(one, m; subdivisions=5)
+    P = [Point3f(R.points[i]) for i in s]
+    c = sum(P) / 3
+    ax3 = Axis3(fig[1, 3]; title="(c) one triangle (black), its patch,
+gradients at the vertices", aspect=:data, azimuth=atan(c[2], c[1]) + 1.2, elevation=0.15); hidedecorations!(ax3)
+    lines!(ax3, [P[1], P[2], P[3], P[1]]; color=:black, linewidth=2.5)
+    seg = [Point3f(So.points[t[k]]) for t in So.simplices for k in (1, 2, 2, 3, 3, 1)]
+    linesegments!(ax3, seg; color=:darkorange, linewidth=1.2)
+    for p in P                                         # gradient of the sphere: radial
+        lines!(ax3, [p, p .+ 0.08f0 .* p ./ norm(p)]; color=:forestgreen, linewidth=3)
+    end
+    scatter!(ax3, P; color=:crimson, markersize=14)
+    savefig("fig_bezier", fig)
+end
+
+# ---------------------------------------------------------------------------------------------
+function fig_region_cut_snap()
+    disc(x, y) = 1 - x^2 - y^2
+    m = MDBM.solve!(MDBM.MDBM_Problem(nothing, (:x => -2.0:1.0:2.0, :y => -2.0:1.0:2.0); constraint=disc), 40; verbosity=0, refinementratio=0.5, abstol=2e-2)
+    area(R) = sum(s -> abs((R.points[s[2]][1] - R.points[s[1]][1]) * (R.points[s[3]][2] - R.points[s[1]][2]) -
+                           (R.points[s[3]][1] - R.points[s[1]][1]) * (R.points[s[2]][2] - R.points[s[1]][2])) / 2, R.simplices)
+    fig = Figure(size=(1100, 430))
+    for (k, (mode, title)) in enumerate(((:none, "(a) triangles of the n-cubes"), (:snap, "(b) points moved onto c = 0"), (:cut, "(c) triangles cut at c = 0")))
+        R = MDBM.reconstruct(m; constraints=mode)
+        ax = Axis(fig[1, k]; title=@sprintf("%s\n%d points, %d triangles, area %.3f", title, length(unique(Iterators.flatten(R.simplices))), length(R.simplices), area(R)),
+            aspect=DataAspect(), xlabel="x", ylabel=k == 1 ? "y" : "")
+        MDBM.mdbmplot!(ax, R; color=(:steelblue, 0.55), wireframe=true)
+        lines!(ax, cos.(0:0.01:2π), sin.(0:0.01:2π); color=:crimson, linewidth=1.2)
+        limits!(ax, -1.3, 1.3, -1.3, 1.3)
+    end
+    savefig("fig_region_cut_snap", fig)
+end
+
+# ---------------------------------------------------------------------------------------------
+function fig_sidedata2()
+    amp, gain, stab = amplitude, gain_limit, stability
+    axes = (:δ => -1.0:0.25:5.0, :b => -1.5:0.25:1.5)
+    side = (δ, b) -> log10(amp(δ, b))
+    kw = (refinementratio=0.5, abstol=2e-3, selection=:count, verbosity=0)
+    fig = Figure(size=(1100, 760))
+    for (k, (tol, title)) in enumerate(((0.0, "(a) mesh refined at the boundary only"), (0.25, "(b) also where log₁₀ of the amplitude varies by more than 0.25 over an n-cube")))
+        m = MDBM.MDBM_Problem(nothing, axes; constraint=(gain, stab), sidedata=side)
+        MDBM.solve!(m, 40; sidedatatol=tol, kw...)
+        R = MDBM.reconstruct(m)
+        (xs, ys), vals = MDBM.getsidedata(m)
+        col = Float32.(MDBM.interpolatesidedata(m, R))                    # from the stored values only
+        nstored = count(!isnan, col)
+        ax = Axis(fig[k, 1]; xlabel=k == 2 ? "δ [1/s²]" : "", ylabel="b [1/s²]",
+            title="$title: $(length(m.ncubes)) n-cubes, stability at $(count(v -> !isnan(v[2]), values(m.ccache))) points, amplitude at $(length(vals))")
+        plt = MDBM.mdbmplot!(ax, R; color=col, colormap=:turbo, colorrange=(-0.6, 1.9), shading=NoShading)
+        seg = [Point2f(R.points[s[q]]) for s in R.simplices for q in (1, 2, 2, 3, 3, 1)]
+        linesegments!(ax, seg; color=(:white, 0.35), linewidth=0.3)
+        bf = MDBM.boundaryfacets(R)
+        linesegments!(ax, [Point2f(R.points[i]) for e in bf for i in e]; color=:black, linewidth=1.2)
+        Colorbar(fig[k, 2], plt; label="log₁₀ amplitude [-]")
+        println("sidedata panel $k: cubes=", length(m.ncubes), " stability evals=", count(v -> !isnan(v[2]), values(m.ccache)), " side values=", length(vals),
+            " reconstruction points with stored value: ", nstored, " of ", length(R.points))
+    end
+    savefig("fig_sidedata", fig)
+end
+
+const ALL = (; fig_bisection, fig_fit, fig_acceptance, fig_neighbourhoods, fig_neighbourschedule, fig_indicator_sketch, fig_balancing, fig_chains, fig_bezier,
+    fig_region_cut_snap, fig_sidedata2)
+for name in (isempty(ARGS) ? keys(ALL) : Symbol.(ARGS))
+    ALL[name]()
+end

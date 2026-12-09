@@ -18,7 +18,7 @@ export MDBM_Problem, GridAxis, NCube,
     linecoordinates, cubeoutlines, EvaluatedPoints, CubeOutlines, mdbmplot, mdbmplot!,
     getinterpolatedsolution, getinterpolatedgradient,
     getevaluatedpoints, getevaluatedfunctionvalues, getevaluatedconstraintvalues,
-    getcubeerror, getcubelevel, getsidedata, recreate, predictstep, axesextend!
+    getcubeerror, getcubelevel, getsidedata, interpolatesidedata, recreate, predictstep, axesextend!
 
 include("grid.jl")
 include("problem.jl")

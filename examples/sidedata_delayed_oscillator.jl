@@ -18,14 +18,19 @@
 import MultiDimensionalBisectionMethod as MDBM
 using LinearAlgebra
 
-const ζ = 0.05          # damping ratio [-]
-const Ω = 1.3           # forcing frequency [rad/s]
-const τ = 2π            # delay [s]
+const ζ = 0.05          # damping ratio [-] (dimensionless form: time in units of 1/ω_n)
+const Ω = 1.3           # forcing frequency [-]
+const τ = 2π            # delay [-]
 const b_max = 1.2       # gain limit [-]
 
-"Spectral radius of the monodromy matrix by zeroth-order semi-discretization with `r` steps per delay."
+"""
+Spectral radius of the transition matrix over one step of the zeroth-order semi-discretization
+(Insperger & Stépán): the delayed term is constant over a step, x(t - τ) ≈ x(t_{i-r}) for
+t ∈ [t_i, t_{i+1}), with the step Δt = τ / (r + 1/2), so that the delay is exact at mid-step.
+With this choice the approximation is of second order in Δt.
+"""
 function spectral_radius(δ, b; r=24)
-    Δt = τ / r
+    Δt = τ / (r + 0.5)
     A = [0.0 1.0; -δ -2ζ]
     E = exp([A I; zeros(2, 4)] * Δt)          # [exp(AΔt)  ∫exp(As)ds; 0  I]
     P = E[1:2, 1:2]
@@ -48,7 +53,7 @@ stability(δ, b) = 1 - spectral_radius(δ, b)
 
 function solve_delayed_oscillator(; step=0.25, tolerance=2e-3)
     axes = (:δ => -1.0:step:5.0, :b => -1.5:step:1.5)
-    problem = MDBM.MDBM_Problem(nothing, axes;
+    problem = MDBM.MDBMProblem(nothing, axes;
         constraint=(gain_limit, stability),            # cheap first, costly last
         sidedata=(δ, b) -> (amplitude=amplitude(δ, b),))
     MDBM.solve!(problem, 40; refinementratio=0.5, abstol=tolerance, selection=:count, verbosity=0)
@@ -64,6 +69,6 @@ if abspath(PROGRAM_FILE) == @__FILE__
     # Plot (needs a Makie backend):
     #   using GLMakie
     #   fig, ax, _ = scatter(δs, bs; color=log10.(getfield.(values, :amplitude)), markersize=5,
-    #                        axis=(xlabel="δ [1/s²]", ylabel="b [1/s²]"))
+    #                        axis=(xlabel="δ [-]", ylabel="b [-]"))
     #   MDBM.mdbmplot!(ax, MDBM.reconstruct(problem); color=(:gray, 0.2))
 end

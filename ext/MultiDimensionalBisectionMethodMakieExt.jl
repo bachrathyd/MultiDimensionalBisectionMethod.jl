@@ -1,4 +1,4 @@
-module MDBMMakieExt
+module MultiDimensionalBisectionMethodMakieExt
 
 using MultiDimensionalBisectionMethod
 using Makie
@@ -19,14 +19,14 @@ function mdbmplot(x; dims=nothing, names=nothing, figure=(;), axis=(;), kwargs..
     return Makie.FigureAxisPlot(fig, ax, plt)
 end
 
-_n(m::MDBM_Problem) = length(m.axes)
+_n(m::MDBMProblem) = length(m.axes)
 _n(R::MDBM.Reconstruction) = MDBM._npar(R)
-_names(m::MDBM_Problem, d) = map(k -> string(m.axes[k].name), d)
+_names(m::MDBMProblem, d) = map(k -> string(m.axes[k].name), d)
 _names(R::MDBM.Reconstruction, d) = map(k -> string(R.names[k]), d)
 
 # the reconstruction (default for curves and surfaces) or the points of the n-cubes;
 # optionally evaluated points and cube outlines
-function mdbmplot!(ax, m::MDBM_Problem; dims=nothing, connection=:auto, points=nothing, evaluated::Bool=false, cubes::Bool=false,
+function mdbmplot!(ax, m::MDBMProblem; dims=nothing, connection=:auto, points=nothing, evaluated::Bool=false, cubes::Bool=false,
     markersize=4, kwargs...)
     d = MDBM._dims(length(m.axes), dims)
     connect = connection === true || (connection === :auto && MDBM.autoconnection(m))

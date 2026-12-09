@@ -1,5 +1,5 @@
 "Sign condition of the equations (and feasibility of the constraints) on one face of a cube."
-function facesignchange(m::MDBM_Core{N,Nf,Nc,Nfc}, nc::NCube{N}, dir::Int, upper::Bool) where {N,Nf,Nc,Nfc}
+function facesignchange(m::MDBMCore{N,Nf,Nc,Nfc}, nc::NCube{N}, dir::Int, upper::Bool) where {N,Nf,Nc,Nfc}
     anypos = zero(SVector{Nfc,Bool})
     anyneg = zero(SVector{Nfc,Bool})
     for b in 0:(1<<N)-1
@@ -19,7 +19,7 @@ function facesignchange(m::MDBM_Core{N,Nf,Nc,Nfc}, nc::NCube{N}, dir::Int, upper
 end
 
 "Shift the cube by `offset` cube sizes; `nothing` if it leaves a non-periodic range."
-function shifted(m::MDBM_Core{N}, nc::NCube{N}, offset::NTuple{N,Int}) where {N}
+function shifted(m::MDBMCore{N}, nc::NCube{N}, offset::NTuple{N,Int}) where {N}
     cor = nc.corner
     for d in 1:N
         offset[d] == 0 && continue
@@ -60,11 +60,19 @@ cubes are examined front by front until no new bracketing cube is found (or
 - `:all`        — all `3^N - 1` touching neighbours.
 
 Returns the number of cubes added. Other keywords: see [`FitOptions`](@ref).
+# Examples
+```julia
+solve!(problem, 5; neighbourcheck = :never)
+added = checkneighbour!(problem)                          # the default search
+added = checkneighbour!(problem; neighbourmode = :all)    # a wider one, if parts are still missing
+```
+
+See also [`solve!`](@ref) (keywords `neighbourcheck`, `neighbourmode`).
 """
-function checkneighbour!(m::MDBM_Problem; neighbourmode::Symbol=:signchange, maxiteration::Integer=0, kwargs...)
-    checkneighbour!(m, FitOptions(; kwargs...); neighbourmode=neighbourmode, maxiteration=maxiteration)
+function checkneighbour!(m::MDBMProblem; neighbourmode::Symbol=:signchange, maxiteration::Integer=0, kwargs...)
+    checkneighbour!(m, fitoptions(; also=(:neighbourmode, :maxiteration), kwargs...); neighbourmode=neighbourmode, maxiteration=maxiteration)
 end
-function checkneighbour!(m::MDBM_Problem{N,Nf,Nc,Nfc,NL,FT}, opt::FitOptions; neighbourmode::Symbol=:signchange,
+function checkneighbour!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, opt::FitOptions; neighbourmode::Symbol=:signchange,
     maxiteration::Integer=0) where {N,Nf,Nc,Nfc,NL,FT}
     neighbourmode in (:signchange, :facing, :all) || throw(ArgumentError("unknown neighbour mode $neighbourmode"))
     core = m.core
@@ -103,7 +111,7 @@ function addancestors!(occupied::Set{NCube{N}}, cubes) where {N}
 end
 
 "Unexamined neighbours of the cubes in `front` that neither lie in a coarser cube nor contain a finer one."
-function neighbourcandidates(core::MDBM_Core{N}, front::Vector{NCube{N}}, active::Set{NCube{N}}, occupied::Set{NCube{N}},
+function neighbourcandidates(core::MDBMCore{N}, front::Vector{NCube{N}}, active::Set{NCube{N}}, occupied::Set{NCube{N}},
     mode::Symbol) where {N}
     cands = NCube{N}[]
     seen = Set{NCube{N}}()

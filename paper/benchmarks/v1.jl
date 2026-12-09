@@ -12,9 +12,9 @@ con(x, y) = x - y
 radius_err(m) = (s = MDBM.getinterpolatedsolution(m); isempty(s[1]) ? NaN : maximum(abs.(sqrt.(sum(c -> c .^ 2, s)) .- 1.0)))
 
 function run(name, f, axes, iters; errfun=m -> NaN, constraint=nothing, kw...)
-    MDBM.solve!(MDBM.MDBM_Problem(f, axes; constraint), 1; verbosity=0, kw...)
-    MDBM.connect(MDBM.solve!(MDBM.MDBM_Problem(f, axes; constraint), 1; verbosity=0, kw...))
-    m = MDBM.MDBM_Problem(f, axes; constraint)
+    MDBM.solve!(MDBM.MDBMProblem(f, axes; constraint), 1; verbosity=0, kw...)
+    MDBM.connect(MDBM.solve!(MDBM.MDBMProblem(f, axes; constraint), 1; verbosity=0, kw...))
+    m = MDBM.MDBMProblem(f, axes; constraint)
     st = @timed MDBM.solve!(m, iters; verbosity=0, kw...)
     tc = @timed MDBM.connect(m)
     (; name, iters, ncubes=length(m.ncubes), nevals=length(m.fcache), err=errfun(m),

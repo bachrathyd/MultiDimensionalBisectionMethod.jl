@@ -10,7 +10,7 @@ function f_batch(points)                 # points: Vector of tuples (x, y), sort
 end
 
 # `f` is still given: it fixes the number of equations. Give Nf to avoid even that one call.
-problem = MDBM.MDBM_Problem(f, (:x => -3:3, :y => -3:3); vectorized=f_batch, Nf=1)
+problem = MDBM.MDBMProblem(f, (:x => -3:3, :y => -3:3); vectorized=f_batch, Nf=1)
 MDBM.solve!(problem, 6; verbosity=0)
 println(length(problem.fcache), " evaluations in ", calls[], " calls")
 

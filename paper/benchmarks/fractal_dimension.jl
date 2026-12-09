@@ -33,8 +33,8 @@ open(joinpath(@__DIR__, "results", "fractal_dimension.csv"), "w") do io
     println(io, "case;step;h;ncubes;new_evaluations;seconds;D_local;D_fit_last6;pred_evaluations;pred_seconds;reference_dimension")
     for (name, f, axes, Dref, nb) in cases
         GC.gc()
-        MDBM.solve!(MDBM.MDBM_Problem(f, axes), 2; verbosity=0, interpolationorder=0, neighbourcheck=nb)   # compile
-        m = MDBM.MDBM_Problem(f, axes)
+        MDBM.solve!(MDBM.MDBMProblem(f, axes), 2; verbosity=0, interpolationorder=0, neighbourcheck=nb)   # compile
+        m = MDBM.MDBMProblem(f, axes)
         MDBM.solve!(m, 1; verbosity=0, interpolationorder=0, neighbourcheck=nb)
         t0 = time(); k = 1
         logN = Float64[log2(length(m.ncubes))]

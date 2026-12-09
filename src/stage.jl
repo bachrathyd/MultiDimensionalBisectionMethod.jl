@@ -8,7 +8,10 @@ Options of the in-cube interpolation.
   grid point in every direction). The halo points that are not known are evaluated, which
   costs additional evaluations; an n-cube at the edge of the range keeps its order-1 point.
 - `normp`, `ncubetolerance`: an order-1 cube is kept if `norm(ξ*, normp) < 1 + ncubetolerance`
-  (ξ* is the fitted point in the local coordinate of the cube).
+  (ξ* is the fitted point in the local coordinate of the cube). The default tolerance is
+  `max(1/2, N^(1/normp)·(√N + 1)/2 - 1)` for `N` parameters (0.5 up to three parameters,
+  0.61, 0.75, 0.89 for four, five, six): the smallest value for which every n-cube that is
+  cut by its own fitted solution set is kept.
 - `requiresignchange`: order 1 additionally requires a sign change of every equation.
 - `constraintpinning`: the point of an n-cube is always the closest point to its centre on
   the fitted solution set that satisfies the linear model of every constraint (any number
@@ -41,13 +44,69 @@ Options of the in-cube interpolation.
 Base.@kwdef struct FitOptions
     interpolationorder::Int = 1
     normp::Float64 = 20.0
-    ncubetolerance::Float64 = 0.5
+    ncubetolerance::Float64 = NaN
+    errorscale::Vector{Float64} = Float64[]
     requiresignchange::Bool = false
     constraintpinning::Symbol = :auto
     errorindicator::Symbol = :model
     inheritederror::Float64 = 0.25
     predictive::Bool = false
     predictivetolerance::Float64 = 1.0
+end
+
+# A hyperplane that cuts the n-cube [-1,1]^N has its closest point to the centre within
+# max-norm (√N + 1)/2, and this is attained; the p-norm is larger by at most N^(1/p). The default
+# tolerance is therefore the smallest one that keeps every n-cube cut by its own fitted model, and
+# at least 1/2.
+@inline function acceptancetolerance(opt::FitOptions, ::Val{N}) where {N}
+    isnan(opt.ncubetolerance) || return opt.ncubetolerance
+    return max(0.5, (isfinite(opt.normp) ? N^(1 / opt.normp) : 1.0) * (sqrt(N) + 1) / 2 - 1 + 1e-9)
+end
+
+# Distance between the solution sets of two linear models whose equations differ by at most Δ_j
+# over the n-cube. For one equation it is Δ/‖g‖. For several equations the displacement that
+# changes equation j by ±Δ_j is Ĝ(ĜᵀĜ)⁻¹(±Δ̂), which is larger than the single distances when the
+# gradients are close to parallel; the largest norm over the sign patterns is taken.
+@inline function modeldistance(Gp::SMatrix{N,M,FT}, Δ::SVector{M,FT}, mask::SVector{M,Bool}) where {N,M,FT}
+    w = SVector{M,FT}(ntuple(Val(M)) do j
+        mask[j] || return zero(FT)
+        n = norm(Gp[:, j])
+        n > 0 ? inv(n) : zero(FT)
+    end)
+    dist = Δ .* w
+    simple = norm(dist)
+    k = count(>(0), w)
+    (k <= 1 || k > N || k > 6) && return simple
+    Ghat = SMatrix{N,M,FT}(ntuple(i -> Gp[i] * w[(i-1)÷N+1], Val(N * M)))
+    A = Ghat' * Ghat + SMatrix{M,M,FT}(Diagonal(SVector{M,FT}(ntuple(j -> w[j] > 0 ? zero(FT) : one(FT), Val(M)))))
+    det(A) > 1e-12 || return simple
+    B = Ghat / A
+    rank = SVector{M,Int}(ntuple(j -> count(>(0), w[SOneTo(j)]) - 1, Val(M)))
+    worst = zero(FT)
+    for bits in 0:(1<<(k-1))-1
+        s = SVector{M,FT}(ntuple(j -> (w[j] > 0 && rank[j] > 0 && ((bits >> (rank[j] - 1)) & 1) == 1) ? -dist[j] : dist[j], Val(M)))
+        worst = max(worst, norm(B * s))
+    end
+    return worst
+end
+
+"""
+    fitoptions(; kwargs...) -> FitOptions
+
+`FitOptions` from keywords, with a message that names the keyword or value that is not valid.
+`also` lists further keywords that the calling function accepts (for the message only).
+"""
+function fitoptions(; also=(), kwargs...)
+    valid = fieldnames(FitOptions)
+    for k in keys(kwargs)
+        k in valid || throw(ArgumentError("unknown keyword `$k`. Valid keywords: " * join((also..., valid...), ", ")))
+    end
+    opt = FitOptions(; kwargs...)
+    opt.interpolationorder in (0, 1, 2) || throw(ArgumentError("interpolationorder = $(opt.interpolationorder): it must be 0, 1 or 2"))
+    opt.errorindicator in (:model, :parent, :residual, :max) || throw(ArgumentError("errorindicator = :$(opt.errorindicator): it must be :model, :parent, :residual or :max"))
+    opt.constraintpinning in (:auto, :closest, :mixed) || throw(ArgumentError("constraintpinning = :$(opt.constraintpinning): it must be :auto, :closest or :mixed"))
+    (isnan(opt.ncubetolerance) || opt.ncubetolerance >= 0) || throw(ArgumentError("ncubetolerance must not be negative"))
+    return opt
 end
 
 function missingkeys(cache::Dict{PointKey{N},V}, cubes::Vector{NCube{N}}) where {N,V}
@@ -59,7 +118,7 @@ function missingkeys(cache::Dict{PointKey{N},V}, cubes::Vector{NCube{N}}) where 
     return sort!(collect(miss))
 end
 
-function evaluate_f!(m::MDBM_Problem{N,Nf,Nc,Nfc,NL,FT}, keys::Vector{PointKey{N}}) where {N,Nf,Nc,Nfc,NL,FT}
+function evaluate_f!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, keys::Vector{PointKey{N}}) where {N,Nf,Nc,Nfc,NL,FT}
     isempty(keys) && return 0
     vals = Vector{SVector{Nf,FT}}(undef, length(keys))
     if m.fvec === nothing
@@ -83,7 +142,7 @@ function evaluate_f!(m::MDBM_Problem{N,Nf,Nc,Nfc,NL,FT}, keys::Vector{PointKey{N
 end
 
 "Evaluate the constraint function `c` (components `rng` of the constraint vector) at `keys`."
-function evaluate_c!(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, c::C, rng::UnitRange{Int}, keys::Vector{PointKey{N}}) where {N,Nf,Nc,Nfc,NL,FT,C}
+function evaluate_c!(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, c::C, rng::UnitRange{Int}, keys::Vector{PointKey{N}}) where {N,Nf,Nc,Nfc,NL,FT,C}
     isempty(keys) && return 0
     nanv = SVector{Nc,FT}(ntuple(_ -> FT(NaN), Val(Nc)))
     vals = Vector{SVector{Nc,FT}}(undef, length(keys))
@@ -118,7 +177,7 @@ function missingckeys(cache::Dict{PointKey{N},V}, cubes::Vector{NCube{N}}, j::In
     return sort!(collect(miss))
 end
 
-function evaluate_side!(m::MDBM_Problem{N}, cubes::Vector{NCube{N}}) where {N}
+function evaluate_side!(m::MDBMProblem{N}, cubes::Vector{NCube{N}}) where {N}
     core = m.core
     need = Set{PointKey{N}}()
     for nc in cubes, b in 0:(1<<N)-1
@@ -138,13 +197,13 @@ function evaluate_side!(m::MDBM_Problem{N}, cubes::Vector{NCube{N}}) where {N}
     return length(keys)
 end
 
-@inline fvalue(m::MDBM_Core{N,0,Nc,Nfc,NL,FT}, key) where {N,Nc,Nfc,NL,FT} = SVector{0,FT}()
-@inline fvalue(m::MDBM_Core, key) = m.fcache[key] - m.flevel
-@inline cvalue(m::MDBM_Core{N,Nf,0,Nfc,NL,FT}, key) where {N,Nf,Nfc,NL,FT} = SVector{0,FT}()
-@inline cvalue(m::MDBM_Core, key) = m.ccache[key] - m.clevel
+@inline fvalue(m::MDBMCore{N,0,Nc,Nfc,NL,FT}, key) where {N,Nc,Nfc,NL,FT} = SVector{0,FT}()
+@inline fvalue(m::MDBMCore, key) = m.fcache[key] - m.flevel
+@inline cvalue(m::MDBMCore{N,Nf,0,Nfc,NL,FT}, key) where {N,Nf,Nfc,NL,FT} = SVector{0,FT}()
+@inline cvalue(m::MDBMCore, key) = m.ccache[key] - m.clevel
 
 "Every constraint component in `rng` is non-negative in at least one corner."
-function feasible(m::MDBM_Core{N,Nf,Nc}, nc::NCube{N}, rng::UnitRange{Int}) where {N,Nf,Nc}
+function feasible(m::MDBMCore{N,Nf,Nc}, nc::NCube{N}, rng::UnitRange{Int}) where {N,Nf,Nc}
     anypos = zero(SVector{Nc,Bool})
     for b in 0:(1<<N)-1
         anypos = anypos .| (cvalue(m, cornerkey(nc, b)) .>= 0)
@@ -156,7 +215,7 @@ function feasible(m::MDBM_Core{N,Nf,Nc}, nc::NCube{N}, rng::UnitRange{Int}) wher
 end
 
 "Half edge lengths of the cube in physical units."
-@inline function halfsize(m::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}) where {N,Nf,Nc,Nfc,NL,FT}
+@inline function halfsize(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}) where {N,Nf,Nc,Nfc,NL,FT}
     SVector{N,FT}(ntuple(d -> _half(FT, axisvalue(m.axes[d], nc.corner[d]),
             axisvalue(m.axes[d], nc.corner[d] + (UNIT >> nc.level[d]))), Val(N)))
 end
@@ -236,7 +295,7 @@ function closestfeasible(G::SMatrix{N,M,FT}, fbar::SVector{M,FT}, eqmask::SVecto
 end
 
 "Mean, sum of squares, fitted gradient and sign flags of the corner values of a cube."
-@inline function cornerstats(m::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}) where {N,Nf,Nc,Nfc,NL,FT}
+@inline function cornerstats(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}) where {N,Nf,Nc,Nfc,NL,FT}
     nco = 1 << N
     fbar = zero(SVector{Nfc,FT})
     ss = zero(SVector{Nfc,FT})
@@ -265,7 +324,7 @@ end
 Fit the cube: returns `(accepted, CubeData)`.
 All corner values must already be in the caches.
 """
-function fitcube(m::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,Nfc,FT,NL}, opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
+function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,Nfc,FT,NL}, opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
     nco = 1 << N
     fbar, ss, G, anypos, anyneg = cornerstats(m, nc)
     blank = seed
@@ -284,6 +343,7 @@ function fitcube(m::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N
     # constraints whose sign changes in the n-cube: its boundary passes through
     mixed = SVector{Nfc,Bool}(ntuple(j -> j > Nf && anyneg[j], Val(Nfc)))
 
+    tol = acceptancetolerance(opt, Val(N))
     # The point of the n-cube: the closest point to its centre on the fitted solution set that
     # satisfies every constraint. A constraint is pinned (becomes an equation) only where needed.
     ok, ξ, Ghat, A, mask = closestfeasible(G, fbar, eqmask, Val(Nf))
@@ -309,7 +369,7 @@ function fitcube(m::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N
             n2 += 1
         end
         ok2, ξ2, Ghat2, A2, _ = minnormpoint(G, fbar, m2)
-        if ok2 && norm(ξ2, opt.normp) < 1 + opt.ncubetolerance && modelfeasible(G, fbar, ξ2, Val(Nf))
+        if ok2 && norm(ξ2, opt.normp) < 1 + tol && modelfeasible(G, fbar, ξ2, Val(Nf))
             ok, ξ, Ghat, A, mask = ok2, ξ2, Ghat2, A2, m2
         elseif n2 > count(eqmask) + 1
             # several boundaries whose common point is not acceptable: the nearest one alone
@@ -317,7 +377,7 @@ function fitcube(m::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N
                 (m2[j] && !eqmask[j]) || continue
                 m1 = setindex(eqmask, true, j)
                 ok1, ξ1, Ghat1, A1, _ = minnormpoint(G, fbar, m1)
-                if ok1 && norm(ξ1, opt.normp) < 1 + opt.ncubetolerance && modelfeasible(G, fbar, ξ1, Val(Nf))
+                if ok1 && norm(ξ1, opt.normp) < 1 + tol && modelfeasible(G, fbar, ξ1, Val(Nf))
                     ok, ξ, Ghat, A, mask = ok1, ξ1, Ghat1, A1, m1
                     break
                 end
@@ -333,15 +393,17 @@ function fitcube(m::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N
         # midpoint of the n-cube, moved to the closest point that satisfies the constraints
         ok0, ξ0, _, _, mask0 = closestfeasible(G, fbar, zero(SVector{Nfc,Bool}), Val(Nf))
         ok0 || return false, blank
-        norm(ξ0, opt.normp) < 1 + opt.ncubetolerance || return false, blank
+        norm(ξ0, opt.normp) < 1 + tol || return false, blank
         ok || return true, CubeData{N,Nfc,FT,NL}(ξ0, fbar, G, mask0, parent, seed.pfbar, seed.pg, seed.perr, FT(NaN))
     else
         ok || return false, blank
-        norm(ξ, opt.normp) < 1 + opt.ncubetolerance || return false, blank
+        norm(ξ, opt.normp) < 1 + tol || return false, blank
         (!opt.requiresignchange || signok) || return false, blank
     end
 
     half = halfsize(m, nc)
+    # with a tolerance per parameter the distances are measured in units of these tolerances
+    isempty(opt.errorscale) || (half = half ./ SVector{N,FT}(ntuple(d -> FT(opt.errorscale[d]), Val(N))))
     # corner residual of the linear fits, expressed as a distance
     r2 = zero(FT)
     for j in 1:Nfc
@@ -360,15 +422,8 @@ function fitcube(m::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N
         e = Ghat * (A \ (Ghat' * (parent - ξ)))
         e_par = norm(e .* half)
         # largest difference of the two linear models over the cube: |Δf̄| + Σ_d |ΔG_d|
-        d2 = zero(FT)
-        for j in 1:Nfc
-            errmask[j] || continue
-            gp = norm(G[:, j] ./ half)
-            gp > 0 || continue
-            Δ = abs(fbar[j] - seed.pfbar[j]) + sum(abs, G[:, j] - seed.pg[:, j])
-            d2 += (Δ / gp)^2
-        end
-        e_mod = sqrt(d2) / 4
+        Δ = SVector{Nfc,FT}(ntuple(j -> errmask[j] ? abs(fbar[j] - seed.pfbar[j]) + sum(abs, G[:, j] - seed.pg[:, j]) : zero(FT), Val(Nfc)))
+        e_mod = modeldistance(G ./ half, Δ, errmask) / 4
     end
     ind = opt.errorindicator
     err = ind === :model ? e_mod : ind === :parent ? e_par : ind === :residual ? e_res : max(e_mod, e_par, e_res)
@@ -387,7 +442,7 @@ One stage of the method for the candidate cubes: evaluate the missing constraint
 as one batch, drop the infeasible cubes, evaluate the missing function values as one
 batch, fit and select. Returns the accepted cubes and their data.
 """
-function stage!(m::MDBM_Problem{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, parents::Vector{CubeData{N,Nfc,FT,NL}},
+function stage!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, parents::Vector{CubeData{N,Nfc,FT,NL}},
     opt::FitOptions, kind::Symbol) where {N,Nf,Nc,Nfc,NL,FT}
     t0 = time_ns()
     core = m.core
@@ -421,12 +476,12 @@ function stage!(m::MDBM_Problem{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, par
     return outc, outd
 end
 
-function dropinfeasible(core::MDBM_Core{N}, cands::Vector{NCube{N}}, parents, rng::UnitRange{Int}) where {N}
+function dropinfeasible(core::MDBMCore{N}, cands::Vector{NCube{N}}, parents, rng::UnitRange{Int}) where {N}
     keep = [feasible(core, nc, rng) for nc in cands]
     return cands[keep], parents[keep]
 end
 
-function fitstage(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, parents::Vector{CubeData{N,Nfc,FT,NL}},
+function fitstage(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, parents::Vector{CubeData{N,Nfc,FT,NL}},
     opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
     outc = NCube{N}[]
     outd = CubeData{N,Nfc,FT,NL}[]
@@ -445,11 +500,19 @@ end
 
 Evaluate and fit the cubes that have not been fitted yet (all cubes with `refit = true`)
 and drop those that do not bracket the solution. Keywords: see [`FitOptions`](@ref).
+Returns the problem. It is the first and the last half of every step of [`solve!`](@ref); see
+[`refine!`](@ref) for the loop written out.
+
+# Examples
+```julia
+interpolate!(problem)                                         # after refine!, or on a new problem
+interpolate!(problem; refit = true, interpolationorder = 0)   # the same n-cubes with another rule
+```
 """
-function interpolate!(m::MDBM_Problem; refit::Bool=false, kwargs...)
-    interpolate!(m, FitOptions(; kwargs...); refit=refit)
+function interpolate!(m::MDBMProblem; refit::Bool=false, kwargs...)
+    interpolate!(m, fitoptions(; also=(:refit,), kwargs...); refit=refit)
 end
-function interpolate!(m::MDBM_Problem, opt::FitOptions; refit::Bool=false, kind::Symbol=:interpolate)
+function interpolate!(m::MDBMProblem, opt::FitOptions; refit::Bool=false, kind::Symbol=:interpolate)
     cands, parents = takeunfitted!(m.core, refit)
     opt.predictive && ((cands, parents) = predictedchildren(m.core, cands, parents, opt))
     isempty(cands) && return m
@@ -458,7 +521,7 @@ function interpolate!(m::MDBM_Problem, opt::FitOptions; refit::Bool=false, kind:
     return m
 end
 
-function takeunfitted!(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, refit::Bool) where {N,Nf,Nc,Nfc,NL,FT}
+function takeunfitted!(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, refit::Bool) where {N,Nf,Nc,Nfc,NL,FT}
     refit && fill!(core.fitted, false)
     idx = findall(!, core.fitted)
     cands = core.ncubes[idx]
@@ -469,7 +532,7 @@ function takeunfitted!(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, refit::Bool) where {N
     return cands, parents
 end
 
-function appendcubes!(core::MDBM_Core, outc, outd)
+function appendcubes!(core::MDBMCore, outc, outd)
     append!(core.ncubes, outc)
     append!(core.data, outd)
     append!(core.fitted, fill(true, length(outc)))
@@ -477,7 +540,7 @@ function appendcubes!(core::MDBM_Core, outc, outd)
 end
 
 "Children whose parent's linear model predicts a solution within `1 + predictivetolerance` of the child's centre."
-function predictedchildren(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, seeds::Vector{CubeData{N,Nfc,FT,NL}},
+function predictedchildren(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, seeds::Vector{CubeData{N,Nfc,FT,NL}},
     opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
     Nf == 0 && return cands, seeds
     keep = trues(length(cands))
@@ -494,7 +557,7 @@ end
 # ---- order 2: quadratic fit on the n-cube and its halo --------------------------------------
 
 "Grid key of the stencil point `j ∈ {-1,0,1,2}^N` of an n-cube (ξ = 2j - 1 ∈ {-3,-1,1,3}); `nothing` outside a non-periodic range."
-@inline function stencilkey(core::MDBM_Core{N}, nc::NCube{N}, j::NTuple{N,Int}) where {N}
+@inline function stencilkey(core::MDBMCore{N}, nc::NCube{N}, j::NTuple{N,Int}) where {N}
     key = nc.corner
     for d in 1:N
         k = nc.corner[d] + j[d] * (UNIT >> nc.level[d])
@@ -510,7 +573,7 @@ end
 end
 
 "All stencil points of the n-cubes whose whole stencil lies in the range (sorted, unique)."
-function halokeys(core::MDBM_Core{N}, cubes::Vector{NCube{N}}) where {N}
+function halokeys(core::MDBMCore{N}, cubes::Vector{NCube{N}}) where {N}
     keys = Set{PointKey{N}}()
     idx = CartesianIndices(ntuple(_ -> -1:2, Val(N)))
     for nc in cubes
@@ -530,7 +593,7 @@ coefficients are plain averages:
     φ(ξ) ≈ a + Σ b_j ξ_j + Σ d_j (ξ_j² - 5) + Σ_{j<l} q_jl ξ_j ξ_l .
 Returns `(ok, a, b, d, q)`; `ok = false` if a stencil point is outside the range or not evaluated.
 """
-function quadraticmodel(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}) where {N,Nf,Nc,Nfc,NL,FT}
+function quadraticmodel(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}) where {N,Nf,Nc,Nfc,NL,FT}
     a = zero(SVector{Nfc,FT})
     b = zero(SMatrix{N,Nfc,FT,NL})
     d = zero(SMatrix{N,Nfc,FT,NL})
@@ -556,6 +619,30 @@ function quadraticmodel(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}) where 
     return true, a / n, b / (5n), d / (16n), Q / (25n)
 end
 
+# The quadratic fit assumes an equidistant stencil. The halo point beyond an initial tick lies in
+# the neighbouring initial cell; if that cell has another width the stencil is not equidistant.
+function stenciluniform(core::MDBMCore{N}, nc::NCube{N}) where {N}
+    for d in 1:N
+        ax = core.axes[d]
+        lo = nc.corner[d]
+        hi = lo + (UNIT >> nc.level[d])
+        cell = clamp(lo >> MAXLEVEL, 0, ncells(ax) - 1)
+        if lo == cell << MAXLEVEL
+            prev = cell > 0 ? cell - 1 : ax.periodic ? ncells(ax) - 1 : cell
+            samestep(ax, cell, prev) || return false
+        end
+        if hi == (cell + 1) << MAXLEVEL
+            next = cell < ncells(ax) - 1 ? cell + 1 : ax.periodic ? 0 : cell
+            samestep(ax, cell, next) || return false
+        end
+    end
+    return true
+end
+@inline samestep(ax::GridAxis, c1, c2) = c1 == c2 ||
+                                         @inbounds stepsequal(ax.ticks[c1+2] - ax.ticks[c1+1], ax.ticks[c2+2] - ax.ticks[c2+1])
+@inline stepsequal(a::Real, b::Real) = abs(a - b) <= 1e-6 * max(abs(a), abs(b))
+@inline stepsequal(a, b) = a == b
+
 "Value and gradient (columns) of the quadratic model at ξ."
 @inline function quadraticeval(a::SVector{M,FT}, b::SMatrix{N,M,FT}, d::SMatrix{N,M,FT}, Q, ξ::SVector{N,FT}) where {N,M,FT}
     r = a + b' * ξ + d' * (ξ .* ξ .- 5)
@@ -573,14 +660,16 @@ end
 """
 Replace the order-1 point of every accepted n-cube by a point on the solution set of its
 quadratic model: minimum-norm Newton steps from the order-1 point, with the same equations and
-pinned constraints. The order-1 point is kept if the stencil is incomplete, the iteration does
+pinned constraints. The order-1 point is kept if the stencil is incomplete or not equidistant
+(across an initial tick at which the tick spacing changes), the iteration does
 not converge within half a half-size of the order-1 point, or the new point violates a constraint.
 """
-function quadraticpoints!(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, cubes::Vector{NCube{N}}, data::Vector{CubeData{N,Nfc,FT,NL}},
+function quadraticpoints!(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, cubes::Vector{NCube{N}}, data::Vector{CubeData{N,Nfc,FT,NL}},
     opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
     for i in eachindex(cubes)
         dt = data[i]
         any(dt.active) || continue
+        stenciluniform(core, cubes[i]) || continue
         ok, a, b, d, Q = quadraticmodel(core, cubes[i])
         ok || continue
         ξ = dt.p

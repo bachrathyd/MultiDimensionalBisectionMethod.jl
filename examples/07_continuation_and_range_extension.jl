@@ -4,7 +4,7 @@ import MultiDimensionalBisectionMethod as MDBM
 f(x, y) = (x^2 + y^2)^2 - 4 * (x^2 - y^2)            # lemniscate, a figure eight through the origin
 
 # The building blocks of solve! can be called one by one.
-m = MDBM.MDBM_Problem(f, (:x => 0.5:0.5:1.5, :y => -0.5:0.5:0.5))   # a small window on the right loop
+m = MDBM.MDBMProblem(f, (:x => 0.5:0.5:1.5, :y => -0.5:0.5:0.5))   # a small window on the right loop
 MDBM.interpolate!(m)
 for _ in 1:4
     MDBM.refine!(m)

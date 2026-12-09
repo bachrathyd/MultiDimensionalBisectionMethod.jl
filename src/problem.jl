@@ -24,9 +24,35 @@ end
 noutputs(y) = y === nothing ? 0 : y isa Number ? 1 : (y isa Tuple || y isa AbstractArray) ? length(y) : throw(ArgumentError(outputmessage(y)))
 hasbool(y) = y isa Bool || ((y isa Tuple || y isa AbstractArray) && any(v -> v isa Bool, y))
 function firstoutput(g, x0, what::String)
+    applicable(g, x0...) || throw(ArgumentError("$what is called with one argument per axis, as `f(" * join(("x$i" for i in eachindex(x0)), ", ") *
+                                                 ")` for the $(length(x0)) axes given, and has no method for that. For a function of one vector write `(x...) -> f(collect(x))`."))
     y = g(x0...)
+    checkconvertible(y, what)
     hasbool(y) && @warn "$what returns a Bool: `true` is taken as +1 and `false` as -1. The boundary is then found by bisection alone, with an error of half an n-cube; return a continuous signed value where one is available." maxlog = 1
-    return noutputs(y)
+    return noutputs(y), floattype(y)
+end
+# A real number type that is not a floating-point number must be convertible to Float64 (integers,
+# rationals); a dual number or a number with a unit is not, and the bare MethodError would not say why.
+function checkconvertible(y, what)
+    for v in (y isa Number ? (y,) : (y isa Tuple || y isa AbstractArray) ? y : ())
+        (v isa Number && !(v isa Real) && !(v isa Complex)) && throw(ArgumentError(outputmessage(v) * " (a quantity with a unit: return its plain value)"))
+        (v isa AbstractFloat || v isa Bool || v isa Complex || !(v isa Real)) && continue
+        applicable(Float64, v) && (try Float64(v); true catch; false end) && continue
+        throw(ArgumentError("$what returns a value of type $(typeof(v)), which cannot be converted to a floating-point number; return its plain value"))
+    end
+end
+# Floating-point type of a returned value: `nothing` if it has none (integers, Bool, mixed types, …).
+floattype(y::AbstractFloat) = typeof(y)
+floattype(y::Union{Tuple,AbstractArray}) = (isempty(y) || !(first(y) isa AbstractFloat)) ? nothing :
+                                           all(v -> typeof(v) === typeof(first(y)), y) ? typeof(first(y)) : nothing
+floattype(y) = nothing
+# Type in which the values are stored: the common floating-point type of everything returned at the
+# first grid point, Float64 otherwise.
+function storagetype(types)
+    isempty(types) && return Float64
+    T = first(types)
+    (T === nothing || any(S -> S !== T, types)) && return Float64
+    return T === Float16 ? Float32 : T
 end
 
 struct CubeData{N,Nfc,FT,NL}
@@ -78,7 +104,7 @@ State of the method that does not depend on the user's functions (grid, caches, 
 All the numerical work is done on this type, so it is compiled once per problem size
 `(N, Nf, Nc)` and not once per user function.
 """
-struct MDBM_Core{N,Nf,Nc,Nfc,NL,FT,AX}
+struct MDBMCore{N,Nf,Nc,Nfc,NL,FT,AX}
     axes::AX
     fcache::Dict{PointKey{N},SVector{Nf,FT}}
     ccache::Dict{PointKey{N},SVector{Nc,FT}}
@@ -93,22 +119,30 @@ struct MDBM_Core{N,Nf,Nc,Nfc,NL,FT,AX}
     steps::Vector{StepSummary}
 end
 
-blankdata(::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}) where {N,Nf,Nc,Nfc,NL,FT} = blankdata(Val(N), Val(Nfc), FT)
+blankdata(::MDBMCore{N,Nf,Nc,Nfc,NL,FT}) where {N,Nf,Nc,Nfc,NL,FT} = blankdata(Val(N), Val(Nfc), FT)
 
 """
-    MDBM_Problem(f, axes; constraint = nothing, vectorized = nothing,
-                 Nf = nothing, Nc = nothing, contour_level_f = nothing, contour_level_c = nothing)
+    MDBMProblem(f, axes; constraint = nothing, sidedata = nothing, vectorized = nothing,
+                Nf = nothing, Nc = nothing, contour_level_f = nothing, contour_level_c = nothing,
+                valuetype = nothing)
 
-Problem `f(x...) = 0` subject to `constraint(x...) >= 0` on the grid `axes`.
+The problem `f(x...) = 0` subject to `constraint(x...) >= 0` in the box spanned by `axes`.
+Creating the problem evaluates nothing except one point (to find the number of equations);
+[`solve!`](@ref) does the work.
 
-- `axes`: collection of `GridAxis`, of vectors/ranges, or of pairs `:name => ticks`.
-- `f` returns a number or a tuple/`SVector` of numbers; `f = nothing` gives a
-  constraint-only problem (the region `c >= 0`). The values are converted to `FT`
-  (`Float64`), so `f` may return integers, a different type at different points, or a
+# Arguments
+- `axes`: one axis per parameter: a tuple or vector of pairs `:name => ticks`, of plain
+  vectors or ranges, or of [`GridAxis`](@ref) objects. The ticks are the initial grid; they
+  need not be equidistant.
+- `f`: called as `f(x1, …, xN)`, one argument per axis. It returns a number or a tuple/`SVector` of numbers; `f = nothing` gives a
+  constraint-only problem (the region `c >= 0`). The values are converted to one
+  floating-point type (see `valuetype`), so `f` may return integers, a different type at different points, or a
   type the compiler cannot infer; a `Vector` works too but allocates. A `Bool` is taken as
   ±1 (with a warning). Where `f` is `NaN` or `Inf` the n-cubes that have such a corner are
   not kept: return `NaN` where the function is not defined. The number of returned values
   must be the same at every point.
+
+# Keywords
 - `constraint`: one function returning a number or several numbers, or a tuple of such
   functions `(c1, c2, …)`. The functions of a tuple are evaluated in this order, each
   only in the n-cubes that are not entirely infeasible for the previous ones: put the
@@ -117,15 +151,52 @@ Problem `f(x...) = 0` subject to `constraint(x...) >= 0` on the grid `axes`.
 - `sidedata = s`: `s(x...)` is evaluated at the corner points of the bracketing n-cubes at
   which every constraint is non-negative, and stored (see [`getsidedata`](@ref)). It
   takes no part in the method; use it for quantities needed only in the feasible region.
+- `valuetype`: the floating-point type in which the function and constraint values, the
+  fits and the points are stored. By default it is the type returned at the first grid
+  point if that is one floating-point type for all values (`Float32`, `BigFloat`, …), and
+  `Float64` otherwise (integers, mixed types, or when `Nf`/`Nc` are given so that no first
+  call is made). The parameters keep the type of the axis ticks: `Float32` ticks give
+  `Float32` arguments at every point.
 - `Nf`, `Nc`: number of equations / constraints. If not given they are found from one
   evaluation at the first grid point.
 - `vectorized = fv`: `fv(points::Vector{<:Tuple})` returns the values of `f` at all
   `points`; each stage then makes one call instead of a threaded loop over `f`.
 
-Without `vectorized`, `f` and `constraint` are called from several threads and must be
-thread-safe.
+- `contour_level_f`, `contour_level_c`: solve `f = level` (and `c >= level`) instead of
+  zero; a number, or one value per equation / constraint. See also [`recreate`](@ref).
+
+Without `vectorized`, `f`, the constraints and the side-data function are called from several
+threads when Julia runs with more than one, and must be thread-safe (no shared work arrays).
+
+The fields `ncubes` (the bracketing n-cubes) and `fcache`, `ccache` (the stored values) can be
+read, e.g. `length(problem.fcache)` is the number of function evaluations.
+
+# Examples
+```julia
+import MultiDimensionalBisectionMethod as MDBM
+
+# a curve: one equation, two parameters
+circle = MDBM.MDBMProblem((x, y) -> x^2 + y^2 - 4.0, (:x => -3:1.0:3, :y => -3:1.0:3))
+
+# a curve in space: two equations, three parameters
+curve = MDBM.MDBMProblem((x, y, z) -> (x^2 + y^2 + z^2 - 1, z - 0.3x),
+                         (-1.5:0.5:1.5, -1.5:0.5:1.5, -1.5:0.5:1.5))
+
+# part of a curve: cheap constraint first, expensive one second
+part = MDBM.MDBMProblem((x, y) -> x^2 + y^2 - 4.0, (:x => -3:1.0:3, :y => -3:1.0:3);
+                        constraint = ((x, y) -> x, (x, y) -> y - sin(5x)))
+
+# a region: no equation
+region = MDBM.MDBMProblem(nothing, (:x => -2:0.5:2, :y => -2:0.5:2);
+                          constraint = (x, y) -> 1 - x^2 - y^2)
+
+MDBM.solve!(circle, 5)
+```
+
+See also [`solve!`](@ref), [`GridAxis`](@ref), [`getinterpolatedsolution`](@ref),
+[`reconstruct`](@ref).
 """
-struct MDBM_Problem{N,Nf,Nc,Nfc,NL,FT,AX,F,C,V,G,A,S}
+struct MDBMProblem{N,Nf,Nc,Nfc,NL,FT,AX,F,C,V,G,A,S}
     f::F
     "constraint functions in the order of evaluation"
     c::C
@@ -135,42 +206,48 @@ struct MDBM_Problem{N,Nf,Nc,Nfc,NL,FT,AX,F,C,V,G,A,S}
     "function of the side data (or `nothing`) and its values at the feasible corner points"
     sidedata::A
     sidecache::Dict{PointKey{N},S}
-    core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT,AX}
+    core::MDBMCore{N,Nf,Nc,Nfc,NL,FT,AX}
 end
-@inline function Base.getproperty(m::MDBM_Problem, s::Symbol)
+@inline function Base.getproperty(m::MDBMProblem, s::Symbol)
     (s === :f || s === :c || s === :fvec || s === :cgroups || s === :sidedata || s === :sidecache || s === :core) && return getfield(m, s)
     return getfield(getfield(m, :core), s)
 end
-Base.propertynames(m::MDBM_Problem) = (fieldnames(MDBM_Problem)..., fieldnames(MDBM_Core)...)
+Base.propertynames(m::MDBMProblem) = (fieldnames(MDBMProblem)..., fieldnames(MDBMCore)...)
 
-function MDBM_Problem(f, axes; constraint=nothing, vectorized=nothing, sidedata=nothing, Nf=nothing, Nc=nothing,
-    contour_level_f=nothing, contour_level_c=nothing, FT::Type=Float64)
+function MDBMProblem(f, axes; constraint=nothing, vectorized=nothing, sidedata=nothing, Nf=nothing, Nc=nothing,
+    contour_level_f=nothing, contour_level_c=nothing, valuetype::Union{Nothing,Type}=nothing)
     ax = Tuple(toaxis(a, i) for (i, a) in enumerate(axes))
     N = length(ax)
     x0 = map(a -> axisvalue(a, Int64(0)), ax)
-    nf = Nf === nothing ? (f === nothing ? 0 : firstoutput(f, x0, "the function")) : Nf
+    seen = Any[]                                    # floating-point types returned at the first grid point
+    first!(g, what) = ((n, T) = firstoutput(g, x0, what); push!(seen, T); n)
+    nf = Nf === nothing ? (f === nothing ? 0 : first!(f, "the function")) : Nf
     cs = constraint === nothing ? () : constraint isa Tuple ? constraint : (constraint,)
-    sizes = Nc === nothing ? map(c -> firstoutput(c, x0, "a constraint"), cs) : Nc isa Integer ? (length(cs) == 1 ? (Nc,) :
+    sizes = Nc === nothing ? map(c -> first!(c, "a constraint"), cs) : Nc isa Integer ? (length(cs) == 1 ? (Nc,) :
                                                                                  throw(ArgumentError("give Nc as a tuple, one entry per constraint function"))) : Tuple(Nc)
     length(sizes) == length(cs) || throw(ArgumentError("Nc needs one entry per constraint function"))
     stops = cumsum(collect(Int, sizes))
     groups = ntuple(g -> (stops[g]-sizes[g]+1):stops[g], length(cs))
     nc = isempty(stops) ? 0 : stops[end]
     nf + nc > 0 || throw(ArgumentError("neither a function nor a constraint returns a value"))
-    core = MDBM_Core(Val(N), Val(nf), Val(nc), FT, ax, contour_level_f, contour_level_c)
+    nf <= N || throw(ArgumentError("the function returns $nf values for $N parameters: there cannot be more equations than parameters"))
+    FT = valuetype === nothing ? storagetype(seen) : valuetype
+    (FT isa Type && FT <: AbstractFloat && isconcretetype(FT) && FT !== Float16) ||
+        throw(ArgumentError("valuetype = $FT: the values are stored in a floating-point type such as Float64, Float32 or BigFloat (Float16 is too short for the grid)"))
+    core = MDBMCore(Val(N), Val(nf), Val(nc), FT, ax, contour_level_f, contour_level_c)
     S = sidedata === nothing ? Nothing : Base.promote_op(sidedata, map(typeof, x0)...)
     S = isconcretetype(S) ? S : Any
-    return MDBM_Problem(f, cs, vectorized, groups, sidedata, Dict{PointKey{N},S}(), core)
+    return MDBMProblem(f, cs, vectorized, groups, sidedata, Dict{PointKey{N},S}(), core)
 end
 
-function MDBM_Core(::Val{N}, ::Val{nf}, ::Val{nc}, ::Type{FT}, ax, level_f, level_c) where {N,nf,nc,FT}
+function MDBMCore(::Val{N}, ::Val{nf}, ::Val{nc}, ::Type{FT}, ax, level_f, level_c) where {N,nf,nc,FT}
     nfc = nf + nc
     initial = vec([NCube{N}(ntuple(d -> Int64(I[d] - 1) << MAXLEVEL, N), ntuple(d -> Int8(0), N))
                    for I in CartesianIndices(ntuple(d -> ncells(ax[d]), N))])
     blank = blankdata(Val(N), Val(nfc), FT)
     fl = level_f === nothing ? zero(SVector{nf,FT}) : tosv(Val(nf), FT, level_f)
     cl = level_c === nothing ? zero(SVector{nc,FT}) : tosv(Val(nc), FT, level_c)
-    MDBM_Core{N,nf,nc,nfc,N * nfc,FT,typeof(ax)}(ax,
+    MDBMCore{N,nf,nc,nfc,N * nfc,FT,typeof(ax)}(ax,
         Dict{PointKey{N},SVector{nf,FT}}(), Dict{PointKey{N},SVector{nc,FT}}(),
         initial, fill(blank, length(initial)), fill(false, length(initial)), Set{NCube{N}}(), fl, cl, StepLog[], StepSummary[])
 end
@@ -180,17 +257,23 @@ end
 
 New problem on the initial grid that shares the function-value caches of `mdbm`,
 e.g. to compute another contour level without re-evaluating known points.
+
+# Examples
+```julia
+p4 = solve!(MDBMProblem((x, y) -> x^2 + y^2, (-3:1.0:3, -3:1.0:3); contour_level_f = 4.0), 4)
+p1 = solve!(recreate(p4; contour_level_f = 1.0), 4)     # the stored values are used again
+```
 """
-function recreate(m::MDBM_Problem{N,Nf,Nc,Nfc,NL,FT}; contour_level_f=nothing, contour_level_c=nothing) where {N,Nf,Nc,Nfc,NL,FT}
-    fresh = MDBM_Core(Val(N), Val(Nf), Val(Nc), FT, m.axes, contour_level_f, contour_level_c)
+function recreate(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}; contour_level_f=nothing, contour_level_c=nothing) where {N,Nf,Nc,Nfc,NL,FT}
+    fresh = MDBMCore(Val(N), Val(Nf), Val(Nc), FT, m.axes, contour_level_f, contour_level_c)
     core = typeof(m.core)(m.axes, m.fcache, m.ccache, fresh.ncubes, fresh.data, fresh.fitted,
         fresh.visited, fresh.flevel, fresh.clevel, StepLog[], StepSummary[])
-    return MDBM_Problem(m.f, m.c, m.fvec, m.cgroups, m.sidedata, m.sidecache, core)
+    return MDBMProblem(m.f, m.c, m.fvec, m.cgroups, m.sidedata, m.sidecache, core)
 end
 
-@inline coordinates(m::MDBM_Core, key::PointKey) = map(axisvalue, m.axes, key)
+@inline coordinates(m::MDBMCore, key::PointKey) = map(axisvalue, m.axes, key)
 
-function Base.show(io::IO, m::MDBM_Problem{N,Nf,Nc}) where {N,Nf,Nc}
+function Base.show(io::IO, m::MDBMProblem{N,Nf,Nc}) where {N,Nf,Nc}
     println(io, "Multi-Dimensional Bisection Method problem")
     println(io, "  parameters: ", N, ", equations: ", Nf, ", constraints: ", Nc)
     for ax in m.axes
@@ -210,8 +293,17 @@ and/or after the present ones. Everything computed so far is kept.
 With `initialcubes = true` the n-cubes of the new part of the initial grid are added
 unevaluated; continue with `solve!`. With `initialcubes = false` nothing is added: use it
 to follow the known part of the solution into the new range with `checkneighbour!`.
+# Examples
+```julia
+problem = solve!(MDBMProblem((x, y) -> x^2 + y^2 - 4.0, (:x => 0:0.5:1, :y => 0:0.5:3)), 3)
+axesextend!(problem, :x; prepend = -3:0.5:-0.5, append = 1.5:0.5:3)    # the whole range in x
+solve!(problem, 3)                                                     # new cells refined, old values kept
+
+axesextend!(problem, :y; prepend = -3:0.5:-0.5, initialcubes = false)  # follow the known curve only
+checkneighbour!(problem)
+```
 """
-function axesextend!(m::MDBM_Problem{N}, axis; prepend=(), append=(), initialcubes::Bool=true) where {N}
+function axesextend!(m::MDBMProblem{N}, axis; prepend=(), append=(), initialcubes::Bool=true) where {N}
     core = m.core
     d = axis isa Integer ? Int(axis) : findfirst(a -> a.name == Symbol(axis), core.axes)
     (d !== nothing && 1 <= d <= N) || throw(ArgumentError("no axis $axis"))

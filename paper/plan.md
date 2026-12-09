@@ -241,7 +241,7 @@ Every number and figure in the manuscript is produced by a script in `figures/sr
 
 ## 4. Julia plan
 
-Rules for all phases: one branch per phase off `master`; unit tests written with the feature; `@inferred`/JET checks on the hot paths; a benchmark script whose CSV goes to `paper/benchmarks/results`; the existing user interface (`MDBM_Problem`, `Axis`, `solve!`, `getinterpolatedsolution`, `connect`, …) keeps working, new behaviour comes through keywords with the present behaviour as default.
+Rules for all phases: one branch per phase off `master`; unit tests written with the feature; `@inferred`/JET checks on the hot paths; a benchmark script whose CSV goes to `paper/benchmarks/results`; the existing user interface (`MDBMProblem`, `Axis`, `solve!`, `getinterpolatedsolution`, `connect`, …) keeps working, new behaviour comes through keywords with the present behaviour as default.
 
 Test-problem set used throughout: circle / sphere / n-sphere∩planes (known exact error), transcendental curve, tentacle (‖x‖_{1/3} = 1), two-sphere constraints, degenerate mixed set, branching (x·y = 0 type, lemniscate), sharp corner (|x| − y), Mandelbrot, delay characteristic equation (expensive f).
 
@@ -333,7 +333,7 @@ Sections 7–9 of the manuscript are written only after the corresponding measur
 
 ## 8. Revision of the program flow (requested 2026-12-08)
 
-Naming: the main verbs stay — `MDBM_Problem`, `solve!`, `interpolate!`, `refine!`, `checkneighbour!`, `connect`, `triangulation`, `getinterpolatedsolution`, `getevaluatedpoints`, `axesextend!`. Internal and special-purpose functions are renamed where the name hides the meaning (`interpsubcubesolution!` → `interpolate_faces!`, `extract_paths` → `simplices(problem, dim)`). Structs are redefined only where listed below.
+Naming: the main verbs stay — `MDBMProblem`, `solve!`, `interpolate!`, `refine!`, `checkneighbour!`, `connect`, `triangulation`, `getinterpolatedsolution`, `getevaluatedpoints`, `axesextend!`. Internal and special-purpose functions are renamed where the name hides the meaning (`interpsubcubesolution!` → `interpolate_faces!`, `extract_paths` → `simplices(problem, dim)`). Structs are redefined only where listed below.
 
 ### 8.1 Present flow and where it is not optimal
 

@@ -10,7 +10,7 @@ f(x, y) = x^2 + y^2 - 4.0
 c(x, y) = x - y
 
 # the initial grid may be coarse and non-uniform; the names are used as axis labels
-problem = MDBM.MDBM_Problem(f, (:x => [-5, -2.5, 0, 2.5, 5], :y => -5:2:5); constraint=c)
+problem = MDBM.MDBMProblem(f, (:x => [-5, -2.5, 0, 2.5, 5], :y => -5:2:5); constraint=c)
 MDBM.solve!(problem, 5)                       # 5 halvings of the cube size
 println(problem)
 

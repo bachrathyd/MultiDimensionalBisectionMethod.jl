@@ -692,7 +692,7 @@ import MultiDimensionalBisectionMethod as MDBM
 f(x, y) = x^2 + y^2 - 4.0          # circle of radius 2
 c(x, y) = x - y                    # only where x - y >= 0
 
-problem = MDBM.MDBM_Problem(f, (:x => [-5, -2.5, 0, 2.5, 5], :y => -5:2:5);
+problem = MDBM.MDBMProblem(f, (:x => [-5, -2.5, 0, 2.5, 5], :y => -5:2:5);
                             constraint = c)
 MDBM.solve!(problem, 5)            # 5 halvings of the cube size
 

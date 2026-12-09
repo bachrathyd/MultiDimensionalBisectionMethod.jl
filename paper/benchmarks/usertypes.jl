@@ -51,10 +51,10 @@ function run(io, name, f, axes, steps, reference)
     t = Inf
     bytes = 0
     try
-        MDBM.solve!(MDBM.MDBM_Problem(f, axes), 1; verbosity=0)        # compile
+        MDBM.solve!(MDBM.MDBMProblem(f, axes), 1; verbosity=0)        # compile
         for _ in 1:7
             GC.gc()
-            stats = @timed (m = MDBM.solve!(MDBM.MDBM_Problem(f, axes), steps; verbosity=0))
+            stats = @timed (m = MDBM.solve!(MDBM.MDBMProblem(f, axes), steps; verbosity=0))
             t = min(t, stats.time)
             bytes = stats.bytes
         end

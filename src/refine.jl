@@ -20,9 +20,22 @@ Level balancing (only relevant when not every cube is split):
 - `maxleveldiff > 0`: a cube that touches a cube more than `maxleveldiff` levels finer is
   split as well (`1` gives the usual 2:1 grading); `0` switches it off;
 - `globalleveldiff > 0`: no cube stays more than that many levels behind the finest one.
+# Examples
+```julia
+problem = MDBMProblem((x, y) -> x^2 + y^2 - 4.0, (-3:1.0:3, -3:1.0:3))
+interpolate!(problem)                       # evaluate and fit the initial n-cubes
+for _ in 1:4
+    refine!(problem)                        # halve every bracketing n-cube
+    interpolate!(problem)                   # evaluate the new corners, fit, drop the rest
+end
+refine!(problem; directions = [1])          # halve along the first parameter only
+interpolate!(problem)
+```
+
+See also [`solve!`](@ref), [`interpolate!`](@ref), [`checkneighbour!`](@ref).
 """
-refine!(m::MDBM_Problem; kwargs...) = refine!(m.core; kwargs...)
-function refine!(m::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}; directions=1:N, refinementratio::Real=1.0, abstol::Real=0.0,
+refine!(m::MDBMProblem; kwargs...) = refine!(m.core; kwargs...)
+function refine!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}; directions=1:N, refinementratio::Real=1.0, abstol::Real=0.0,
     selection::Symbol=:minmax, maxleveldiff::Integer=1, globalleveldiff::Integer=0,
     also::Union{Nothing,AbstractVector{Bool}}=nothing) where {N,Nf,Nc,Nfc,NL,FT}
     n = length(m.ncubes)
@@ -106,7 +119,7 @@ Extend the selection `sel` so that, after the split, no cube touches (face, edge
 a cube more than `maxdiff` levels finer. Coarser neighbours are found from the finer side
 through the ancestors of the shifted cube.
 """
-function balance!(sel::Vector{Bool}, m::MDBM_Core{N}, maxdiff::Integer) where {N}
+function balance!(sel::Vector{Bool}, m::MDBMCore{N}, maxdiff::Integer) where {N}
     index = Dict{NCube{N},Int}()
     sizehint!(index, length(m.ncubes))
     for (i, nc) in enumerate(m.ncubes)

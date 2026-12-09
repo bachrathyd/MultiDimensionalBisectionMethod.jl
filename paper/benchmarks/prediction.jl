@@ -18,8 +18,8 @@ cases = [("circle", nsphere, [-2.0:1.0:2.0, -2.0:1.0:2.0], 11, (;)),
 open(joinpath(@__DIR__, "results", "prediction.csv"), "w") do io
     println(io, "case,step,ncubes,new_evaluations,seconds,dimension,pred_ncubes,pred_evaluations,pred_seconds,topo_ncubes,topo_evaluations,topo_seconds")
     for (name, f, axes, nstep, kw) in cases
-        MDBM.solve!(MDBM.MDBM_Problem(f, axes), 2; verbosity=0, kw...)              # compile
-        m = MDBM.MDBM_Problem(f, axes)
+        MDBM.solve!(MDBM.MDBMProblem(f, axes), 2; verbosity=0, kw...)              # compile
+        m = MDBM.MDBMProblem(f, axes)
         MDBM.solve!(m, 1; verbosity=0, neighbourcheck=:never, kw...)
         N = length(axes)
         for k in 2:nstep

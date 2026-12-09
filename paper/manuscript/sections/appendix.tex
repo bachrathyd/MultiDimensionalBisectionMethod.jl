@@ -14,12 +14,12 @@ import MultiDimensionalBisectionMethod as MDBM
 f(x, y) = x^2 + y^2 - 4.0                       # equation   f = 0
 c(x, y) = x - y                                 # constraint c >= 0
 axes = (:x => -5:2.5:5, :y => -5:2:5)           # ticks of the initial mesh
-problem = MDBM.MDBM_Problem(f, axes; constraint=c)
+problem = MDBM.MDBMProblem(f, axes; constraint=c)
 MDBM.solve!(problem, 5)                         # five uniform refinements
 x, y  = MDBM.getinterpolatedsolution(problem)   # points of the n-cubes
 curve = MDBM.reconstruct(problem)               # segments, cut at c = 0
 
-problem = MDBM.MDBM_Problem(f, axes; constraint=c)
+problem = MDBM.MDBMProblem(f, axes; constraint=c)
 MDBM.solve!(problem, 40; abstol=1e-4, refinementratio=0.5)      # adaptive
 
 using GLMakie                                   # or CairoMakie
@@ -33,14 +33,14 @@ The number of equations and constraints is taken from what the functions return,
 \begin{verbatim}
 # a curve from two equations in three parameters
 g(x, y, z) = (x^2 + y^2 + z^2 - 1, z - 0.3x)
-MDBM.solve!(MDBM.MDBM_Problem(g, (-2:1.0:2, -2:1.0:2, -2:1.0:2)), 4)
+MDBM.solve!(MDBM.MDBMProblem(g, (-2:1.0:2, -2:1.0:2, -2:1.0:2)), 4)
 
 # a periodic parameter: the closed curve is followed across the seam
 phi = MDBM.GridAxis(range(-pi, pi; length=9), :phi; periodic=true)
-MDBM.MDBM_Problem((phi, r) -> r - 1.5 - 0.3cos(phi), (phi, :r => 0:0.5:3))
+MDBM.MDBMProblem((phi, r) -> r - 1.5 - 0.3cos(phi), (phi, :r => 0:0.5:3))
 
 # a region: no equation, ordered constraints, stored side data
-region = MDBM.MDBM_Problem(nothing, (-2:0.5:2, -2:0.5:2);
+region = MDBM.MDBMProblem(nothing, (-2:0.5:2, -2:0.5:2);
                            constraint=(c1, c2), sidedata=s)
 MDBM.solve!(region, 40; abstol=1e-2)
 R = MDBM.reconstruct(region; constraints=:cut)  # or :snap, :none
@@ -70,7 +70,7 @@ On the stability boundary $\lambda=\mathrm{i}\omega$, and the real and imaginary
 \begin{verbatim}
 zeta, tau = 0.05, 2pi
 D(d, b, w) = (d - w^2 - b*cos(tau*w), 2zeta*w + b*sin(tau*w))
-problem = MDBM.MDBM_Problem(D, (:d => -1:0.5:5, :b => -1.5:0.5:1.5,
+problem = MDBM.MDBMProblem(D, (:d => -1:0.5:5, :b => -1.5:0.5:1.5,
                                 :w => 0.0625:0.125:2.5625))
 MDBM.solve!(problem, 40; abstol=1e-3, refinementratio=0.5,
             selection=:count)

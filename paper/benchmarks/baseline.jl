@@ -11,8 +11,8 @@ con(x, y) = x - y
 radius_err(m) = (s = getinterpolatedsolution(m); isempty(s[1]) ? NaN : maximum(abs.(sqrt.(sum(c -> c .^ 2, s)) .- 1.0)))
 
 function run(name, f, axes, iters; errfun=m -> NaN, kw...)
-    solve!(MDBM_Problem(f, axes), 1; verbosity=0)             # compile
-    m = MDBM_Problem(f, axes; (k => v for (k, v) in kw if k == :constraint)...)
+    solve!(MDBMProblem(f, axes), 1; verbosity=0)             # compile
+    m = MDBMProblem(f, axes; (k => v for (k, v) in kw if k == :constraint)...)
     skw = (; (k => v for (k, v) in kw if k != :constraint)...)
     st = @timed solve!(m, iters; verbosity=0, skw...)
     tc = @timed connect(m)

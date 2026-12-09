@@ -221,11 +221,11 @@ ax(n, s=1.0) = [-2.0:s:2.0 for _ in 1:n]
 open(joinpath(@__DIR__, "results", "storage.csv"), "w") do io
     println(io, "kind;case;N;items;queries;structure;build_ns_per_item;query_ns;memory_MiB_or_found")
     for (name, n, steps) in (("circle 2D, 12 steps", 2, 12), ("sphere 3D, 6 steps", 3, 6), ("3-sphere 4D, 3 steps", 4, 3))
-        m = MDBM.solve!(MDBM.MDBM_Problem(nsphere, ax(n)), steps; verbosity=0, neighbourcheck=:never)
+        m = MDBM.solve!(MDBM.MDBMProblem(nsphere, ax(n)), steps; verbosity=0, neighbourcheck=:never)
         pointstores(io, name, m, steps)
     end
     for (name, f, axes, tol) in (("peak curve 2D, adaptive 1e-6", bump, ax(2, 0.5), 1e-6), ("needle 3D, adaptive 1e-3", needle, ax(3, 0.5), 1e-3))
-        m = MDBM.solve!(MDBM.MDBM_Problem(f, axes), 80; verbosity=0, refinementratio=0.5, abstol=tol, selection=:count)
+        m = MDBM.solve!(MDBM.MDBMProblem(f, axes), 80; verbosity=0, refinementratio=0.5, abstol=tol, selection=:count)
         neighbourqueries(io, name, m)
     end
 end

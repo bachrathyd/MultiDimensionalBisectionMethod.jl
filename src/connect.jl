@@ -5,9 +5,21 @@ Edges (pairs of cube indices) between face-neighbouring bracketing cubes.
 `mode = :signchange` connects only across faces on which every equation changes sign;
 `mode = :touching` connects every pair of face neighbours. A neighbour may be a coarser
 cube (adaptive refinement).
+
+This is the classic connection of the points of the n-cubes (one point per n-cube); it needs a
+neighbour search and can leave gaps where n-cubes of different size meet. Prefer
+[`reconstruct`](@ref), which builds the pieces inside the n-cubes.
+
+# Examples
+```julia
+x, y = getinterpolatedsolution(problem)
+for (i, j) in connect(problem)
+    # segment from (x[i], y[i]) to (x[j], y[j])
+end
+```
 """
-connect(m::MDBM_Problem; kwargs...) = connect(m.core; kwargs...)
-function connect(m::MDBM_Core{N}; mode::Symbol=:signchange) where {N}
+connect(m::MDBMProblem; kwargs...) = connect(m.core; kwargs...)
+function connect(m::MDBMCore{N}; mode::Symbol=:signchange) where {N}
     mode in (:signchange, :touching) || throw(ArgumentError("unknown connection mode $mode"))
     index = Dict{NCube{N},Int}()
     sizehint!(index, length(m.ncubes))

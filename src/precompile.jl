@@ -11,7 +11,7 @@ using PrecompileTools: @setup_workload, @compile_workload
             (3, r, nothing), (3, r, (x, y, z) -> x - y), (3, (x, y, z) -> (r(x, y, z), z - 0.3x), nothing),
             (3, (x, y, z) -> (r(x, y, z), z - 0.3x), (x, y, z) -> x + 0.5),
             (4, (x, y, z, w) -> (r(x, y, z, w), w - 0.3x), nothing))
-            m = MDBM_Problem(f, ax(n); constraint=c)
+            m = MDBMProblem(f, ax(n); constraint=c)
             solve!(m, 2; verbosity=0, refinementratio=0.5, abstol=1e-9)
             solve!(m, 1; verbosity=0, interpolationorder=0, neighbourcheck=:every, neighbourmode=:all)
             checkneighbour!(m; neighbourmode=:facing)

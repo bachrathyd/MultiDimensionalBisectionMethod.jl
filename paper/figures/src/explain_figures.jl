@@ -73,7 +73,7 @@ initial mesh", xlabel="x", ylabel="f(x)")
     h(x, y) = (x - 0.15)^2 / 1.6 + (y + 0.1)^2 - 1.1
     ax = Axis(fig[1, 3]; title="(c) curve in the plane:
 bracketing squares", xlabel="x", ylabel="y", aspect=DataAspect())
-    m = MDBM.MDBM_Problem(h, (:x => -2.0:1.0:2.0, :y => -2.0:1.0:2.0))
+    m = MDBM.MDBMProblem(h, (:x => -2.0:1.0:2.0, :y => -2.0:1.0:2.0))
     MDBM.solve!(m, 1; verbosity=0, interpolationorder=0, neighbourcheck=:never)
     xo, yo = MDBM.cubeoutlines(m)
     for nc in m.ncubes
@@ -240,7 +240,7 @@ arm(x, y) = min(hypot(x + 0.9, y + 0.2) - 0.75, ((x - 0.3) / 1.5)^2 + ((y - 0.1 
 function fig_neighbourschedule()
     fig = Figure(size=(1100, 400))
     for (k, (nb, title)) in enumerate(((:never, "(a) no neighbour check"), (:end, "(b) check after the last step"), (:every, "(c) check after every step")))
-        m = MDBM.solve!(MDBM.MDBM_Problem(arm, (:x => -2.0:1.0:2.0, :y => -2.0:1.0:2.0)), 6; verbosity=0, neighbourcheck=nb)
+        m = MDBM.solve!(MDBM.MDBMProblem(arm, (:x => -2.0:1.0:2.0, :y => -2.0:1.0:2.0)), 6; verbosity=0, neighbourcheck=nb)
         ax = Axis(fig[1, k]; title="$title\n$(length(m.fcache)) evaluations", aspect=DataAspect(), xlabel="x", ylabel=k == 1 ? "y" : "")
         xe, ye = MDBM.getevaluatedpoints(m)
         scatter!(ax, xe, ye; color=(:black, 0.55), markersize=2.5)
@@ -315,7 +315,7 @@ function fig_balancing()
     for (k, (md, title)) in enumerate(((0, "(a) no grading"), (2, "(b) at most 2 levels
 between neighbours"), (1, "(c) at most 1 level
 (2:1 grading)")))
-        m = MDBM.solve!(MDBM.MDBM_Problem(f, (:x => -2.0:0.5:2.0, :y => -2.0:0.5:2.0)), 80; verbosity=0, refinementratio=0.5, abstol=1e-4, selection=:count,
+        m = MDBM.solve!(MDBM.MDBMProblem(f, (:x => -2.0:0.5:2.0, :y => -2.0:0.5:2.0)), 80; verbosity=0, refinementratio=0.5, abstol=1e-4, selection=:count,
             maxleveldiff=md, inheritederror=0.0)
         x, y = MDBM.getinterpolatedsolution(m)
         err = maximum(abs.(f.(x, y)) ./ df.(x, y))
@@ -334,7 +334,7 @@ end
 # ---------------------------------------------------------------------------------------------
 # reconstruction inside one n-cube: points on the faces of every dimension and the simplices between them
 function onecube(f, n; order=1)
-    m = MDBM.MDBM_Problem(f, ntuple(_ -> [-1.0, 1.0], n))
+    m = MDBM.MDBMProblem(f, ntuple(_ -> [-1.0, 1.0], n))
     MDBM.interpolate!(m; interpolationorder=order)
     return m, MDBM.reconstruct(m)
 end
@@ -400,7 +400,7 @@ end
 # ---------------------------------------------------------------------------------------------
 function fig_bezier()
     sphere(x, y, z) = sqrt(x^2 + y^2 + z^2) - 1.0
-    m = MDBM.solve!(MDBM.MDBM_Problem(sphere, ntuple(_ -> -2.0:1.0:2.0, 3)), 2; verbosity=0)
+    m = MDBM.solve!(MDBM.MDBMProblem(sphere, ntuple(_ -> -2.0:1.0:2.0, 3)), 2; verbosity=0)
     R = MDBM.reconstruct(m)
     S0 = MDBM.smooth(R, m; subdivisions=5, correct=false)
     S = MDBM.smooth(R, m; subdivisions=5)
@@ -415,7 +415,7 @@ function fig_bezier()
         MDBM.mdbmplot!(ax3, X; color=:lightsteelblue, wireframe=(k == 1))
     end
     # (d) one large triangle of a coarse solution: vertices, gradients, control points, the patch over the flat triangle
-    mc = MDBM.solve!(MDBM.MDBM_Problem(sphere, ntuple(_ -> range(-1.6, 1.6; length=5), 3)), 0; verbosity=0)
+    mc = MDBM.solve!(MDBM.MDBMProblem(sphere, ntuple(_ -> range(-1.6, 1.6; length=5), 3)), 0; verbosity=0)
     Rc = MDBM.reconstruct(mc)
     grid = MDBM.correctedgrid(Rc, mc.core)
     A = MDBM.pointmodels(grid, Rc, mc.core)[2]
@@ -458,7 +458,7 @@ end
 # ---------------------------------------------------------------------------------------------
 function fig_region_cut_snap()
     disc(x, y) = 1 - x^2 - y^2
-    m = MDBM.solve!(MDBM.MDBM_Problem(nothing, (:x => -2.0:1.0:2.0, :y => -2.0:1.0:2.0); constraint=disc), 40; verbosity=0, refinementratio=0.5, abstol=2e-2)
+    m = MDBM.solve!(MDBM.MDBMProblem(nothing, (:x => -2.0:1.0:2.0, :y => -2.0:1.0:2.0); constraint=disc), 40; verbosity=0, refinementratio=0.5, abstol=2e-2)
     area(R) = sum(s -> abs((R.points[s[2]][1] - R.points[s[1]][1]) * (R.points[s[3]][2] - R.points[s[1]][2]) -
                            (R.points[s[3]][1] - R.points[s[1]][1]) * (R.points[s[2]][2] - R.points[s[1]][2])) / 2, R.simplices)
     fig = Figure(size=(1100, 430))
@@ -481,7 +481,7 @@ function fig_sidedata2()
     kw = (refinementratio=0.5, abstol=2e-3, selection=:count, verbosity=0)
     fig = Figure(size=(1100, 760))
     for (k, (tol, title)) in enumerate(((0.0, "(a) mesh refined at the boundary only"), (0.25, "(b) also where log₁₀ of the amplitude varies by more than 0.25 over an n-cube")))
-        m = MDBM.MDBM_Problem(nothing, axes; constraint=(gain, stab), sidedata=side)
+        m = MDBM.MDBMProblem(nothing, axes; constraint=(gain, stab), sidedata=side)
         MDBM.solve!(m, 40; sidedatatol=tol, kw...)
         R = MDBM.reconstruct(m)
         (xs, ys), vals = MDBM.getsidedata(m)
@@ -506,7 +506,7 @@ end
 function fig_pinning()
     f(x, y) = x^2 + y^2 - 4.0
     c(x, y) = x - y
-    m = MDBM.solve!(MDBM.MDBM_Problem(f, (:x => -5.0:2.5:5.0, :y => -5.0:2.0:5.0); constraint=c), 4; verbosity=0)
+    m = MDBM.solve!(MDBM.MDBMProblem(f, (:x => -5.0:2.5:5.0, :y => -5.0:2.0:5.0); constraint=c), 4; verbosity=0)
     R = MDBM.reconstruct(m)
     Ru = MDBM.reconstruct(m; constraints=:none)
     xo, yo = MDBM.cubeoutlines(m)
@@ -535,7 +535,7 @@ function fig_dcurves()
     imD(δ, b, ω) = 2ζ * ω + b * sin(τ * ω)
     D(δ, b, ω) = (reD(δ, b, ω), imD(δ, b, ω))
     axes = (:δ => -1.0:0.5:5.0, :b => -1.5:0.5:1.5, :ω => 0.0625:0.125:2.5625)
-    m = MDBM.solve!(MDBM.MDBM_Problem(D, axes), 40; verbosity=0, refinementratio=0.5, abstol=1e-3, selection=:count)
+    m = MDBM.solve!(MDBM.MDBMProblem(D, axes), 40; verbosity=0, refinementratio=0.5, abstol=1e-3, selection=:count)
     R = MDBM.reconstruct(m)
     P = [Point3f(p) for p in R.points]
     resid = maximum(p -> hypot(D(p...)...), R.points)
@@ -549,7 +549,7 @@ function fig_dcurves()
     println("dcurves: n-cubes=", length(m.ncubes), " evaluations=", length(m.fcache), " segments=", length(R.simplices), " largest |D| at the points=", resid)
     Rs = nothing
     for r in (24, 48, 96, 192)
-        ms = MDBM.solve!(MDBM.MDBM_Problem(nothing, (:δ => -1.0:0.25:5.0, :b => -1.5:0.25:1.5); constraint=(gain_limit, (δ, b) -> 1 - spectral_radius(δ, b; r=r))), 40;
+        ms = MDBM.solve!(MDBM.MDBMProblem(nothing, (:δ => -1.0:0.25:5.0, :b => -1.5:0.25:1.5); constraint=(gain_limit, (δ, b) -> 1 - spectral_radius(δ, b; r=r))), 40;
             verbosity=0, refinementratio=0.5, abstol=2e-3, selection=:count)
         Rr = MDBM.reconstruct(ms)
         r == 24 && (Rs = Rr)

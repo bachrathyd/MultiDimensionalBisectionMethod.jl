@@ -7,10 +7,10 @@ import MultiDimensionalBisectionMethod as MDBM
 f(x, y) = y - 0.3 * sin(3x) - 0.8 * exp(-40 * (x - 0.31)^2)      # a curve with a sharp peak
 grid = (:x => -2:0.5:2, :y => -2:0.5:2)
 
-adaptive = MDBM.MDBM_Problem(f, grid)
+adaptive = MDBM.MDBMProblem(f, grid)
 MDBM.solve!(adaptive, 80; abstol=1e-4, refinementratio=0.5, selection=:count, verbosity=2)
 
-uniform = MDBM.solve!(MDBM.MDBM_Problem(f, grid), 7; verbosity=0)
+uniform = MDBM.solve!(MDBM.MDBMProblem(f, grid), 7; verbosity=0)
 
 levels = MDBM.getcubelevel(adaptive)
 println("adaptive: ", length(adaptive.ncubes), " n-cubes of levels ", minimum(levels), "…", maximum(levels),

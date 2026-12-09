@@ -61,7 +61,7 @@ function run(c::Case; n=5, io=stdout)
     println(io, "steps  h        simplices  dist. vertices      flat pieces         cube gradients      point gradients     exact gradients     corrected vertices  corrected patches   gradient angle cube/point [deg]")
     N = length(c.axes)
     for st in c.steps
-        m = MDBM.solve!(MDBM.MDBM_Problem(c.f, c.axes), st; verbosity=0)
+        m = MDBM.solve!(MDBM.MDBMProblem(c.f, c.axes), st; verbosity=0)
         R = MDBM.reconstruct(m)
         core = m.core
         D1 = length(first(R.simplices))

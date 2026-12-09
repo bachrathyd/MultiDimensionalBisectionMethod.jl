@@ -11,9 +11,9 @@ sphere1(x, y, z) = norm((x, y, z)) - 1.0
 sphere2(x, y, z) = norm((x - 0.5, y - 0.5, z - 0.5)) - 1.0
 both(x, y, z) = (sphere1(x, y, z), sphere2(x, y, z))       # several equations: return a tuple
 
-s1 = MDBM.solve!(MDBM.MDBM_Problem(sphere1, axes3), 4; verbosity=0)
-s2 = MDBM.solve!(MDBM.MDBM_Problem(sphere2, axes3), 4; verbosity=0)
-cut = MDBM.solve!(MDBM.MDBM_Problem(both, axes3), 6; verbosity=0)
+s1 = MDBM.solve!(MDBM.MDBMProblem(sphere1, axes3), 4; verbosity=0)
+s2 = MDBM.solve!(MDBM.MDBMProblem(sphere2, axes3), 4; verbosity=0)
+cut = MDBM.solve!(MDBM.MDBMProblem(both, axes3), 6; verbosity=0)
 
 surface1 = MDBM.reconstruct(s1)
 circle = MDBM.reconstruct(cut)

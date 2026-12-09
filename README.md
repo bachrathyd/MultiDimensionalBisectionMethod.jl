@@ -1,6 +1,8 @@
 # MultiDimensionalBisectionMethod.jl
 
-[![Powered by NumFOCUS](https://img.shields.io/badge/powered%20by-NumFOCUS-orange.svg?style=flat&colorA=E1523D&colorB=007D8A)](http://numfocus.org)
+[![Documentation](https://img.shields.io/badge/docs-dev-blue.svg)](https://bachrathyd.github.io/MultiDimensionalBisectionMethod.jl/dev/)
+[![CI](https://github.com/bachrathyd/MultiDimensionalBisectionMethod.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/bachrathyd/MultiDimensionalBisectionMethod.jl/actions/workflows/CI.yml)
+[![Aqua QA](https://raw.githubusercontent.com/JuliaTesting/Aqua.jl/master/badge.svg)](https://github.com/JuliaTesting/Aqua.jl)
 
 The Multi-Dimensional Bisection Method (MDBM) finds the whole solution set — curves, surfaces, regions — of a system of nonlinear equations with constraints,
 
@@ -8,7 +10,7 @@ The Multi-Dimensional Bisection Method (MDBM) finds the whole solution set — c
 
 inside a box of the parameter space. It needs only function values: `f` may be an iteration, an eigenvalue computation, a simulation or measured data. It refines the n-cubes that bracket the solution and evaluates the function along the solution only.
 
-> This branch (`v1`) is the rewrite of [MDBM.jl](https://github.com/bachrathyd/MDBM.jl) v0.2 under the new name. It is not registered yet. `import MultiDimensionalBisectionMethod as MDBM` keeps the short name.
+> Version 1 is a rewrite of [MDBM.jl](https://github.com/bachrathyd/MDBM.jl) v0.2 under the full name; `import MultiDimensionalBisectionMethod as MDBM` keeps the short name. What changed: [NEWS.md](NEWS.md) and the page *Coming from MDBM.jl v0.2* of the documentation.
 
 **Intended for** functions that are expensive to evaluate, solution sets of dimension 1–2 (curves, surfaces; also regions), and up to about 5–6 parameters.
 **Not intended for** isolated points in many dimensions (use Newton-type or swarm methods) or curves in very high-dimensional spaces (use continuation).
@@ -16,10 +18,14 @@ It detects **sign changes**: a jump or a pole (1/x at 0) is found like a root.
 
 ## Installation
 
+Until the package is registered:
+
 ```julia
 using Pkg
 Pkg.add(url = "https://github.com/bachrathyd/MDBM.jl", rev = "v1")
 ```
+
+Requires Julia 1.10 or newer. Plotting needs one of the Makie backends (`GLMakie`, `CairoMakie`) or `Plots`; none of them is a dependency.
 
 ## Quick start
 
@@ -29,14 +35,14 @@ import MultiDimensionalBisectionMethod as MDBM
 f(x, y) = x^2 + y^2 - 4.0          # circle of radius 2
 c(x, y) = x - y                    # only where x - y >= 0
 
-problem = MDBM.MDBM_Problem(f, (:x => [-5, -2.5, 0, 2.5, 5], :y => -5:2:5); constraint = c)
+problem = MDBM.MDBMProblem(f, (:x => [-5, -2.5, 0, 2.5, 5], :y => -5:2:5); constraint = c)
 MDBM.solve!(problem, 5)            # 5 halvings of the cube size
 
 x, y  = MDBM.getinterpolatedsolution(problem)   # one point per bracketing n-cube
 curve = MDBM.reconstruct(problem)               # line segments, cut at the constraint boundary
 ```
 
-626 evaluations of `f` instead of 20 769 on the full grid of the same resolution.
+626 evaluations of `f` (and 638 of the cheap constraint) instead of 20 769 on the full grid of the same resolution.
 
 Plotting — with Makie (`using GLMakie` for interactive windows, or `CairoMakie`):
 
@@ -83,12 +89,14 @@ The defaults are the robust choice: order-1 interpolation with a generous accept
 | the points themselves must be accurate (not only the lines between them) | `interpolationorder = 2` | third-order points for 27–57 % more evaluations (the halo of each n-cube is evaluated) |
 | thin, long or fractal parts; parts may be missed at coarse levels | `neighbourcheck = :every` | lost parts are recovered at every level; needed for box-counting (1.27 instead of 1.17 on a Julia set) |
 | very long thin parts and many threads | `neighbourcheck = :every` | the continuation fronts stay short and are evaluated in parallel |
-| accuracy varies along the solution | `abstol`, `refinementratio = 0.5`, `selection = :count` | small n-cubes only where needed: about 2–3 times fewer evaluations when the curvature varies, none lost when it does not |
+| accuracy varies along the solution | `abstol`, `refinementratio = 0.5`, `selection = :count` | small n-cubes only where needed: about 2–3 times fewer evaluations when the curvature varies strongly; no gain, or a loss, when it is the same everywhere (circle, sphere) |
 | every evaluation is expensive and the solution is smooth | `predictive = true` | only the children predicted to contain the solution are evaluated: −20…30 % (one equation), −40…70 % (several equations); relies on the neighbour check to repair wrong predictions, so it is not the default |
 | several constraints of different cost | `constraint = (cheap, expensive)` | the expensive one is skipped where the cheap one rules an n-cube out; pays with a fine initial grid (−25…38 %) |
 | small closed curves may be missed | finer initial grid, or `neighbourmode = :all` | the method only finds what the initial grid or a neighbour of a found n-cube brackets |
 | a region instead of a curve | `f = nothing` with adaptive refinement | the interior stays coarse, only the boundary is refined |
 | a smooth picture, or more accurate points, from a coarse result | `MDBM.smooth(reconstruct(p), p)` | the points are corrected with the second differences of the stored values (third order instead of second, no evaluation) and joined by cubic Bézier pieces |
+| parameters of different units or scales, with a tolerance | `abstol = (tol₁, tol₂, …)` | one tolerance per parameter, each in its own unit; the mesh no longer depends on the choice of units |
+| single precision, extended precision | `Float32` / `BigFloat` ticks and function | parameters, stored values and points keep the type; other types are compiled at first use (a few seconds) |
 | long runs | `verbosity = 1`, `timelimit`, `evaluationlimit` | a step predicted to take more than 5 s is announced; the run stops before a step that exceeds the budget |
 
 Number of parameters, equations and constraints: all functions work for any of them; the tests cover curves, surfaces and volumes in 2 to 6 parameters with up to 5 equations. The cost per n-cube grows as 3ⁿ (new points of a refined n-cube), which is what limits the number of parameters in practice.
@@ -109,22 +117,20 @@ Runnable scripts in [examples/](examples):
 | `08_vectorized_evaluation.jl` | one call per step |
 | `sidedata_delayed_oscillator.jl` | stability region of a delayed oscillator with the response amplitude as side data |
 
-Measured results with figures: [paper/results.md](paper/results.md).
-
 ## Main functions
 
 ```julia
-MDBM_Problem(f, axes; constraint, sidedata, vectorized, Nf, Nc, contour_level_f, contour_level_c)
+MDBMProblem(f, axes; constraint, sidedata, vectorized, Nf, Nc, contour_level_f, contour_level_c)
 solve!(problem, steps; interpolationorder, abstol, refinementratio, selection, neighbourcheck, neighbourmode,
        timelimit, evaluationlimit, verbosity, ...)
 interpolate!, refine!, checkneighbour!           # the steps of solve!, callable one by one
 getinterpolatedsolution, getinterpolatedgradient, getevaluatedpoints, getevaluatedfunctionvalues
 getcubeerror, getcubelevel, getsidedata, predictstep
-reconstruct, boundaryfacets, connect, triangulation
+reconstruct, smooth, polylines, boundaryfacets, interpolatesidedata, connect, triangulation
 axesextend!, recreate                            # extend the range; new contour level on the same evaluations
 ```
 
-Every function has a docstring (`?MDBM.solve!`).
+Every function has a docstring (`?MDBM.solve!`); the documentation in [docs/](docs/src) has tutorials, an *Advanced usage* part and the full reference (build it with `julia --project=docs docs/make.jl`).
 
 Thread safety: without `vectorized`, `f`, the constraints and the side-data function are called from several threads when Julia runs with more than one thread; they must not share work arrays.
 
@@ -134,10 +140,11 @@ Return values: `f` and the constraints may return a number, a tuple, an `SVector
 
 ## Changes from MDBM.jl v0.2
 
+- `MDBM_Problem` is `MDBMProblem` (the old name still works, with a deprecation warning).
 - `Axis` is `GridAxis` (no clash with Makie); axes can be given as `:name => ticks`.
 - `mdbm.ncubes[i]` holds only the integer position; results are read with the `get…` functions.
 - `checkneighbourNum` is `neighbourcheck = :end | :every | :never`; the neighbour mode is a keyword.
-- `interpsubcubesolution!` / `extract_paths` are replaced by `reconstruct`.
+- `interpsubcubesolution!` / `extract_paths` are replaced by `reconstruct` and `polylines`.
 - Constraints: a point is forced onto `c = 0` only if the unconstrained point is infeasible.
 - Same results as v0.2.2 for unconstrained problems (checked in the tests), 10–50 times less overhead.
 

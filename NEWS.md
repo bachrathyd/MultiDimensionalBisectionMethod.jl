@@ -1,20 +1,41 @@
-# Unreleased
+# MultiDimensionalBisectionMethod.jl v1.0.0
 
-## ✨ New: vectorized (batched) evaluation
+First release under the new name. It is a rewrite of MDBM.jl v0.2 (same method, same main
+function names, new data structures); see "Coming from MDBM.jl v0.2" in the documentation
+for the changes to make in existing scripts.
 
-`MDBM_Problem(f, axes; vectorized = fv)` hands all new points of a stage (the
-initial grid, each refinement, each neighbour check) to `fv(points)` in ONE call,
-instead of evaluating `f` point by point in a threaded loop. Use it for GPU kernels
-or any other batched evaluator. Fully backward compatible: without the keyword
-nothing changes. See "Example 4" in the README and the `MDBM_Problem` docstring.
+## New
 
-- `fv(points::Vector{<:Tuple})` returns the vector of function values (same type as `f`).
-- `f` is still required (type detection, single-point calls) and must agree with `fv`.
-- Requires memoization (the default); a constraint is still evaluated pointwise.
-- Test: identical interpolated solution and evaluation cache to the scalar path.
+- **Adaptive refinement to a tolerance** (`abstol`, `refinementratio`, `selection`): an error
+  indicator from the comparison of the parent's and the child's fitted model, level grading,
+  and a tolerance per parameter (`abstol = (tol₁, tol₂, …)`) for parameters of different units.
+- **Reconstruction** (`reconstruct`): segments, triangles, tetrahedra … built inside the
+  n-cubes from the stored values, without gaps between n-cubes of different size, cut at the
+  constraint boundaries; `smooth` for third-order points and a curved form, `polylines` for
+  the ordered branches of a curve, `boundaryfacets` for the free ends.
+- **Constraints** as the closest feasible point of every n-cube; several constraint functions
+  evaluated in the order of their cost; regions without an equation (`f = nothing`).
+- **Side data** stored at the feasible points (`sidedata`, `getsidedata`,
+  `interpolatesidedata`), optionally driving the refinement (`sidedatatol`).
+- **Interpolation of order 0 and 2** next to the default order 1.
+- **Budgets and prediction**: `timelimit`, `evaluationlimit`, `predictstep`.
+- **Batched evaluation** (`vectorized`), periodic axes, extension of the range (`axesextend!`),
+  predictive splitting (`predictive`).
+- **Number types**: the parameters keep the type of the ticks (`Float32`, `BigFloat`, vectors,
+  user types with `+`, `-` and a scalar product); the values are stored in the floating-point
+  type the function returns (`valuetype`).
+- Plotting with Makie (`mdbmplot`, package extension) and Plots.jl (recipes).
+- `solve!` is `CommonSolve.solve!`.
 
-Also documented: the default threaded batch evaluation needs a thread-safe `f`
-(shared work arrays inside `f` cause data races that corrupt random points).
+## Changed
+
+- The package is `MultiDimensionalBisectionMethod`; load it as
+  `import MultiDimensionalBisectionMethod as MDBM`.
+- `MDBM_Problem` is `MDBMProblem` (the old name is deprecated), `Axis` is `GridAxis`.
+- An n-cube holds only its integer position; results are read with the `get…` functions.
+- `checkneighbourNum` is replaced by `neighbourcheck = :end | :every | :never`.
+- `interpsubcubesolution!` and `extract_paths` are replaced by `reconstruct` and `polylines`.
+- Julia 1.10 or newer is required.
 
 # MDBM.jl v0.2.2 Release Notes
 

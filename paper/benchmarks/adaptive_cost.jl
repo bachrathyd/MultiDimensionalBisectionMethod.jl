@@ -17,7 +17,7 @@ open(joinpath(@__DIR__, "results", "adaptive_cost.csv"), "w") do io
     println(io, "case,mode,parameter,ncubes,nevals,maxdist,minlevel,maxlevel,seconds")
     for (name, f, df, axes) in cases
         function row(mode, par; kw...)
-            m = MDBM.MDBM_Problem(f, axes)
+            m = MDBM.MDBMProblem(f, axes)
             t = @elapsed MDBM.solve!(m, mode == "uniform" ? par : 80; verbosity=0, kw...)
             s = MDBM.getinterpolatedsolution(m)
             d = maximum(i -> abs(f(getindex.(s, i)...)) / df(getindex.(s, i)...), eachindex(s[1]))

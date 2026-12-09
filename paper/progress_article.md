@@ -23,6 +23,7 @@ Manuscript: `manuscript/main.tex`, 48 pages in the double-spaced review layout (
 | Figures | 16, all computed by scripts in `figures/src` | 11 vector PDF; `fig_method_circle`, `fig_orders`, `fig_indicators`, `fig_bezier`, `fig_sidedata` are PNG |
 | References | 14 cited of 27 in the `.bib` | DOIs of the others unverified, see `notes/unverified_references.md` |
 | Journal requirements (checked in the guide for authors, 2026-12-09) | no page or word limit; abstract ≤ 250 words (244 now); 1–7 keywords (6); highlights file (3–5 bullets of ≤ 85 characters) **not written**; CRediT, competing-interest, data-availability and generative-AI declarations added to `main.tex`; figures also as separate files at submission | AI declaration wording to be checked by the author |
+| Review round 1 (two agent referees, `reviews/round1_*.md`) | code-level findings fixed (results R31); **manuscript revision in progress** | wording of the guarantees, indicator as heuristic, conditioning, defaults against the settings of the tests, Table 2 and 3, Appendix A and B (Δt = τ/(r + ½)), related work, setup paragraph, notation, units, length |
 | Open | page count now 52 (author: the length may stay); title; e-mail address; package version; D1 status of the journal; highlights | author's decisions |
 
 ## Findings log

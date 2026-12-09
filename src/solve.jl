@@ -1,11 +1,33 @@
+const SOLVEKEYWORDS = (:directions, :refinementratio, :abstol, :selection, :maxleveldiff, :globalleveldiff, :neighbourcheck,
+    :neighbourmode, :maxneighbouriteration, :timelimit, :evaluationlimit, :predictionthreshold, :sidedatatol, :sidedatametric, :verbosity)
+
 """
-    solve!(mdbm, iteration; kwargs...)
+    solve!(problem::MDBMProblem, steps::Integer; kwargs...) -> problem
 
-Run `iteration` refinement steps and the neighbour check.
+Refine the n-cubes that bracket the solution `steps` times and run the neighbour check. The
+problem is modified and returned; calling `solve!` again continues from the present state
+(nothing is evaluated twice).
 
-Keywords
+With the default keywords every bracketing n-cube is halved in every step (uniform
+refinement). With `abstol` (and `refinementratio`, `selection`) only the n-cubes whose
+estimated error is above the tolerance are halved, and `steps` is the upper limit of the number
+of steps: the refinement stops earlier when no n-cube is above the tolerance.
+
+This is the method of `CommonSolve.solve!` for an [`MDBMProblem`](@ref).
+
+# Arguments
+- `problem`: the problem, see [`MDBMProblem`](@ref).
+- `steps`: number of refinement steps (upper limit in an adaptive run); `0` evaluates the
+  initial grid only.
+
+# Keywords
 - interpolation: `interpolationorder`, `normp`, `ncubetolerance`, `requiresignchange`,
   `constraintpinning`, `errorindicator`, `inheritederror` (see [`FitOptions`](@ref));
+- `abstol`: requested accuracy of the points. A number is a distance in the parameter space
+  and therefore assumes parameters of comparable scale and unit; for parameters of different
+  units give one tolerance per parameter, `abstol = (0.01, 5.0)`, each in the unit of its
+  parameter. The estimated error is then measured relative to these tolerances (use the
+  same ones in later calls on the same problem);
 - refinement: `directions`, `refinementratio`, `abstol`, `selection`, `maxleveldiff`,
   `globalleveldiff` (see [`refine!`](@ref));
 - neighbours: `neighbourcheck` = `:end` (once after the last step), `:every` (after every
@@ -21,16 +43,43 @@ Keywords
 - `verbosity`: `0` silent, `1` one summary line, `2` one line per step, `3` one line per
   stage. From `verbosity = 1` on, a step that is predicted to take at least
   `predictionthreshold` seconds (default 5) is announced before it starts.
+# Examples
+```julia
+import MultiDimensionalBisectionMethod as MDBM
+
+f(x, y) = y - 0.3 * sin(3x) - 0.8 * exp(-40 * (x - 0.31)^2)
+grid = (:x => -2:0.5:2, :y => -2:0.5:2)
+
+uniform = MDBM.solve!(MDBM.MDBMProblem(f, grid), 6)                 # six halvings everywhere
+
+adaptive = MDBM.solve!(MDBM.MDBMProblem(f, grid), 50;               # refine to a tolerance
+                       abstol = 1e-4, refinementratio = 0.5, selection = :count)
+
+MDBM.solve!(uniform, 2; verbosity = 2)                              # two more steps, one line per step
+
+budget = MDBM.solve!(MDBM.MDBMProblem(f, grid), 20; evaluationlimit = 5_000)
+```
+
+See also [`MDBMProblem`](@ref), [`getinterpolatedsolution`](@ref), [`reconstruct`](@ref),
+[`FitOptions`](@ref), [`refine!`](@ref), [`checkneighbour!`](@ref), [`predictstep`](@ref).
 """
-function solve!(m::MDBM_Problem{N}, iteration::Integer;
-    directions=1:N, refinementratio::Real=1.0, abstol::Real=0.0, selection::Symbol=:minmax,
+function solve!(m::MDBMProblem{N}, iteration::Integer;
+    directions=1:N, refinementratio::Real=1.0, abstol::Union{Real,Tuple,AbstractVector}=0.0, selection::Symbol=:minmax,
     maxleveldiff::Integer=1, globalleveldiff::Integer=0,
     neighbourcheck::Symbol=:end, neighbourmode::Symbol=:signchange, maxneighbouriteration::Integer=0,
     timelimit::Real=Inf, evaluationlimit::Real=Inf, predictionthreshold::Real=5.0,
     sidedatatol::Real=0.0, sidedatametric=defaultsidemetric,
     verbosity::Integer=1, kwargs...) where {N}
     neighbourcheck in (:end, :every, :never) || throw(ArgumentError("unknown neighbourcheck $neighbourcheck"))
-    opt = FitOptions(; kwargs...)
+    if abstol isa Real
+        opt = fitoptions(; also=SOLVEKEYWORDS, kwargs...)
+    else
+        # one tolerance per parameter: distances are measured in units of these tolerances
+        (length(abstol) == N && all(t -> t isa Real && t > 0, abstol)) ||
+            throw(ArgumentError("abstol must be a positive number or $N positive numbers, one per parameter"))
+        opt = fitoptions(; also=SOLVEKEYWORDS, errorscale=collect(Float64, abstol), kwargs...)
+        abstol = 1.0
+    end
     if opt.predictive && neighbourcheck === :end && (refinementratio < 1 || abstol > 0)
         # A child that was wrongly skipped must be found again before the next selection, otherwise
         # it re-enters only at the end, without a parent, and is not refined to the tolerance.
@@ -45,14 +94,21 @@ function solve!(m::MDBM_Problem{N}, iteration::Integer;
         summarize!(m.core, log0)
         report(m, verbosity, 0, log0)
     end
-    for k in 1:iteration
+    adaptive = refinementratio < 1 || abstol > 0
+    k = 0
+    stopped = false                         # budget exhausted
+    while true
+    while k < iteration
+        k += 1
         p = predictstep(m)
         if p !== nothing
             if time() - t0 + p.seconds >= timelimit
                 verbosity >= 1 && println("  stopped before step $k: predicted ", round(p.seconds; sigdigits=3), " s exceeds the time limit")
+                stopped = true
                 break
             elseif length(m.fcache) + length(m.ccache) - evals0 + p.evaluations > evaluationlimit
                 verbosity >= 1 && println("  stopped before step $k: predicted ", p.evaluations, " evaluations exceed the evaluation limit")
+                stopped = true
                 break
             end
             if verbosity >= 1 && p.seconds >= predictionthreshold
@@ -73,10 +129,17 @@ function solve!(m::MDBM_Problem{N}, iteration::Integer;
         summarize!(m.core, logk)
         report(m, verbosity, k, logk)
     end
-    if neighbourcheck === :end
-        logk = length(m.log)
-        checkneighbour!(m, opt; neighbourmode=neighbourmode, maxiteration=maxneighbouriteration)
-        report(m, verbosity, -1, logk)
+    neighbourcheck === :end || break
+    logk = length(m.log)
+    added = checkneighbour!(m, opt; neighbourmode=neighbourmode, maxiteration=maxneighbouriteration)
+    report(m, verbosity, -1, logk)
+    # The n-cubes found by the neighbour check have no parent and therefore no error estimate.
+    # In an adaptive run they are refined like the others, with the steps that are left.
+    (added > 0 && adaptive && k < iteration && !stopped) || break
+    end
+    if verbosity >= 1 && isempty(m.ncubes)
+        println("  note: no bracketing n-cube was found. The initial grid may be too coarse to show a sign change (a closed curve inside ",
+            "one cell), the function may touch zero without changing sign, or a constraint may exclude everything.")
     end
     if verbosity >= 1
         println("MDBM: ", length(m.ncubes), " n-cubes, ", length(m.fcache), " f and ", length(m.ccache),
@@ -87,7 +150,7 @@ function solve!(m::MDBM_Problem{N}, iteration::Integer;
     return m
 end
 
-function summarize!(core::MDBM_Core, from::Int)
+function summarize!(core::MDBMCore, from::Int)
     new = @view core.log[from+1:end]
     push!(core.steps, StepSummary(length(core.steps), length(core.ncubes), sum(s -> s.new_f, new; init=0),
         sum(s -> s.new_c, new; init=0), sum(s -> s.seconds, new; init=0.0)))
@@ -106,9 +169,18 @@ equals `N - Nf` for a smooth solution set that is resolved by the mesh and is la
 fractal one or while new parts are still being found. The number of new evaluations and the
 time of the last step are multiplied by `growth` to predict the next step. With adaptive
 refinement `growth` is only the observed growth factor.
+# Examples
+```julia
+solve!(problem, 6; verbosity = 0)
+p = predictstep(problem)
+p.dimension        # ≈ 1 for a smooth curve, larger for a fractal set or with noise
+p.evaluations      # expected number of evaluations of a seventh step
+```
+
+See also the keywords `timelimit`, `evaluationlimit` of [`solve!`](@ref).
 """
-predictstep(m::MDBM_Problem) = predictstep(m.core)
-function predictstep(core::MDBM_Core)
+predictstep(m::MDBMProblem) = predictstep(m.core)
+function predictstep(core::MDBMCore)
     s = core.steps
     length(s) >= 2 || return nothing
     a, b = s[end-1], s[end]
@@ -118,8 +190,8 @@ function predictstep(core::MDBM_Core)
         seconds=b.seconds * g)
 end
 
-report(m::MDBM_Problem, args...) = report(m.core, args...)
-function report(m::MDBM_Core, verbosity::Integer, step::Integer, from::Int)
+report(m::MDBMProblem, args...) = report(m.core, args...)
+function report(m::MDBMCore, verbosity::Integer, step::Integer, from::Int)
     verbosity >= 2 || return
     new = @view m.log[from+1:end]
     label = step == 0 ? "initial grid" : step < 0 ? "neighbour check" : "step $step"
@@ -138,7 +210,7 @@ defaultsidemetric(s::Real) = float(s)
 defaultsidemetric(s) = float(first(s))
 
 "Flags of the n-cubes over whose corners the side data varies by more than `tol`."
-function sideselection(m::MDBM_Problem{N}, tol::Real, metric) where {N}
+function sideselection(m::MDBMProblem{N}, tol::Real, metric) where {N}
     core = m.core
     flags = fill(false, length(core.ncubes))
     for (i, nc) in enumerate(core.ncubes)

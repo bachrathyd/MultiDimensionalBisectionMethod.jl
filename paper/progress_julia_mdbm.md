@@ -21,7 +21,7 @@ All work is on branch `v1` (pushed), package `MultiDimensionalBisectionMethod`, 
 | P6b | Dense start / automatic strategy for cheap functions, non-memoized mode | **not done** | – |
 | P7 | Reconstruction inside the n-cubes: any dimension, mixed sizes, periodic seam, constraints by `:cut` or `:snap`, oriented surfaces | done | R1, R5, R6, R8, R15, R17, R20, R22 |
 | P8 | Plots.jl recipes, Makie extension, automatic lines/surfaces, `smooth` (cubic Bézier, with correction of the points from the stored second differences) | done; GLMakie not run in this environment, Plots recipes not rendered | R17, R22, R27 |
-| P9 | README, settings guide, Documenter pages, examples | README, guide, 9 examples done; docs not built; registration and repository rename **not done** | – |
+| P9 | README, settings guide, Documenter pages, examples, registration files | README, 20 documentation pages (built without warning), docstrings with examples, CI / TagBot / CompatHelper, Aqua, version 1.0.0 done; repository rename, registration, docs deployment **not done** (author) | R32 |
 | P10 | Live plotting during long runs | **not done** | – |
 | P11 | Swept-domain wrapper (separate publication) | **not done** | – |
 | P12 | Port of the remaining MATLAB / old Julia examples | 9 new examples; 35 old scripts in `examples/legacy_v0.2/` **not ported** | – |
@@ -42,7 +42,7 @@ Complexity
 - `SortedCache`: the sorted key vector is re-merged on every batch.
 
 Type stability / allocations
-- `MDBM_Problem.contour_level_fc::Vector`, `MemF.fvec::Any`, `Axis.name` untyped.
+- `MDBMProblem.contour_level_fc::Vector`, `MemF.fvec::Any`, `Axis.name` untyped.
 - `isless(::NCube, ::NCube)` and `==` build temporary arrays; they are called inside every sort.
 - `interpsubcubesolution!` calls `T11pinvmaker(Val(length(free_dims)))` with a runtime value, and refits shared faces for both neighbours.
 - `Nf`, `Nc` are obtained by calling `f` and `constraint` at the first grid point (twice each).
@@ -100,7 +100,7 @@ Findings
 Implemented (`src/`: `grid`, `problem`, `stage`, `refine`, `neighbours`, `connect`, `solve`, `output`, `precompile`):
 - `GridAxis`; axes also as ranges or `:name => ticks` pairs. Refined axis values are not stored: integer coordinates on a fixed virtual grid (40 halvings possible), values interpolated on demand.
 - Cube = bits type (integer corner + level per axis); per-cube results in a parallel array.
-- `MDBM_Core` (grid, caches, cubes) holds no user function, so the numerical code compiles once per (N, Nf, Nc); `MDBM_Problem` = functions + core.
+- `MDBMCore` (grid, caches, cubes) holds no user function, so the numerical code compiles once per (N, Nf, Nc); `MDBMProblem` = functions + core.
 - f and c cached separately in hash maps. One stage = batch c → drop infeasible cubes → batch f → fit → select; refinement and each neighbour front are one batch (threaded, or one `vectorized` call).
 - Interpolation order 0 and 1; options `normp`, `ncubetolerance`, `requiresignchange`, `constraintpinning`, `errorindicator`.
 - Constraints: a mixed constraint is pinned only if the f-only point violates it (`:infeasible`), or in every mixed cube (`:mixed`, default for constraint-only problems); never more than N − Nf pinned, chosen by smallest |c̄|/‖g‖.
@@ -210,7 +210,7 @@ Implemented
 - Reconstruction cut at constraint boundaries (`clipconstraints!`), R6. Disc area 3.1399 (π) at tolerance 1e-3.
 - Reconstruction 3× faster: explicit `hash`/`==` for `NCube` and `Face` (the default struct hash goes through `objectid`), and the coarse–fine checks are skipped on uniform meshes (a wrong `init` had kept them on). Sphere, 5 steps: 0.18 s (was 0.42–0.55 s); neighbour graph 0.036 s. R10.
 - Interior cubes of constraint-only problems are not refined (nothing is fitted in them): disc 596 cubes instead of 2 372.
-- Plotting: `src/plotdata.jl` (RecipesBase recipes for Plots.jl; `linecoordinates`, `cubeoutlines`, `EvaluatedPoints`, `CubeOutlines`) and the Makie extension `ext/MDBMMakieExt.jl` (`mdbmplot`, `mdbmplot!`).
+- Plotting: `src/plotdata.jl` (RecipesBase recipes for Plots.jl; `linecoordinates`, `cubeoutlines`, `EvaluatedPoints`, `CubeOutlines`) and the Makie extension `ext/MultiDimensionalBisectionMethodMakieExt.jl` (`mdbmplot`, `mdbmplot!`).
 - `predictstep`, per-step summaries `mdbm.steps`, `timelimit` / `evaluationlimit` in `solve!`, R12.
 - `axesextend!` (with `initialcubes = false` for continuation), R13.
 - Bug fixed: a cube in which two constraint boundaries meet was dropped when their common point lay outside it (notch in the region), R7.
@@ -266,3 +266,13 @@ Not done
 - Tests: 292 passing. Precompilation 42 s (limit about 40 s).
 - Repository name decided by the author: `MultiDimensionalBisectionMethod` (URL in the manuscript: `…/MultiDimensionalBisectionMethod.jl`); the rename on GitHub and the registration are still to be done.
 - Possible next step found here (not done): use the completed model in `reconstruct` itself, or as a third-order point of the n-cubes without the additional evaluations of interpolation order 2.
+
+## 2026-12-09 — review round 1, number types, Julia conventions, documentation
+
+- Two agent referees reviewed commit 00a9d3c (reports in `reviews/`); code changes and checks: results R31. Manuscript-level findings: see `progress_article.md`.
+- Number types of the user: results R30 (`valuetype`, tick type kept, clear errors for unsupported value types).
+- Renamed to the Julia conventions: `MDBMProblem`, `MDBMCore`, `MultiDimensionalBisectionMethodMakieExt`, `NEWS.md`; `solve!` is `CommonSolve.solve!`; `.travis.yml` replaced by GitHub Actions.
+- New: `polylines`, per-parameter `abstol`, `valuetype`.
+- Documentation built without warning; package state: results R32.
+- Tests: 352 passing. Precompilation 36 s.
+- Left in place, to be decided by the author: `examples/depdin_FRFs.mat`, `examples/escooter_steering_hierarchical 2`, `examples/test.ipynb`, `.vscode/settings.json`; the `paper/` folder (about 15 MB) is part of the package download as long as it is in the same repository.

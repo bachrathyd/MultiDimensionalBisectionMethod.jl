@@ -14,11 +14,11 @@ dbump(x, y) = hypot(0.9 * cos(3x) - 64 * (x - 0.31) * exp(-40 * (x - 0.31)^2), 1
 nsphere(x...) = norm(x) - 1.0
 needle(x, y, z) = sqrt(x^2 + (4y)^2 + (4z)^2) - 1.0
 axbump() = (:x => -2.0:0.5:2.0, :y => -2.0:0.5:2.0)
-adaptive(f, ax, tol; kw...) = MDBM.solve!(MDBM.MDBM_Problem(f, ax), 80; verbosity=0, refinementratio=0.5, abstol=tol, selection=:count, kw...)
+adaptive(f, ax, tol; kw...) = MDBM.solve!(MDBM.MDBMProblem(f, ax), 80; verbosity=0, refinementratio=0.5, abstol=tol, selection=:count, kw...)
 
 # ---------------------------------------------------------------------------------------------
 function fig_method_circle()
-    m = MDBM.solve!(MDBM.MDBM_Problem(nsphere, (:x => -2.0:1.0:2.0, :y => -2.0:1.0:2.0)), 2; verbosity=0)
+    m = MDBM.solve!(MDBM.MDBMProblem(nsphere, (:x => -2.0:1.0:2.0, :y => -2.0:1.0:2.0)), 2; verbosity=0)
     R = MDBM.reconstruct(m)
     fig = Figure(size=(980, 470))
     ax1 = Axis(fig[1, 1]; xlabel="x [-]", ylabel="y [-]", aspect=DataAspect(), title="(a) n-cubes, evaluated points, interpolated points")
@@ -132,7 +132,7 @@ end
 function fig_constraints()
     fig = Figure(size=(1000, 800))
     # (a), (b): constraint-only disc, without and with clipping
-    md = MDBM.solve!(MDBM.MDBM_Problem(nothing, (:x => -2.0:1.0:2.0, :y => -2.0:1.0:2.0); constraint=(x, y) -> 1 - x^2 - y^2), 40;
+    md = MDBM.solve!(MDBM.MDBMProblem(nothing, (:x => -2.0:1.0:2.0, :y => -2.0:1.0:2.0); constraint=(x, y) -> 1 - x^2 - y^2), 40;
         verbosity=0, refinementratio=0.5, abstol=2e-2)
     area(R) = sum(s -> abs((R.points[s[2]][1] - R.points[s[1]][1]) * (R.points[s[3]][2] - R.points[s[1]][2]) -
                            (R.points[s[3]][1] - R.points[s[1]][1]) * (R.points[s[2]][2] - R.points[s[1]][2])) / 2, R.simplices)
@@ -147,7 +147,7 @@ function fig_constraints()
     # (c): curve f = 0 ending on a constraint boundary
     f(x, y) = x^2 + y^2 - 4.0
     c(x, y) = x - y
-    m = MDBM.solve!(MDBM.MDBM_Problem(f, (:x => -5.0:2.5:5.0, :y => -5.0:2.0:5.0); constraint=c), 4; verbosity=0)
+    m = MDBM.solve!(MDBM.MDBMProblem(f, (:x => -5.0:2.5:5.0, :y => -5.0:2.0:5.0); constraint=c), 4; verbosity=0)
     R = MDBM.reconstruct(m)
     Ru = MDBM.reconstruct(m; clip=false)
     xo, yo = MDBM.cubeoutlines(m)
@@ -192,7 +192,7 @@ end
 # ---------------------------------------------------------------------------------------------
 function fig_branch_codim2()
     fig = Figure(size=(1000, 470))
-    mb = MDBM.solve!(MDBM.MDBM_Problem((x, y) -> x * y * (x^2 + y^2 - 0.49), (:x => -1.05:0.5:1.0, :y => -1.05:0.5:1.0)), 4; verbosity=0)
+    mb = MDBM.solve!(MDBM.MDBMProblem((x, y) -> x * y * (x^2 + y^2 - 0.49), (:x => -1.05:0.5:1.0, :y => -1.05:0.5:1.0)), 4; verbosity=0)
     R = MDBM.reconstruct(mb)
     ax = Axis(fig[1, 1]; xlabel="x [-]", ylabel="y [-]", aspect=DataAspect(), title="(a) branching: x·y·(x² + y² − 0.49) = 0")
     xo, yo = MDBM.cubeoutlines(mb)
@@ -202,9 +202,9 @@ function fig_branch_codim2()
     scatter!(ax, [Point2f(R.points[i]) for i in eachindex(deg) if deg[i] > 2]; color=:black, markersize=9, label="points with more than 2 segments")
     axislegend(ax; position=:lt, framevisible=false, labelsize=10)
     ax3 = [-2.0:1.0:2.0 for _ in 1:3]
-    mc = MDBM.solve!(MDBM.MDBM_Problem((x, y, z) -> (norm((x, y, z)) - 1.0, z - 0.3x), ax3), 4; verbosity=0)
+    mc = MDBM.solve!(MDBM.MDBMProblem((x, y, z) -> (norm((x, y, z)) - 1.0, z - 0.3x), ax3), 4; verbosity=0)
     Rc = MDBM.reconstruct(mc)
-    ms = MDBM.solve!(MDBM.MDBM_Problem(nsphere, ax3), 3; verbosity=0)
+    ms = MDBM.solve!(MDBM.MDBMProblem(nsphere, ax3), 3; verbosity=0)
     axb = Axis3(fig[1, 2]; aspect=:data, xlabel="x [-]", ylabel="y [-]", zlabel="z [-]", title="(b) two equations in 3D: sphere ∩ plane z = 0.3x")
     MDBM.mdbmplot!(axb, MDBM.reconstruct(ms); color=(:steelblue, 0.15), transparency=true, shading=NoShading)
     MDBM.mdbmplot!(axb, Rc; color=:crimson, linewidth=2.5)

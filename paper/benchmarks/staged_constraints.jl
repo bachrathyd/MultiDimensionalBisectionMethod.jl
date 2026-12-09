@@ -17,7 +17,7 @@ function needed(m)                                                    # points o
 end
 println("case,initial_step,tolerance,points_all,points_c2_staged,saving_percent")
 for (name, c2) in (("B inside A", c2in), ("B crosses A", c2cross)), step in (0.5, 0.1, 0.02), tol in (1e-2, 1e-3)
-    m = MDBM.MDBM_Problem(nothing, [-2.0:step:2.0, -2.0:step:2.0]; constraint=(x, y) -> (c1(x, y), c2(x, y)))
+    m = MDBM.MDBMProblem(nothing, [-2.0:step:2.0, -2.0:step:2.0]; constraint=(x, y) -> (c1(x, y), c2(x, y)))
     MDBM.solve!(m, 40; verbosity=0, refinementratio=0.5, abstol=tol, selection=:count)
     all = length(m.ccache); st = needed(m)
     @printf("%s,%g,%g,%d,%d,%.1f\n", name, step, tol, all, st, 100 * (1 - st / all))

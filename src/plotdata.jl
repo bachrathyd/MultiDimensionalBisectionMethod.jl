@@ -1,5 +1,5 @@
 # Plot data that does not depend on a plotting package, and recipes for Plots.jl (RecipesBase).
-# Makie plots are in the package extension `ext/MDBMMakieExt.jl` (functions `mdbmplot`, `mdbmplot!`).
+# Makie plots are in the package extension `ext/MultiDimensionalBisectionMethodMakieExt.jl` (functions `mdbmplot`, `mdbmplot!`).
 
 using RecipesBase
 
@@ -28,9 +28,17 @@ end
 """
     cubeoutlines(mdbm; dims = (1, 2)) -> (xs, ys)
 
-Outlines of the bracketing n-cubes projected to two parameters, `NaN`-separated rectangles.
+The outlines of the bracketing n-cubes projected to the two parameters `dims`, as coordinate
+vectors of rectangles separated by `NaN` — the form that every plotting package draws with one
+line command.
+
+# Examples
+```julia
+xs, ys = cubeoutlines(problem)
+lines(xs, ys)                                # Makie;  plot(xs, ys) with Plots.jl
+```
 """
-function cubeoutlines(m::MDBM_Problem; dims=(1, 2))
+function cubeoutlines(m::MDBMProblem; dims=(1, 2))
     core = m.core
     a, b = dims
     xs = Float64[]
@@ -46,23 +54,34 @@ function cubeoutlines(m::MDBM_Problem; dims=(1, 2))
     return xs, ys
 end
 
-"Wrapper for plotting the evaluated points of a problem: `plot(EvaluatedPoints(mdbm))`."
-struct EvaluatedPoints{M<:MDBM_Problem}
+"""
+    EvaluatedPoints(mdbm)
+
+Wrapper that makes Plots.jl draw the points at which the function was evaluated:
+`plot!(EvaluatedPoints(problem))`. With Makie use `mdbmplot(problem; evaluated = true)`.
+"""
+struct EvaluatedPoints{M<:MDBMProblem}
     mdbm::M
 end
-"Wrapper for plotting the outlines of the bracketing n-cubes: `plot(CubeOutlines(mdbm))`."
-struct CubeOutlines{M<:MDBM_Problem}
+"""
+    CubeOutlines(mdbm)
+
+Wrapper that makes Plots.jl draw the outlines of the bracketing n-cubes (two parameters):
+`plot!(CubeOutlines(problem))`. With Makie use `mdbmplot(problem; cubes = true)`; the plain
+coordinates are returned by [`cubeoutlines`](@ref).
+"""
+struct CubeOutlines{M<:MDBMProblem}
     mdbm::M
 end
 
 # --- Plots.jl ------------------------------------------------------------------------------
 
 "Lines or surfaces are drawn by default for solution sets of dimension 1 or 2 in at most 3 plotted parameters."
-autoconnection(m::MDBM_Problem{N,Nf}) where {N,Nf} = 1 <= N - Nf <= 2 && N <= 3
+autoconnection(m::MDBMProblem{N,Nf}) where {N,Nf} = 1 <= N - Nf <= 2 && N <= 3
 
 # plot(mdbm): the reconstruction (lines, surface) if `connection` is true, otherwise the interpolated points.
 # `connection = :auto`: lines and surfaces for curves and surfaces in at most 3 parameters.
-@recipe function f(m::MDBM_Problem; dims=nothing, connection=:auto)
+@recipe function f(m::MDBMProblem; dims=nothing, connection=:auto)
     if connection === true || (connection === :auto && autoconnection(m))
         (reconstruct(m),)
     else
@@ -146,7 +165,7 @@ end
     mdbmplot(x; kwargs...) -> figure, axis, plot
     mdbmplot!(axis, x; kwargs...)
 
-Makie plot of an `MDBM_Problem` or of a `Reconstruction`. Load a Makie backend
+Makie plot of an `MDBMProblem` or of a `Reconstruction`. Load a Makie backend
 (`using GLMakie` or `using CairoMakie`) to make the methods available.
 
 For a problem: `connection = :auto` (default) draws the reconstruction — line segments for a
@@ -161,4 +180,19 @@ boundary. Points on the two sides of the seam of a periodic parameter are separa
 nothing is drawn across the range.
 """
 function mdbmplot end
+
+"""
+    mdbmplot!(axis, x; kwargs...)
+
+Draw a problem or a [`Reconstruction`](@ref) into an existing Makie axis. The keywords are those
+of [`mdbmplot`](@ref). Needs a Makie backend (`using GLMakie` or `using CairoMakie`).
+
+# Examples
+```julia
+using CairoMakie
+fig = Figure(); ax = Axis(fig[1, 1]; xlabel = "x", ylabel = "y")
+mdbmplot!(ax, problem; cubes = true)
+mdbmplot!(ax, reconstruct(problem); color = :red)
+```
+"""
 function mdbmplot! end

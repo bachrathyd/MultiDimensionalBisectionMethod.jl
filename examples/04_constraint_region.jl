@@ -9,7 +9,7 @@ lobes(x, y) = 1.2 + 0.6 * cos(3 * atan(y, x)) - hypot(x, y)           # think of
 
 # A tuple of constraint functions is evaluated in the given order, each only in the n-cubes that
 # are not entirely infeasible for the previous ones: put the cheap ones first.
-problem = MDBM.MDBM_Problem(nothing, (:x => -2:0.1:2, :y => -2:0.1:2); constraint=(inside_disc, lobes))
+problem = MDBM.MDBMProblem(nothing, (:x => -2:0.1:2, :y => -2:0.1:2); constraint=(inside_disc, lobes))
 MDBM.solve!(problem, 40; abstol=1e-3, refinementratio=0.5, selection=:count)
 
 region = MDBM.reconstruct(problem)                                    # triangles, cut at the boundaries

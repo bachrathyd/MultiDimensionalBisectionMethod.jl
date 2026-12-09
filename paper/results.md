@@ -147,7 +147,7 @@ Code: `clipconstraints!`, `constraintat` in [src/reconstruct.jl](../src/reconstr
 Example [examples/sidedata_delayed_oscillator.jl](../examples/sidedata_delayed_oscillator.jl): delayed oscillator x'' + 2ζx' + δx = b·x(t − 2π) + cos(Ωt), ζ = 0.05, Ω = 1.3 rad/s.
 
 ```julia
-problem = MDBM.MDBM_Problem(nothing, (:δ => -1.0:0.25:5.0, :b => -1.5:0.25:1.5);
+problem = MDBM.MDBMProblem(nothing, (:δ => -1.0:0.25:5.0, :b => -1.5:0.25:1.5);
     constraint = (gain_limit, stability),          # cheap first, costly last
     sidedata   = (δ, b) -> (amplitude = amplitude(δ, b),))
 MDBM.solve!(problem, 40; refinementratio = 0.5, abstol = 2e-3, selection = :count)
@@ -215,7 +215,7 @@ Same results as MDBM.jl v0.2.2 (cubes, evaluations, errors, edges identical in e
 - Cut of the reconstruction at constraints: implemented and tested in 2D; not yet tested on a surface in 3D with a constraint.
 - A part of the solution that crosses no edge of its cube (a small closed curve inside one cube) is found by the cube points but not drawn by the reconstruction.
 - Not implemented yet: order-2 interpolation, dense start / automatic strategy for cheap functions, Bézier rendering, neighbour-consistency indicator, a non-memoized mode.
-- Plotting: Plots.jl recipes and the Makie extension exist ([src/plotdata.jl](../src/plotdata.jl), [ext/MDBMMakieExt.jl](../ext/MDBMMakieExt.jl)); all figures here use the Makie extension with CairoMakie. GLMakie was not run in this session (no display), and Plots.jl recipes are tested only through `RecipesBase`, not by rendering.
+- Plotting: Plots.jl recipes and the Makie extension exist ([src/plotdata.jl](../src/plotdata.jl), [ext/MultiDimensionalBisectionMethodMakieExt.jl](../ext/MultiDimensionalBisectionMethodMakieExt.jl)); all figures here use the Makie extension with CairoMakie. GLMakie was not run in this session (no display), and Plots.jl recipes are tested only through `RecipesBase`, not by rendering.
 - Examples: nine scripts in the new API in [examples/](../examples) (all run in this session; five also with their plots through CairoMakie). The 35 old-API scripts are in `examples/legacy_v0.2/` and are not ported.
 - Periodic axis: the neighbour check and `connect` wrap around; the reconstruction does not join the two sides of the seam (a closed curve in polar coordinates comes out as one open polyline whose two ends lie on the seam).
 
@@ -336,7 +336,7 @@ Code: `quadraticmodel`, `quadraticeval`, `quadraticpoints!`, `halokeys` in [src/
 - Reconstruction across a periodic seam: the points on the two sides of the seam are kept as two points (so nothing is drawn across the whole range) and are marked as identical in `R.twin`. `boundaryfacets` and any search for closed loops use that identification: the closed curve r = 1.5 + 0.3 cos φ has no open end. This gives what "connect across the seam, then leave those lines out when plotting" would give.
 - `mdbmplot(problem)` and Plots' `plot(problem)` draw the reconstruction by default when the solution set is a curve or a surface in at most 3 parameters; `connection = false` gives the points only, `connection = true` forces it. For higher-dimensional sets nothing is reconstructed unless `reconstruct` is called. A 3-dimensional set (tetrahedra) is drawn by the triangles of its boundary.
 
-Code: `twin` in `_reconstruct` ([src/reconstruct.jl](../src/reconstruct.jl)); `autoconnection` in [src/plotdata.jl](../src/plotdata.jl); [ext/MDBMMakieExt.jl](../ext/MDBMMakieExt.jl). Tests: "periodic axis", "plot data and Plots.jl recipes".
+Code: `twin` in `_reconstruct` ([src/reconstruct.jl](../src/reconstruct.jl)); `autoconnection` in [src/plotdata.jl](../src/plotdata.jl); [ext/MultiDimensionalBisectionMethodMakieExt.jl](../ext/MultiDimensionalBisectionMethodMakieExt.jl). Tests: "periodic axis", "plot data and Plots.jl recipes".
 
 ---
 
@@ -685,3 +685,44 @@ Unchanged: an exception thrown by the function (e.g. `DomainError` from `sqrt` o
 
 Tests: "functions written without care for types" (17 tests). Total now 292 tests. Precompilation 42 s (was 40 s).
 
+## R30. Number types given by the user
+
+Question: are the user's types kept, and at what cost? Scripts: scratch (not in the repository); tests: "number types of the user".
+
+Rule implemented. A parameter value (axis tick) needs only `+`, `-` and multiplication by a number; it keeps its type at every point (`Float32` ticks give `Float32` arguments, vectors, complex numbers, `Unitful` quantities and user structs work). A function value must be an ordered real floating-point number (sign test, least-squares fit, norms, small linear solves); the storage type follows the type returned at the first point (`valuetype` overrides it).
+
+Measured on the sphere, 3 parameters, 148 345 evaluations, 1 thread, i5-10400, Julia 1.12.6:
+
+| Value type | first call (compilation) [s] | run [ms] | per evaluation [µs] | memory [MiB] | point error |
+|---|---|---|---|---|---|
+| `Float64` (precompiled) | 1.31 | 572 | 3.86 | 31.6 | 2.59e-4 |
+| `Float32` | 6.86 | 455 | 3.07 | 24.5 | 2.59e-4 |
+| `BigFloat` (9 373 evaluations) | 14.06 | – | 70 | – | – |
+
+The price of another type is the compilation at the first call (the precompiled code is for `Float64`), not the run time. `Float32` is limited to about 15–18 halvings by its resolution; `Float16` is rejected. `Double64` works; `Measurement` works and the points carry the uncertainty; `ForwardDiff.Dual` and values with units give a clear `ArgumentError` at construction (return the plain value). Ticks with units and a unitless value work in `solve!`, `getinterpolatedsolution`, `reconstruct`, not in `cubeoutlines`, `linecoordinates`, `smooth`.
+
+## R31. Changes after the first review round (two agent referees, commit 00a9d3c reviewed)
+
+Reports: [reviews/round1_referee1_numerics.md](reviews/round1_referee1_numerics.md), [reviews/round1_referee2_engineering.md](reviews/round1_referee2_engineering.md).
+
+| Finding | Change in the code | Check |
+|---|---|---|
+| a scalar `abstol` adds distances along axes of different units | `abstol = (tol₁, …)`, one tolerance per parameter | x scaled by 1, 10, 0.001: 3 390 evaluations and levels 5–7 in all three cases (scalar tolerance: 3 390 / 5 041 / 188) |
+| indicator ignores the conditioning for m ≥ 2 | `modeldistance`: largest ‖Ĝ(ĜᵀĜ)⁻¹(±Δ̂)‖/4 over the sign patterns | two lines at 90°, 30°, 10°, 3°: error / abstol = 0.87 in every case |
+| fixed acceptance tolerance loses cut n-cubes for n ≥ 4 | default `max(0.5, n^(1/p)(√n + 1)/2 − 1)`: 0.5 up to n = 3; 0.61, 0.75, 0.89 for n = 4, 5, 6 | hyperplane in n = 3, 4, 5: no cut n-cube lost |
+| order of the points on non-equidistant ticks | the point is mapped linearly in the n-cube's own cell; order 2 falls back to order 1 across non-uniform ticks | ticks x², 3–8 steps: 2.5e-3, 5.7e-4, 1.4e-4, 3.5e-5, 8.6e-6, 2.2e-6 (second order) |
+| values of about 1e-17 at corners give points of degree 3 in the reconstruction | values below 1e-12 of the median scale are taken as positive; unused points removed | D-curve problem of Appendix B: largest degree 2 |
+| side data at the boundary of a region biased (corners missing) | least-squares plane through the stored values of the n-cube and one cube size further out | `x + y` on a disc reproduced to 1e-6 (before: 3e-2) |
+| segments not ordered | `polylines(R)`: ordered branches, closed ones repeat the first index | tests |
+| unclear errors (unsolved problem, wrong keyword, function of one vector, plot without Makie) | `checksolved`, `fitoptions`, `applicable` check, error hint | tests |
+| adaptive run stopped after the final neighbour check although new n-cubes were above the tolerance | the run continues while steps remain | finite indicators after the run |
+| zeroth-order semi-discretization in the example used Δt = τ/r (first order) | Δt = τ/(r + ½) | error of the right boundary at b = 0.5 against the exact D-curve, r = 12, 24, 48, 96: 1.8e-2, 4.6e-3, 1.2e-3, 3.0e-4 (before: 1.8e-1, 9.7e-2, 5.0e-2, 2.6e-2) |
+
+Tests: 352 passing (was 292), including Aqua. Precompilation 36 s.
+
+## R32. Package state for registration
+
+- Name `MultiDimensionalBisectionMethod`, version 1.0.0, UUID `97c03b9e-…` (the registered `MDBM` has another UUID); `[compat]` for every dependency; Julia ≥ 1.10; MIT licence.
+- Julia conventions: `MDBMProblem` (old `MDBM_Problem` deprecated), `MDBMCore`, extension `MultiDimensionalBisectionMethodMakieExt`, `solve!` extends `CommonSolve.solve!`, `NEWS.md`, GitHub Actions (CI on Linux / Windows / macOS with Julia LTS, release, pre-release; TagBot; CompatHelper), `CITATION.bib`.
+- Documentation (Documenter 1.20, 20 pages, all examples executed at build time, no warning): Getting started; Tutorials; Choosing the settings; Advanced usage (adaptive refinement, expensive functions, side data, non-smooth functions, axes, many parameters, accuracy, number types); Example (delayed oscillator); How it works; Reference (public, internals); FAQ; migration from v0.2. Every exported name has a docstring with signature, keywords, example and cross-references.
+- Not done: repository rename on GitHub, registration, documentation deployment key, release tag (author's actions).

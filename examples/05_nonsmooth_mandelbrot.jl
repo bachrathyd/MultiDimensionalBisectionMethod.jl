@@ -15,7 +15,7 @@ function mandelbrot(x, y)
     return abs(z) - 2
 end
 
-problem = MDBM.MDBM_Problem(mandelbrot, (:re => -2:0.5:1, :im => -1.5:0.5:1.5))
+problem = MDBM.MDBMProblem(mandelbrot, (:re => -2:0.5:1, :im => -1.5:0.5:1.5))
 MDBM.solve!(problem, 9; interpolationorder=0, verbosity=2)      # verbosity 2 prints the prediction of the next step
 
 p = MDBM.predictstep(problem)
@@ -23,7 +23,7 @@ println("running box-counting dimension: ", round(p.dimension; digits=2),
     "  -> one more step would need about ", p.evaluations, " evaluations")
 
 # a budget: stop before the step that would exceed it
-limited = MDBM.MDBM_Problem(mandelbrot, (:re => -2:0.5:1, :im => -1.5:0.5:1.5))
+limited = MDBM.MDBMProblem(mandelbrot, (:re => -2:0.5:1, :im => -1.5:0.5:1.5))
 MDBM.solve!(limited, 20; interpolationorder=0, evaluationlimit=20_000)
 
 if @isdefined(Makie)

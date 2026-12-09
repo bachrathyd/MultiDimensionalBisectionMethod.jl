@@ -33,7 +33,7 @@ end
 open(joinpath(@__DIR__, "results", "constraints_nd.csv"), "w") do io
     println(io, "case;ncubes;f_evaluations;c_evaluations;simplices;min_c_cube_points;min_c_reconstruction;max_abs_c_on_boundary;measure;exact;error_percent;t_reconstruct")
     S = MDBM.solve!
-    P = MDBM.MDBM_Problem
+    P = MDBM.MDBMProblem
     # --- 2 parameters
     c = (x, y) -> (x + 1, y + 1, 2.5 - x - y)
     report(io, "2D curve, 3 constraints (arcs in a triangle)", S(P((x, y) -> hypot(x, y) - 2.0, [-3.0:1.0:3.0, -3.0:1.0:3.0]; constraint=c), 6; verbosity=0), c,

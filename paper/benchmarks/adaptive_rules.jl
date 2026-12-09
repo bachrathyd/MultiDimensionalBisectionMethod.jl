@@ -7,7 +7,7 @@ axes = [-2.0:0.5:2.0, -2.0:0.5:2.0]
 open(joinpath(@__DIR__, "results", "adaptive_rules.csv"), "w") do io
     println(io, "indicator,selection,ratio,steps,ncubes,nevals,maxabs_f,minlevel,maxlevel,isolated,seconds")
     function row(ind, sel, r, maxit; uniform=false)
-        m = MDBM.MDBM_Problem(f, axes)
+        m = MDBM.MDBMProblem(f, axes)
         t = @elapsed MDBM.solve!(m, maxit; verbosity=0, refinementratio=uniform ? 1.0 : r, abstol=uniform ? 0.0 : 1e-4,
             selection=sel, errorindicator=ind)
         x, y = MDBM.getinterpolatedsolution(m)

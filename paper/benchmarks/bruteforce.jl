@@ -28,9 +28,9 @@ rows = String[]
 function case(name, f, lo, hi, h0, steps; kw...)
     n = length(lo)
     axes = ntuple(j -> lo[j]:h0:hi[j], n)
-    MDBM.solve!(MDBM.MDBM_Problem(f, axes), 2; verbosity=0, kw...)
+    MDBM.solve!(MDBM.MDBMProblem(f, axes), 2; verbosity=0, kw...)
     m = Ref{Any}()
-    tm = best(() -> (m[] = MDBM.solve!(MDBM.MDBM_Problem(f, axes), steps; verbosity=0, kw...)))
+    tm = best(() -> (m[] = MDBM.solve!(MDBM.MDBMProblem(f, axes), steps; verbosity=0, kw...)))
     lv = maximum(maximum, MDBM.getcubelevel(m[]))
     h = h0 / 2^lv
     ranges = ntuple(j -> lo[j]:h:hi[j], n)

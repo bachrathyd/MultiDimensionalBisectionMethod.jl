@@ -23,7 +23,7 @@ open(joinpath(@__DIR__, "results", "interpolation_orders.csv"), "w") do io
     for (name, f, dist, axes, steps) in cases, o in (0, 1, 2)
         prev = NaN
         for k in steps
-            m = MDBM.solve!(MDBM.MDBM_Problem(f, axes), k; verbosity=0, interpolationorder=o)
+            m = MDBM.solve!(MDBM.MDBMProblem(f, axes), k; verbosity=0, interpolationorder=o)
             pts = collect(zip(MDBM.getinterpolatedsolution(m)...))
             e = maximum(p -> dist(p...), pts)
             ord = log2(prev / e)

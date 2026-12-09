@@ -15,6 +15,9 @@ struct Face{N}
     "bit d-1 set: axis d is free"
     free::UInt16
 end
+# explicit hash: the default for a struct goes through `objectid`, which is slow
+Base.hash(F::Face, h::UInt) = hash(F.free, hash(F.level, hash(F.corner, h)))
+Base.:(==)(a::Face{N}, b::Face{N}) where {N} = a.corner == b.corner && a.level == b.level && a.free == b.free
 @inline isfree(F::Face, d::Int) = (F.free >> (d - 1)) & 0x1 == 0x1
 @inline facedim(F::Face) = count_ones(F.free)
 @inline cubeface(nc::NCube{N}) where {N} = Face{N}(nc.corner, nc.level, UInt16((1 << N) - 1))
@@ -113,6 +116,8 @@ end
 
 struct ReconstructionBuilder{N,D1,Nf}
     tiny::SVector{Nf,Float64}
+    mixed::Bool                               # n-cubes of different sizes are present
+    vface::Vector{Face{N}}                    # face on which a vertex lies
     cache::Dict{Face{N},Int}                  # face -> vertex index (0: no point)
     u::Vector{SVector{N,Float64}}             # vertices in grid coordinates
     vdim::Vector{Int8}                        # dimension of the face a vertex belongs to
@@ -126,6 +131,7 @@ function newvertex!(B::ReconstructionBuilder{N}, F::Face{N}, ξ) where {N}
 end
 function newvertex!(B::ReconstructionBuilder{N}, F::Face{N}, u::SVector{N,Float64}, ::Nothing) where {N}
     push!(B.u, u)
+    push!(B.vface, F)
     push!(B.vdim, Int8(facedim(F)))
     return length(B.u)
 end
@@ -139,6 +145,7 @@ function cornersknown(core::MDBM_Core{N}, F::Face{N}) where {N}
     return true
 end
 function isrefined(B::ReconstructionBuilder{N}, F::Face{N}) where {N}
+    B.mixed || return false
     any(d -> isfree(F, d) && F.level[d] >= MAXLEVEL - 1, 1:N) && return false
     fixed = ~Int(F.free)
     for b in 0:(1<<N)-1
@@ -299,34 +306,111 @@ Base.show(io::IO, R::Reconstruction{D1}) where {D1} =
     print(io, "Reconstruction: ", length(R.points), " points, ", length(R.simplices), " simplices of dimension ", D1 - 1)
 
 """
-    reconstruct(mdbm) -> Reconstruction
+    reconstruct(mdbm; clip = true) -> Reconstruction
 
-Simplicial approximation of the solution set of the equations built inside the bracketing
-n-cubes from the function values already computed (no new evaluation, no neighbour search).
-Constraints are not used: the simplices of an n-cube that is cut by a constraint boundary
-are not clipped. For a constraint-only problem the result is a mesh of the bracketing n-cubes.
+Simplicial approximation of the solution set built inside the bracketing n-cubes from the
+function values already computed (no new evaluation, no neighbour search).
+
+With `clip = true` the simplices are cut at the constraint boundaries: the constraint values
+are interpolated (multilinearly, from the corner values) to the points, and every simplex is
+cut where the linear interpolant of a constraint along its edges is zero, so that the
+reconstruction ends on `c = 0`. Points created by a cut have `facedim = -1`.
+For a constraint-only problem the result is a mesh of the feasible region.
 """
-reconstruct(m::MDBM_Problem) = reconstruct(m.core)
-function reconstruct(core::MDBM_Core{N,Nf}) where {N,Nf}
-    return _reconstruct(core, Val(N - Nf + 1))
+reconstruct(m::MDBM_Problem; kwargs...) = reconstruct(m.core; kwargs...)
+function reconstruct(core::MDBM_Core{N,Nf}; clip::Bool=true) where {N,Nf}
+    return _reconstruct(core, Val(N - Nf + 1), clip)
 end
-function _reconstruct(core::MDBM_Core{N,Nf}, ::Val{D1}) where {N,Nf,D1}
+function _reconstruct(core::MDBM_Core{N,Nf,Nc}, ::Val{D1}, clip::Bool) where {N,Nf,Nc,D1}
     scale = zero(SVector{Nf,Float64})
     for v in values(core.fcache)
         scale = max.(scale, abs.(v - core.flevel))
     end
-    B = ReconstructionBuilder{N,D1,Nf}(1e-12 * scale, Dict{Face{N},Int}(), SVector{N,Float64}[], Int8[], NTuple{D1,Int}[], Int[])
+    lo, hi = isempty(core.ncubes) ? (0, 0) : extrema(nc -> Int(maximum(nc.level)), core.ncubes)
+    B = ReconstructionBuilder{N,D1,Nf}(1e-12 * scale, lo != hi, Face{N}[], Dict{Face{N},Int}(), SVector{N,Float64}[], Int8[], NTuple{D1,Int}[], Int[])
+    sizehint!(B.cache, 4 * length(core.ncubes))
     buf = zero(MVector{D1,Int})
     tmp = Int[]
     tmp2 = Int[]
     # finer n-cubes first: their points on shared faces are adopted by the coarser n-cubes
-    order = sortperm(core.ncubes; by=nc -> -Int(maximum(nc.level)))
+    order = B.mixed ? sortperm(core.ncubes; by=nc -> -Int(maximum(nc.level))) : collect(eachindex(core.ncubes))
     for i in order
         core.fitted[i] || continue
         chains!(B, core, cubeface(core.ncubes[i]), buf, 1, i, tmp, tmp2)
     end
-    points = [ntuple(d -> axisvalue(core.axes[d], u[d]), Val(N)) for u in B.u]
-    return Reconstruction{D1,eltype(points)}(points, B.vdim, B.simplices, B.cube)
+    u, vdim, simplices, cube = B.u, B.vdim, B.simplices, B.cube
+    if clip && Nc > 0
+        simplices, cube = clipconstraints!(u, vdim, simplices, cube, core, B.vface)
+    end
+    points = [ntuple(d -> axisvalue(core.axes[d], x[d]), Val(N)) for x in u]
+    return Reconstruction{D1,eltype(points)}(points, vdim, simplices, cube)
+end
+
+"Multilinear interpolation of the constraint values from the corners of the face `F` to the grid coordinate `u`."
+function constraintat(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, F::Face{N}, u::SVector{N,Float64}) where {N,Nf,Nc,Nfc,NL,FT}
+    c = zero(SVector{Nc,FT})
+    fixed = ~Int(F.free)
+    for b in 0:(1<<N)-1
+        (b & fixed) == 0 || continue
+        w = one(FT)
+        for d in 1:N
+            isfree(F, d) || continue
+            t = (u[d] - F.corner[d]) / (UNIT >> F.level[d])
+            w *= ((b >> (d - 1)) & 1) == 1 ? t : 1 - t
+        end
+        c += w * cvalue(core, facecorner(F, b))
+    end
+    return c
+end
+
+"""
+Cut the simplices at the zero level of every constraint. A simplex with vertices on both sides
+is bisected at the zero of the linear interpolant on one of its sign-changing edges (the one
+with the smallest index pair, so that neighbouring simplices cut a common face in the same
+way), and the two parts are treated again; parts without a positive vertex are dropped.
+"""
+function clipconstraints!(u::Vector{SVector{N,Float64}}, vdim::Vector{Int8}, simplices::Vector{NTuple{D1,Int}}, cube::Vector{Int},
+    core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, vface::Vector{Face{N}}) where {N,Nf,Nc,Nfc,NL,FT,D1}
+    cv = [constraintat(core, vface[i], u[i]) for i in eachindex(u)]
+    stack = Tuple{NTuple{D1,Int},Int}[]
+    for l in 1:Nc
+        cuts = Dict{Tuple{Int,Int},Int}()
+        out = NTuple{D1,Int}[]
+        outcube = Int[]
+        append!(stack, zip(simplices, cube))
+        while !isempty(stack)
+            s, ic = pop!(stack)
+            npos = count(i -> cv[i][l] > 0, s)
+            nneg = count(i -> cv[i][l] < 0, s)
+            if nneg == 0
+                push!(out, s)
+                push!(outcube, ic)
+                continue
+            end
+            npos == 0 && continue
+            best = (typemax(Int), typemax(Int))
+            jp = jq = 0
+            for a in 1:D1, b in 1:D1
+                (cv[s[a]][l] > 0 && cv[s[b]][l] < 0) || continue
+                key = minmax(s[a], s[b])
+                if key < best
+                    best, jp, jq = key, a, b
+                end
+            end
+            m = get!(cuts, best) do
+                p, q = s[jp], s[jq]
+                t = cv[p][l] / (cv[p][l] - cv[q][l])
+                push!(u, u[p] + t * (u[q] - u[p]))
+                push!(cv, setindex(cv[p] + t * (cv[q] - cv[p]), zero(FT), l))
+                push!(vdim, Int8(-1))
+                length(u)
+            end
+            push!(stack, (Base.setindex(s, m, jq), ic))
+            push!(stack, (Base.setindex(s, m, jp), ic))
+        end
+        simplices, cube = out, outcube
+    end
+    return simplices, cube
 end
 
 """

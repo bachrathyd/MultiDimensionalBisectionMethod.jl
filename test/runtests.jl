@@ -321,7 +321,20 @@ end
             (a, b, c) = (R.points[s[1]], R.points[s[2]], R.points[s[3]])
             abs((b[1] - a[1]) * (c[2] - a[2]) - (c[1] - a[1]) * (b[2] - a[2])) / 2
         end
-        @test pi < area < 1.1 * pi                                 # boundary cubes are not clipped
+        @test abs(area - pi) < 2e-3 * pi                           # cut at the constraint boundary
+        @test all(i -> abs(hypot(R.points[i]...) - 1) < 2e-3, unique(Iterators.flatten(boundaryfacets(R))))
+        Ru = reconstruct(md; clip=false)
+        @test euler(Ru) == 1 && count(==(-1), Ru.facedim) == 0
+    end
+    @testset "a curve ends on the constraint boundary" begin
+        m = solve!(MDBM_Problem((x, y) -> x^2 + y^2 - 4.0, [-5.0:2.5:5.0, -5.0:2.0:5.0]; constraint=(x, y) -> x - y), 6; verbosity=0)
+        R = reconstruct(m)
+        ends = [R.points[e[1]] for e in boundaryfacets(R)]
+        @test length(ends) == 2
+        @test all(p -> abs(p[1] - p[2]) < 1e-9 && abs(hypot(p...) - 2) < 1e-3, ends)
+        @test all(p -> p[1] - p[2] > -1e-12, R.points[unique(Iterators.flatten(R.simplices))])
+        @test maximum(degrees(R)) == 2
+        @test count(==(-1), R.facedim) == 2
     end
 end
 

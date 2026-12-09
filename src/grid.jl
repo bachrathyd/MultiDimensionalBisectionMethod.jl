@@ -58,6 +58,8 @@ struct NCube{N}
     corner::NTuple{N,Int64}
     level::NTuple{N,Int8}
 end
+Base.hash(nc::NCube, h::UInt) = hash(nc.level, hash(nc.corner, h))
+Base.:(==)(a::NCube{N}, b::NCube{N}) where {N} = a.corner == b.corner && a.level == b.level
 @inline cubesize(nc::NCube{N}) where {N} = ntuple(d -> UNIT >> nc.level[d], Val(N))
 "Key of corner `b` (bit `d-1` of `b` set: upper side along axis `d`)."
 @inline function cornerkey(nc::NCube{N}, b::Integer) where {N}

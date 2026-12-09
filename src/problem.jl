@@ -173,13 +173,16 @@ function Base.show(io::IO, m::MDBM_Problem{N,Nf,Nc}) where {N,Nf,Nc}
 end
 
 """
-    axesextend!(mdbm, axis; prepend = [], append = [])
+    axesextend!(mdbm, axis; prepend = [], append = [], initialcubes = true)
 
 Extend the examined range along the parameter `axis` (index or name) by new grid ticks before
-and/or after the present ones. Everything computed so far is kept; the new initial n-cubes
-are added unevaluated, so continue with `solve!` or `interpolate!` / `checkneighbour!`.
+and/or after the present ones. Everything computed so far is kept.
+
+With `initialcubes = true` the n-cubes of the new part of the initial grid are added
+unevaluated; continue with `solve!`. With `initialcubes = false` nothing is added: use it
+to follow the known part of the solution into the new range with `checkneighbour!`.
 """
-function axesextend!(m::MDBM_Problem{N}, axis; prepend=(), append=()) where {N}
+function axesextend!(m::MDBM_Problem{N}, axis; prepend=(), append=(), initialcubes::Bool=true) where {N}
     core = m.core
     d = axis isa Integer ? Int(axis) : findfirst(a -> a.name == Symbol(axis), core.axes)
     (d !== nothing && 1 <= d <= N) || throw(ArgumentError("no axis $axis"))
@@ -211,6 +214,7 @@ function axesextend!(m::MDBM_Problem{N}, axis; prepend=(), append=()) where {N}
     end
     empty!(ax.ticks)
     append!(ax.ticks, new)
+    initialcubes || return m
     blank = blankdata(core)
     newcells = vcat(collect(0:np-1), collect(np+oldcells:ncells(ax)-1))
     ranges = ntuple(k -> k == d ? newcells : collect(0:ncells(core.axes[k])-1), N)

@@ -233,7 +233,29 @@ function fitcube(m::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N
             added = true
         end
         if added
+            basemask = equationmask(fbar, G, Val(Nf))
             ok, ξ, Ghat, A = minnormpoint(G, fbar, mask)
+            if Nf == 0 && !(ok && norm(ξ, opt.normp) < 1 + opt.ncubetolerance)
+                # Constraint-only problem, several boundaries in one n-cube, and their common point is
+                # not in it. The n-cube still contains a part of the region and must not be dropped:
+                # pin one boundary only (the first whose point is acceptable), or none.
+                found = false
+                for j in 1:Nfc
+                    (mask[j] && !basemask[j]) || continue
+                    m1 = setindex(basemask, true, j)
+                    ok1, ξ1, Ghat1, A1 = minnormpoint(G, fbar, m1)
+                    if ok1 && norm(ξ1, opt.normp) < 1 + opt.ncubetolerance
+                        mask, ok, ξ, Ghat, A = m1, ok1, ξ1, Ghat1, A1
+                        found = true
+                        break
+                    end
+                end
+                if !found
+                    mask = basemask
+                    ok, ξ, Ghat, A = minnormpoint(G, fbar, mask)
+                end
+                nactive = count(mask)
+            end
         end
     end
 

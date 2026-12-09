@@ -68,10 +68,10 @@ function checkneighbour!(m::MDBM_Problem{N,Nf,Nc,Nfc,NL,FT}, opt::FitOptions; ne
     maxiteration::Integer=0) where {N,Nf,Nc,Nfc,NL,FT}
     neighbourmode in (:signchange, :facing, :all) || throw(ArgumentError("unknown neighbour mode $neighbourmode"))
     core = m.core
-    active = Set(core.ncubes)
-    occupied = Set{NCube{N}}()          # every ancestor of a current cube
-    addancestors!(occupied, core.ncubes)
     front = core.ncubes[core.fitted]
+    active = Set(front)                 # n-cubes that have not been evaluated yet do not block the search
+    occupied = Set{NCube{N}}()          # every ancestor of a current cube
+    addancestors!(occupied, front)
     blank = blankdata(core)
     added = 0
     it = 0

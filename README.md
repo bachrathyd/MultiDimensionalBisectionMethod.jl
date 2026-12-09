@@ -1,218 +1,130 @@
-# MDBM.jl
+# MultiDimensionalBisectionMethod.jl
 
 [![Powered by NumFOCUS](https://img.shields.io/badge/powered%20by-NumFOCUS-orange.svg?style=flat&colorA=E1523D&colorB=007D8A)](http://numfocus.org)
 
-Multi-Dimensional Bisection Method (MDBM) is an efficient and robust root-finding algorithm, which can be used to determine whole high-dimensional submanifolds (points, curves, surfaces…) of the roots of implicit non-linear equation systems, especially in cases, where the number of unknowns surpasses the number of equations.
+The Multi-Dimensional Bisection Method (MDBM) finds the whole solution set — curves, surfaces, regions — of a system of nonlinear equations with constraints,
 
-<a href="https://www.codecogs.com/eqnedit.php?latex=f_i(x_j)=0&space;\quad&space;i=1...k&space;\quad&space;j=1...l,&space;\quad&space;k&space;\leq&space;l" target="_blank"><img src="https://latex.codecogs.com/gif.latex?f_i(x_j)=0&space;\quad&space;i=1...k&space;\quad&space;j=1...l,&space;\quad&space;k&space;\leq&space;l" title="f_i(x_j)=0 \quad i=1...k \quad j=1...l, \quad k \leq l" /></a>
+    f(x) = 0,   c(x) ≥ 0,     x ∈ ℝⁿ,  f: ℝⁿ → ℝᵐ,  m ≤ n,
 
-This type of problems can be found in many different field of science, just to mention a few:
-- differential geometry (isolines, isosurfaces in higher dimensions)
-- analysis of linkages (mechanical: workspace of robots)
-- stability computation, stabilyzability diagrams
+inside a box of the parameter space. It needs only function values: `f` may be an iteration, an eigenvalue computation, a simulation or measured data. It refines the n-cubes that bracket the solution and evaluates the function along the solution only.
 
+> This branch (`v1`) is the rewrite of [MDBM.jl](https://github.com/bachrathyd/MDBM.jl) v0.2 under the new name. It is not registered yet. `import MultiDimensionalBisectionMethod as MDBM` keeps the short name.
 
-This method is an alternative to the contour plot or to isosurfaces in higher dimension, however, it has as the advantage of being able to handle multiple functions at once. <br>
-In addition, it uses far less function evaluation than the brute-force approach, making it much faster and more memory efficient, especially for complex tasks.
+**Intended for** functions that are expensive to evaluate, solution sets of dimension 1–2 (curves, surfaces; also regions), and up to about 5–6 parameters.
+**Not intended for** isolated points in many dimensions (use Newton-type or swarm methods) or curves in very high-dimensional spaces (use continuation).
+It detects **sign changes**: a jump or a pole (1/x at 0) is found like a root.
 
+## Installation
 
-## Introduction
+```julia
+using Pkg
+Pkg.add(url = "https://github.com/bachrathyd/MDBM.jl", rev = "v1")
+```
 
-The bisection method - or the so-called interval halving method - is one of the simplest root-finding algorithms which is used to find zeros of continuous non-linear functions.
-This method is very robust and it always tends to the solution if the signs of the function values are different at the borders of the chosen initial interval.
+## Quick start
 
-Geometrically, root-finding algorithms of __f__(__x__)=0 find one intersection point of the graph of the function with the axis of the independent variable.
-In many applications, this 1-dimensional intersection problem must be extended to higher dimensions, e.g.: intersections of surfaces in a 3D space (volume), which can be described as a system on non-linear implicit equations. In higher dimensions, the existence of multiple solutions becomes very important, since the intersection of two surfaces can create multiple intersection curves.
+```julia
+import MultiDimensionalBisectionMethod as MDBM
 
-MDBM algorithm can handle:
-* multiple solutions
-* arbitrary number of variable (typically: 3-6)
-* arbitrary number of implicit equations
-* multiple constraints in the parameter space
-* degenerated functions
+f(x, y) = x^2 + y^2 - 4.0          # circle of radius 2
+c(x, y) = x - y                    # only where x - y >= 0
 
-while providing the gradients of the equations for the roots by means of first order interpolation (and convergence rate).
+problem = MDBM.MDBM_Problem(f, (:x => [-5, -2.5, 0, 2.5, 5], :y => -5:2:5); constraint = c)
+MDBM.solve!(problem, 5)            # 5 halvings of the cube size
+
+x, y  = MDBM.getinterpolatedsolution(problem)   # one point per bracketing n-cube
+curve = MDBM.reconstruct(problem)               # line segments, cut at the constraint boundary
+```
+
+626 evaluations of `f` instead of 20 769 on the full grid of the same resolution.
+
+Plotting — with Makie (`using GLMakie` for interactive windows, or `CairoMakie`):
+
+```julia
+using GLMakie
+fig, ax, _ = MDBM.mdbmplot(problem; cubes = true, evaluated = true, color = :red)
+MDBM.mdbmplot!(ax, curve; color = :black)
+```
+
+or with Plots.jl: `plot(problem)`, `plot!(curve)`, `plot!(MDBM.CubeOutlines(problem))`, `plot!(MDBM.EvaluatedPoints(problem))`.
+
+![method](paper/figures/out/fig_method_circle.png)
+
+## What it does
+
+| | |
+|---|---|
+| Several equations | `f` returns a tuple: two equations in 3 parameters give a curve |
+| Constraints | `constraint = c` (number or tuple); the solution ends exactly on `c = 0` |
+| Regions | `f = nothing`: the region `c ≥ 0`, refined at its boundary only |
+| Ordered constraints | `constraint = (cheap, expensive)`: later ones are evaluated only where the earlier ones do not rule the n-cube out |
+| Side data | `sidedata = s`: `s(x...)` stored at the feasible grid points only |
+| Adaptive refinement | `solve!(p, 80; abstol = 1e-4, refinementratio = 0.5)`: small n-cubes only where needed |
+| Lost parts | neighbour check (`neighbourcheck`, `neighbourmode`), also usable as a continuation from a known piece |
+| Reconstruction | `reconstruct(p)`: segments / triangles built inside the n-cubes, gap-free also for mixed cube sizes |
+| Non-smooth functions | `interpolationorder = 0` uses sign changes only |
+| Cost control | `predictstep(p)`, `timelimit`, `evaluationlimit`: the next step is predicted from the running box-counting dimension |
+| Batched evaluation | threaded by default; `vectorized = fv` hands all new points of a step to one call (GPU, cluster) |
+| Axes | non-uniform grids, periodic parameters, vector-valued ticks, `axesextend!` |
+
+![adaptive](paper/figures/out/fig_adaptive_curve.png)
+
+![side data](paper/figures/out/fig_sidedata.png)
+
+## Examples
+
+Runnable scripts in [examples/](examples):
+
+| File | Topic |
+|---|---|
+| `01_quickstart_curve_2D.jl` | curve with a constraint, points, reconstruction, plot |
+| `02_surface_and_curve_3D.jl` | spheres and their intersection curve |
+| `03_adaptive_refinement.jl` | tolerance-driven refinement compared with uniform |
+| `04_constraint_region.jl` | region bounded by two constraints, ordered evaluation |
+| `05_nonsmooth_mandelbrot.jl` | iteration-based function, step prediction, evaluation budget |
+| `06_periodic_and_vector_axes.jl` | cyclic parameter, parameter running along a polygon |
+| `07_continuation_and_range_extension.jl` | step-by-step use, extending the range, continuation |
+| `08_vectorized_evaluation.jl` | one call per step |
+| `sidedata_delayed_oscillator.jl` | stability region of a delayed oscillator with the response amplitude as side data |
+
+Measured results with figures: [paper/results.md](paper/results.md).
+
+## Main functions
+
+```julia
+MDBM_Problem(f, axes; constraint, sidedata, vectorized, Nf, Nc, contour_level_f, contour_level_c)
+solve!(problem, steps; interpolationorder, abstol, refinementratio, selection, neighbourcheck, neighbourmode,
+       timelimit, evaluationlimit, verbosity, ...)
+interpolate!, refine!, checkneighbour!           # the steps of solve!, callable one by one
+getinterpolatedsolution, getinterpolatedgradient, getevaluatedpoints, getevaluatedfunctionvalues
+getcubeerror, getcubelevel, getsidedata, predictstep
+reconstruct, boundaryfacets, connect, triangulation
+axesextend!, recreate                            # extend the range; new contour level on the same evaluations
+```
+
+Every function has a docstring (`?MDBM.solve!`).
+
+Thread safety: without `vectorized`, `f`, the constraints and the side-data function are called from several threads when Julia runs with more than one thread; they must not share work arrays.
+
+## Changes from MDBM.jl v0.2
+
+- `Axis` is `GridAxis` (no clash with Makie); axes can be given as `:name => ticks`.
+- `mdbm.ncubes[i]` holds only the integer position; results are read with the `get…` functions.
+- `checkneighbourNum` is `neighbourcheck = :end | :every | :never`; the neighbour mode is a keyword.
+- `interpsubcubesolution!` / `extract_paths` are replaced by `reconstruct`.
+- Constraints: a point is forced onto `c = 0` only if the unconstrained point is infeasible.
+- Same results as v0.2.2 for unconstrained problems (checked in the tests), 10–50 times less overhead.
 
 ## Citing
-The software in this ecosystem was developed as part of academic research. If you use the MDBM.jl package as part of your research, teaching, or other work, I would be grateful if you could cite my corresponding publication: <https://pp.bme.hu/me/article/view/1236/640>
 
+If you use this package, please cite
 
-## Web:
-<https://www.mm.bme.hu/~bachrathy/research_EN.html>
+> D. Bachrathy, G. Stépán: Bisection method in higher dimensions and the efficiency number. *Periodica Polytechnica Mechanical Engineering* 56(2), 81–86, 2012. doi:[10.3311/pp.me.2012-2.01](https://doi.org/10.3311/pp.me.2012-2.01)
 
-# Quick start
+A paper on the adaptive version is in preparation.
 
-Preparation
-```julia
-using MDBM
-
-using PyPlot;
-pygui(true);
-```
-## Example 1
-Computation of a circle section defined by the implicit equation `foo(x,y) == 0` and by the constraint `c(x,y) > 0`
-```julia
-function foo(x,y)
-    x^2.0+y^2.0-2.0^2.0
-end
-function c(x,y) #only the c>0 domain is analysed
-    x-y
-end
-
-ax1=Axis([-5,-2.5,0,2.5,5],"x") # initial grid in x direction
-ax2=Axis(-5:2:5.0,"y") # initial grid in y direction
-
-mymdbm=MDBM_Problem(foo,[ax1,ax2],constraint=c)
-iteration=5 #number of refinements (resolution doubling)
-solve!(mymdbm,iteration)
-
-
-#points where the function foo was evaluated
-x_eval,y_eval=getevaluatedpoints(mymdbm)
-
-#interpolated points of the solution (approximately where foo(x,y) == 0 and c(x,y)>0)
-x_sol,y_sol=getinterpolatedsolution(mymdbm)
-
-fig = figure(1);clf()
-scatter(x_eval,y_eval,s=5)
-scatter(x_sol,y_sol,s=5)
-```
-<img src="assets/circe_2D_points.png"
-     alt="solution "/>
-
-Perform the line connection
-```julia
-myDT1=connect(mymdbm);
-for i in 1:length(myDT1)
-    dt=myDT1[i]
-    P1=getinterpolatedsolution(mymdbm.ncubes[dt[1]],mymdbm)
-    P2=getinterpolatedsolution(mymdbm.ncubes[dt[2]],mymdbm)
-    plot([P1[1],P2[1]],[P1[2],P2[2]], color="k")
-end
-```
-
-<img src="assets/circe_2D_line.png"
-     alt="solution "/>
-
-## Example 2
-Intersection of two sphere in 3D
-```julia
-using LinearAlgebra
-
-axes=[-2:2,-2:2,-2:2]
-
-fig = figure(3);clf()
-
-
-#Sphere1
-fS1(x...) = norm(x,2.0)-1
-
-Sphere1mdbm=MDBM_Problem(fS1,axes)
-solve!(Sphere1mdbm,4)
-a_sol,b_sol,c_sol=getinterpolatedsolution(Sphere1mdbm)
-plot3D(a_sol,b_sol,c_sol,linestyle="", marker=".", markersize=1);
-
-
-#Sphere2
-fS2(x...) = norm(x .- 0.5, 2.0) -1.0
-
-Sphere2mdbm=MDBM_Problem(fS2,axes)
-solve!(Sphere2mdbm,4)
-a_sol,b_sol,c_sol=getinterpolatedsolution(Sphere2mdbm)
-plot3D(a_sol,b_sol,c_sol,linestyle="", marker=".", markersize=1);
-
-#Intersection
-fS12(x...) = (fS1(x...), fS2(x...))
-
-Intersectmdbm=MDBM_Problem(fS12,axes)
-solve!(Intersectmdbm,6)
-a_sol,b_sol,c_sol=getinterpolatedsolution(Intersectmdbm)
-plot3D(a_sol,b_sol,c_sol,color="k",linestyle="", marker=".", markersize=2);
-
-```
-
-<img src="assets/sphere_intersection.png"
-     alt="solution "/>
-
-## Example 3
-Mandelbrot set (example for a non-smooth problem)
-
-```julia
-function mandelbrot(x,y)    
-    c=x+y*im
-    z=Complex(zero(c))
-    k=0
-    maxiteration=1000
-    while (k<maxiteration && abs(z)<4)
-            z=z^2+c
-            k=k+1
-        end
-    return abs(z)-2
-end
-
-Mandelbrotmdbm=MDBM_Problem(mandelbrot,[-5:2,-2:2])
-solve!(Mandelbrotmdbm,9)
-a_sol,b_sol=getinterpolatedsolution(Mandelbrotmdbm)
-fig = figure(3);clf()
-plot(a_sol,b_sol,linestyle="", marker=".", markersize=1)
-```
-<img src="assets/Mandelbrot.png"
-     alt="solution "/>
-
-## Example 4: vectorized (batched) evaluation, e.g. on a GPU
-Every stage of the method -- the initial grid, each refinement and each neighbour
-check -- first collects all the new points it needs and evaluates them together.
-By default these points are evaluated by calling `f` in a threaded loop. With the
-keyword `vectorized` you can hand the whole batch to a function of your own,
-which is called **once per stage**: a GPU kernel launch, a vectorized
-(SIMD/BLAS) routine, a cluster job, ...
-
-```julia
-using MDBM
-
-f(x, y) = x^2 + y^2 - 2.0^2                    # still required (see below)
-
-# all new points of a stage at once: a Vector of tuples (x, y),
-# sorted, without duplicates, none of them evaluated before
-fv(points) = [x^2 + y^2 - 2.0^2 for (x, y) in points]
-
-mymdbm = MDBM_Problem(f, [-3.0:3.0, -3.0:3.0]; vectorized = fv)
-solve!(mymdbm, 5)
-x_sol, y_sol = getinterpolatedsolution(mymdbm)
-```
-
-Rules:
-- `fv(points)` must return a vector of the same length, with the values `f` would
-  return at the same points (same type, e.g. a number or an `SVector` for several
-  functions).
-- `f` is still needed: it fixes the number and type of the function values and is
-  used for the occasional single-point call, so it must agree with `fv`.
-- It requires memoization (`memoization = true`, the default). A `constraint`, if
-  given, is still evaluated point by point.
-- The solution is identical to the scalar evaluation (tested).
-
-Thread safety of the default evaluation: without `vectorized`, the batch is
-evaluated with `Threads.@threads`, so `f` is called from several threads at the
-same time when Julia runs with more than one thread. `f` must then be thread-safe.
-A shared, preallocated work array or a global cache inside `f` causes a data race
-that turns good points into wrong ones at random places. Fix it by allocating per
-call or per thread, or by running Julia with one thread. With `vectorized`, MDBM
-itself calls `fv` from a single task.
-
-## History
-
-I am an assistant professor at the Budapest University of Technology and Economics, at the Faculty of Mechanical Engineering, the Department of Applied Mechanics.
-During my studies and research, I have to determine stability charts of models described by delayed differential equations, which are typically formed as a "3 parameter / 2 implicit equation" problem. I have faced the difficulty that there is no applicable solution in any available software (e.g.: Mathematica, Matlab,...) which could easily be used in engineering problems.
-Due to this reason, I have started to develop the Multi-Dimensional Bisection Method since 2006 in Matlab, and I have been improving it since, by adding new features from time to time.  
-I hope that others also find this package a useful tool in their work.
-
-Best regards,
-Dr. Daniel Bachrathy
-
-#
+Dr. Daniel Bachrathy, Department of Applied Mechanics, Budapest University of Technology and Economics — <https://www.mm.bme.hu/~bachrathy/research_EN.html>
 
 ![NumFOCUS logo](assets/numfocus-logo.png)
 
-MDBM is a fiscally sponsored project of [NumFOCUS](https://numfocus.org), a
-nonprofit dedicated to supporting the open source scientific computing
-community.
+MDBM is a fiscally sponsored project of [NumFOCUS](https://numfocus.org), a nonprofit dedicated to supporting the open source scientific computing community.

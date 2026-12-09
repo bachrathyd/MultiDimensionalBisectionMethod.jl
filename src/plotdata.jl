@@ -101,6 +101,9 @@ end
 @recipe function f(R::Reconstruction{2}; dims=nothing)
     seriestype --> :path
     label --> ""
+    d = _dims(_npar(R), dims)
+    xguide --> string(R.names[d[1]])
+    yguide --> string(R.names[d[2]])
     linecoordinates(R; dims=dims)
 end
 

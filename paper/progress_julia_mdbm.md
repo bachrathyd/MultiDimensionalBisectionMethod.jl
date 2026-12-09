@@ -189,3 +189,29 @@ P7 reconstruction (`src/reconstruct.jl`, `reconstruct`, `boundaryfacets`)
 - Tests: 158, all pass.
 
 Not done in P7: clipping of the simplices by pinned constraints (constraint-only disc area 3.32 instead of π); E3 (neighbour graph across levels) only checked for isolated cubes; a part of the solution set that crosses no lowest face of its cube is not represented; speed.
+
+## 2026-12-09 — constraints in the reconstruction, plotting, prediction, range extension, examples (branch `v1`, pushed)
+
+See [results.md](results.md) for figures; section numbers below refer to it.
+
+Implemented
+- Reconstruction cut at constraint boundaries (`clipconstraints!`), R6. Disc area 3.1399 (π) at tolerance 1e-3.
+- Reconstruction 3× faster: explicit `hash`/`==` for `NCube` and `Face` (the default struct hash goes through `objectid`), and the coarse–fine checks are skipped on uniform meshes (a wrong `init` had kept them on). Sphere, 5 steps: 0.18 s (was 0.42–0.55 s); neighbour graph 0.036 s. R10.
+- Interior cubes of constraint-only problems are not refined (nothing is fitted in them): disc 596 cubes instead of 2 372.
+- Plotting: `src/plotdata.jl` (RecipesBase recipes for Plots.jl; `linecoordinates`, `cubeoutlines`, `EvaluatedPoints`, `CubeOutlines`) and the Makie extension `ext/MDBMMakieExt.jl` (`mdbmplot`, `mdbmplot!`).
+- `predictstep`, per-step summaries `mdbm.steps`, `timelimit` / `evaluationlimit` in `solve!`, R12.
+- `axesextend!` (with `initialcubes = false` for continuation), R13.
+- Bug fixed: a cube in which two constraint boundaries meet was dropped when their common point lay outside it (notch in the region), R7.
+- Bug fixed: unevaluated coarse cubes blocked the neighbour check after a range extension.
+- Examples: 9 scripts in the new API; 35 old scripts moved to `examples/legacy_v0.2/`. README rewritten.
+- Tests: 197, all pass. Package precompilation 27–36 s.
+
+Measured
+- Neighbour graph on the adaptive peak curve (R9): sign-change mode gives one clean polyline through 715 of the 936 cubes and leaves 221 cubes unconnected; touching mode connects all but has 385 points with more than two lines.
+- Step prediction (R12): evaluations within 2–3 % from step 4 on for circle, sphere and the Mandelbrot boundary; the rule 2^(n−m) is 12 % low on the Mandelbrot boundary at step 9. Time predictions scatter for cheap functions.
+
+Not done
+- Order-2 interpolation, dense start / automatic strategy, predictive refinement, Bézier rendering, neighbour-consistency indicator, non-memoized mode, swept-domain wrapper.
+- Reconstruction across a periodic seam; cut at constraints tested in 2D only.
+- GLMakie not run (no display in this session); Plots.jl recipes tested through RecipesBase only.
+- Documenter pages (`docs/`) not updated.

@@ -301,6 +301,8 @@ struct Reconstruction{D1,PT}
     facedim::Vector{Int8}
     simplices::Vector{NTuple{D1,Int}}
     cube::Vector{Int}
+    "names of the parameters (axis labels)"
+    names::Vector{Symbol}
 end
 Base.show(io::IO, R::Reconstruction{D1}) where {D1} =
     print(io, "Reconstruction: ", length(R.points), " points, ", length(R.simplices), " simplices of dimension ", D1 - 1)
@@ -343,7 +345,7 @@ function _reconstruct(core::MDBM_Core{N,Nf,Nc}, ::Val{D1}, clip::Bool) where {N,
         simplices, cube = clipconstraints!(u, vdim, simplices, cube, core, B.vface)
     end
     points = [ntuple(d -> axisvalue(core.axes[d], x[d]), Val(N)) for x in u]
-    return Reconstruction{D1,eltype(points)}(points, vdim, simplices, cube)
+    return Reconstruction{D1,eltype(points)}(points, vdim, simplices, cube, Symbol[ax.name for ax in core.axes])
 end
 
 "Multilinear interpolation of the constraint values from the corners of the face `F` to the grid coordinate `u`."

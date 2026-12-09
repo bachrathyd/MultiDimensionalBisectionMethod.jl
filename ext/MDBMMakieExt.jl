@@ -22,7 +22,7 @@ end
 _n(m::MDBM_Problem) = length(m.axes)
 _n(R::MDBM.Reconstruction) = MDBM._npar(R)
 _names(m::MDBM_Problem, d) = map(k -> string(m.axes[k].name), d)
-_names(::MDBM.Reconstruction, d) = map(k -> "x$k", d)
+_names(R::MDBM.Reconstruction, d) = map(k -> string(R.names[k]), d)
 
 # interpolated points of the problem; optionally evaluated points and cube outlines
 function mdbmplot!(ax, m::MDBM_Problem; dims=nothing, evaluated::Bool=false, cubes::Bool=false, markersize=4, kwargs...)

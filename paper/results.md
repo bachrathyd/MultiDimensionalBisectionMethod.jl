@@ -139,10 +139,10 @@ MDBM.solve!(problem, 40; refinementratio = 0.5, abstol = 2e-3, selection = :coun
 ```
 
 - `gain_limit` = 1.2 − |b| (cheap), `stability` = 1 − spectral radius of the semi-discretized monodromy matrix (26 × 26 eigenvalue problem, 24 steps per delay), `amplitude` = 1/|D(iΩ)|.
-- Result: 704 cubes; gain limit evaluated at 1 467 points, stability at 1 416, amplitude at 661 points — only where both constraints hold. The dots are the stored amplitudes; the black line is the boundary of the cut reconstruction; the resonance at δ ≈ Ω² = 1.69 shows as the red dots.
+- Result: 704 cubes; gain limit evaluated at 1 471 points, stability at 1 419, amplitude at 661 points — only where both constraints hold. The dots are the stored amplitudes; the black line is the boundary of the cut reconstruction; the resonance at δ ≈ Ω² = 1.69 shows as the red dots.
 - Discretization: 24 steps per delay period (zeroth-order semi-discretization); the chart was not re-computed with more steps, so the boundary carries that discretization error.
-- Ordered constraints save little here (51 of 1 467 stability evaluations) because the initial grid is coarse. Measured separately ([benchmarks/staged_constraints.jl](benchmarks/staged_constraints.jl)): 1–8 % with an initial step of 0.5, 25–38 % with steps 0.1 and 0.02 — the saving is the part of the initial grid outside the cheap constraint, which is what makes a fine initial grid affordable for small closed curves.
-- Visible flaw: a small notch at the upper right corner (δ ≈ 4.7, b ≈ 1.0), where the gain limit meets the stability boundary. Not yet examined.
+- Ordered constraints save little here (52 of 1 471 stability evaluations) because the initial grid is coarse. Measured separately ([benchmarks/staged_constraints.jl](benchmarks/staged_constraints.jl)): 1–8 % with an initial step of 0.5, 25–38 % with steps 0.1 and 0.02 — the saving is the part of the initial grid outside the cheap constraint, which is what makes a fine initial grid affordable for small closed curves.
+- Bug found through this figure and fixed: where two constraint boundaries meet (upper right corner, δ ≈ 4.7, b ≈ 1.0) a cube was dropped when the common point of the two boundaries lay outside it, leaving a notch in the region. Such a cube is now kept with one boundary pinned, or none. Test: "region bounded by two constraints: no hole where the boundaries meet" (area within 0.2 % of a fine-grid reference, one piece without a hole); see also [examples/04_constraint_region.jl](../examples/04_constraint_region.jl).
 
 Code: `evaluate_side!`, staged loop in `stage!` in [src/stage.jl](../src/stage.jl); `getsidedata` in [src/output.jl](../src/output.jl). Test: "ordered constraint functions and side data".
 
@@ -197,11 +197,11 @@ Same results as MDBM.jl v0.2.2 (cubes, evaluations, errors, edges identical in e
 ## R11. Open points
 
 - Cut of the reconstruction at constraints: implemented and tested in 2D; not yet tested on a surface in 3D with a constraint.
-- Corner notch where two constraints meet (R7).
 - A part of the solution that crosses no edge of its cube (a small closed curve inside one cube) is found by the cube points but not drawn by the reconstruction.
 - Not implemented yet: order-2 interpolation, dense start / automatic strategy for cheap functions, predictive refinement, Bézier rendering, neighbour-consistency indicator, a non-memoized mode.
 - Plotting: Plots.jl recipes and the Makie extension exist ([src/plotdata.jl](../src/plotdata.jl), [ext/MDBMMakieExt.jl](../ext/MDBMMakieExt.jl)); all figures here use the Makie extension with CairoMakie. GLMakie was not run in this session (no display), and Plots.jl recipes are tested only through `RecipesBase`, not by rendering.
-- `examples/` still contains the old-API scripts except the new side-data example.
+- Examples: nine scripts in the new API in [examples/](../examples) (all run in this session; five also with their plots through CairoMakie). The 35 old-API scripts are in `examples/legacy_v0.2/` and are not ported.
+- Periodic axis: the neighbour check and `connect` wrap around; the reconstruction does not join the two sides of the seam (a closed curve in polar coordinates comes out as one open polyline whose two ends lie on the seam).
 
 ---
 

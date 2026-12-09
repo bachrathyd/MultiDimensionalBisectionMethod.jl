@@ -106,6 +106,23 @@ end
         @test count(i -> abs(y[i]) < 1e-9 && x[i] > 0.1, eachindex(x)) > 5      # pinned to y = 0
         @test count(i -> abs(x[i]) < 1e-9 && abs(y[i]) < 1e-9, eachindex(x)) >= 2   # (0, 0, ±2)
     end
+    @testset "region bounded by two constraints: no hole where the boundaries meet" begin
+        c1(x, y) = 1.5^2 - (x^2 + y^2)
+        c2(x, y) = 1.2 + 0.6 * cos(3 * atan(y, x)) - hypot(x, y)
+        m = solve!(MDBM_Problem(nothing, (:x => -2:0.1:2, :y => -2:0.1:2); constraint=(c1, c2)), 40; verbosity=0,
+            refinementratio=0.5, abstol=1e-3, selection=:count)
+        R = reconstruct(m)
+        area = sum(R.simplices) do s
+            (a, b, c) = (R.points[s[1]], R.points[s[2]], R.points[s[3]])
+            abs((b[1] - a[1]) * (c[2] - a[2]) - (c[1] - a[1]) * (b[2] - a[2])) / 2
+        end
+        # reference by a fine midpoint rule (cell 0.002)
+        ref = count(((x, y),) -> c1(x, y) >= 0 && c2(x, y) >= 0, Iterators.product(-1.999:0.002:2, -1.999:0.002:2)) * 0.002^2
+        @test abs(area - ref) < 2e-3 * ref
+        V = length(unique(Iterators.flatten(R.simplices)))
+        E = length(Set(minmax(s[a], s[b]) for s in R.simplices for (a, b) in ((1, 2), (1, 3), (2, 3))))
+        @test V - E + length(R.simplices) == 1               # one piece without a hole
+    end
     @testset "constraint-only problem" begin
         m = solve!(MDBM_Problem(nothing, ax2; constraint=(x, y) -> 1 - x^2 - y^2), 5; verbosity=0,
             refinementratio=0.5, abstol=1e-3)
@@ -397,6 +414,22 @@ end
     @test minimum(x) < -1.9 && maximum(x) > 1.9
     @test maximum(abs.(hypot.(x, y) .- 2)) < 2e-3
     @test isempty(setdiff(Set(nc for nc in small.ncubes if maximum(nc.level) == 6), Set(full.ncubes)))
+    # continuation into the new range instead of refining its coarse cells
+    g(x, y) = (x^2 + y^2)^2 - 4 * (x^2 - y^2)                  # lemniscate
+    w = MDBM_Problem(g, (:x => 0.5:0.5:1.5, :y => -0.5:0.5:0.5))
+    interpolate!(w)
+    for _ in 1:4
+        refine!(w)
+        interpolate!(w)
+    end
+    n0, e0 = length(w.ncubes), length(w.fcache)
+    axesextend!(w, :x; prepend=-2.5:0.5:0.0, append=2.0:0.5:2.5, initialcubes=false)
+    axesextend!(w, :y; prepend=-1.5:0.5:-1.0, append=1.0:0.5:1.5, initialcubes=false)
+    @test length(w.ncubes) == n0
+    @test checkneighbour!(w; neighbourmode=:facing) > 5 * n0
+    xw, yw = getinterpolatedsolution(w)
+    @test minimum(xw) < -1.9 && maximum(xw) > 1.9              # both loops, through the crossing at the origin
+    @test length(w.fcache) - e0 < 0.25 * (10 * 16 + 1) * (6 * 16 + 1)   # far fewer points than the fine grid
     @test_throws ArgumentError axesextend!(small, :x; append=[0.5])
     @test_throws ArgumentError axesextend!(small, :z; append=[9.0])
 end

@@ -448,9 +448,7 @@ function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,
         U = SMatrix{N,N,FT}(opt.errorfactor)
         errorestimates(G, fbar, ss, errmask, ξ, Ghat, A, parent, seed, half, transpose(U) \ (G ./ half), norm, dx -> norm(U * dx))
     else
-        x = physicalpoint(m, nc, ξ)
-        measure = dx -> FT(metric(dx, x))::FT
-        errorestimates(G, fbar, ss, errmask, ξ, Ghat, A, parent, seed, half, G ./ half, measure, measure)
+        usermetricestimates(m, nc, metric, G, fbar, ss, errmask, ξ, Ghat, A, parent, seed, half)
     end
     ind = opt.errorindicator
     err = ind === :model ? e_mod : ind === :parent ? e_par : ind === :residual ? e_res : max(e_mod, e_par, e_res)
@@ -462,6 +460,14 @@ function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,
     nactive == 0 && (err = zero(FT))
     p = opt.interpolationorder == 0 ? closestfeasible(G, fbar, zero(SVector{Nfc,Bool}), Val(Nf))[2] : ξ
     return true, CubeData{N,Nfc,FT,NL}(p, fbar, G, mask, parent, seed.pfbar, seed.pg, seed.perr, err)
+end
+
+# A function barrier: the type of the user's metric is not known to the compiler, the result is.
+@noinline function usermetricestimates(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc, metric, G, fbar, ss, errmask, ξ, Ghat, A, parent, seed,
+    half)::NTuple{3,FT} where {N,Nf,Nc,Nfc,NL,FT}
+    x = physicalpoint(m, nc, ξ)
+    measure = dx -> FT(metric(dx, x))::FT
+    return errorestimates(G, fbar, ss, errmask, ξ, Ghat, A, parent, seed, half, G ./ half, measure, measure)
 end
 
 # The three error indicators of an n-cube. `measure` is the size of a displacement given in the

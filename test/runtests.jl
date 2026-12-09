@@ -908,6 +908,16 @@ end
         deg[i] += 1
     end
     @test maximum(deg; init=0) <= 2
+    # the D-curves pass through edges of the grid: coincident points must be merged
+    pe = MDBM.solve!(MDBM.MDBMProblem(dcurve, (-1:0.5:5, -1.5:0.5:1.5, 0.0625:0.125:2.5625)), 40; abstol=3e-4, refinementratio=0.5, selection=:count, verbosity=0)
+    Re = MDBM.reconstruct(pe)
+    dege = zeros(Int, length(Re.points))
+    for s in Re.simplices, i in s
+        dege[i] += 1
+    end
+    @test maximum(dege) <= 2
+    @test all(s -> sum(abs2, Re.points[s[1]] .- Re.points[s[2]]) > 0, Re.simplices)
+    @test length(MDBM.polylines(Re)) == 6
     # every stored point is used
     pc = MDBM.solve!(MDBM.MDBMProblem(c2, ax; constraint=(x, y) -> x - y), 4; verbosity=0)
     Rc = MDBM.reconstruct(pc)

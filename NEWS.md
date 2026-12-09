@@ -11,7 +11,7 @@ for the changes to make in existing scripts.
   and a tolerance per parameter (`abstol = (tol₁, tol₂, …)`) for parameters of different units.
 - **Reconstruction** (`reconstruct`): segments, triangles, tetrahedra … built inside the
   n-cubes from the stored values, without gaps between n-cubes of different size, cut at the
-  constraint boundaries; `smooth` for third-order points and a curved form, `polylines` for
+  constraint boundaries, coincident points merged; `smooth` for third-order points and a curved form, `polylines` for
   the ordered branches of a curve, `boundaryfacets` for the free ends.
 - **Constraints** as the closest feasible point of every n-cube; several constraint functions
   evaluated in the order of their cost; regions without an equation (`f = nothing`).

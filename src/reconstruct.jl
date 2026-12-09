@@ -467,9 +467,115 @@ function _reconstruct(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, ::Val{D1}, constraints:
     elseif Nc > 0 && constraints === :snap
         simplices, cube = snapconstraints!(u, simplices, cube, core, B)
     end
+    u, vdim, simplices, cube, twin = weldpoints(u, vdim, simplices, cube, twin, core)
     u, vdim, simplices, twin = compactpoints(u, vdim, simplices, twin)
     points = [ntuple(d -> axisvalue(core.axes[d], x[d]), Val(N)) for x in u]
     return Reconstruction{D1,eltype(points),SVector{N,Float64}}(points, vdim, simplices, cube, Symbol[ax.name for ax in core.axes], twin, u)
+end
+
+# Merge the points that coincide and drop the simplices that collapse. Where the solution passes
+# through an edge or a corner of a cell, the points found on the faces that meet there are the
+# same point up to round-off; left apart they give segments of zero length and points with more
+# than two segments. Two points are merged if they are closer than 1e-8 of the edge of their
+# n-cubes (round-off gives about 1e-11). The points are looked up in a hash map of small boxes.
+function weldpoints(u::Vector{SVector{N,Float64}}, vdim::Vector, simplices::Vector{NTuple{D1,Int}}, cube::Vector{Int}, twin::Vector{Int}, core::MDBMCore{N}) where {N,D1}
+    n = length(u)
+    scale = zeros(n)                                 # largest edge of the n-cubes that use the point
+    for (s, ic) in zip(simplices, cube)
+        h = Float64(UNIT >> minimum(core.ncubes[ic].level))
+        for i in s
+            scale[i] = max(scale[i], h)
+        end
+    end
+    hmax = maximum(scale; init=0.0)
+    hmax > 0 || return u, vdim, simplices, cube, twin
+    rel = 1e-8
+    tolmax = rel * hmax
+    q = 4 * tolmax                                   # box size; grid planes fall on box centres
+    parent = collect(1:n)
+    root(i) = (while parent[i] != i; parent[i] = parent[parent[i]]; i = parent[i]; end; i)
+    head = Dict{NTuple{N,Int64},Int}()
+    sizehint!(head, n)
+    next = zeros(Int, n)
+    merged = false
+    for i in 1:n
+        scale[i] > 0 || continue
+        x = u[i]
+        lo = ntuple(d -> round(Int64, (x[d] - tolmax) / q), Val(N))
+        hi = ntuple(d -> round(Int64, (x[d] + tolmax) / q), Val(N))
+        for K in CartesianIndices(ntuple(d -> lo[d]:hi[d], Val(N)))
+            j = get(head, Tuple(K), 0)
+            while j != 0
+                if maximum(abs, u[j] - x) <= rel * max(scale[i], scale[j])
+                    ri, rj = root(i), root(j)
+                    if ri != rj
+                        parent[max(ri, rj)] = min(ri, rj)
+                        merged = true
+                    end
+                end
+                j = next[j]
+            end
+        end
+        key = ntuple(d -> round(Int64, x[d] / q), Val(N))
+        next[i] = get(head, key, 0)
+        head[key] = i
+    end
+    merged || return u, vdim, simplices, cube, twin
+    rep = [root(i) for i in 1:n]
+    vd = copy(vdim)
+    tw = copy(twin)
+    for i in 1:n
+        r = rep[i]
+        vd[r] = min(vd[r], vdim[i])
+        twin[i] != i && (tw[r] = rep[twin[i]])
+    end
+    # Simplices that become the same one after the merge are of two kinds. Two copies of a real
+    # piece that lies in the common face of two n-cubes: one copy is kept. A fold (the two lay on
+    # the two sides of a common facet and their last points were merged): both are removed, so
+    # that their outer neighbours meet. The choice is the one that leaves fewer facets with an odd
+    # number of simplices; if both leave the same number, one copy stays unless a facet would then
+    # carry three or more simplices.
+    sortedkey(t) = Tuple(sort(SVector{D1,Int}(t)))
+    times = Dict{NTuple{D1,Int},Int}()
+    for s in simplices
+        t = map(i -> rep[i], s)
+        allunique(t) || continue                     # collapsed to a lower dimension
+        k = sortedkey(t)
+        times[k] = get(times, k, 0) + 1
+    end
+    others = facetcounts(times, Val(D1 - 1))
+    newsimplices = NTuple{D1,Int}[]
+    newcube = Int[]
+    for (s, ic) in zip(simplices, cube)
+        t = map(i -> rep[i], s)
+        allunique(t) || continue
+        k = sortedkey(t)
+        c = get(times, k, 0)
+        c == 0 && continue                           # already decided
+        times[k] = 0
+        if c > 1 && D1 > 1
+            o = ntuple(j -> others[dropindex(k, j)] - 1, Val(D1))     # other simplices at the facets
+            oddkept = count(iseven, o)               # facets left with an odd number if one copy stays
+            oddgone = count(isodd, o)                # ... if none stays
+            (oddkept < oddgone || (oddkept == oddgone && all(<=(1), o))) || continue
+        end
+        push!(newsimplices, t)
+        push!(newcube, ic)
+    end
+    return u, vd, newsimplices, newcube, tw
+end
+
+@inline dropindex(k::NTuple{D1,Int}, j::Int) where {D1} = ntuple(i -> k[i < j ? i : i + 1], Val(D1 - 1))
+
+# Number of different simplices at every facet (only if a simplex occurs more than once).
+function facetcounts(times::Dict{NTuple{D1,Int},Int}, ::Val{D0}) where {D1,D0}
+    n = Dict{NTuple{D0,Int},Int}()
+    any(>(1), values(times)) || return n
+    for k in keys(times), j in 1:D1
+        F = dropindex(k, j)
+        n[F] = get(n, F, 0) + 1
+    end
+    return n
 end
 
 # Drop the points that no simplex uses (the infeasible ones that the constraints cut away).

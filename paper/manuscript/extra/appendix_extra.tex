@@ -4,7 +4,7 @@
 %==============================================================================
 \section{Notation}
 \label{sec:x_notation}
-\extends{Section~2 (Problem statement and baseline algorithm)}
+\extends{Section~2 (Basic idea and problem statement)}
 
 \begin{table}[!htbp]
   \centering
@@ -122,7 +122,7 @@ Both address isolated roots.
 %==============================================================================
 \section{Problem statement: grid and baseline algorithm in full}
 \label{sec:x_problem}
-\extends{Section~2 (Problem statement and baseline algorithm)}
+\extends{Section~2 (Basic idea and problem statement)}
 
 \paragraph{Sign changes without a root}
 An n-cube is retained on the basis of its corner values: where every component changes sign between the corners, or where the zero of the linear fit of the corner values lies in or near the n-cube.
@@ -158,7 +158,7 @@ The neighbour check recovers the pieces that were dropped by the selection in st
 %==============================================================================
 \section{Linear fit: derivations}
 \label{sec:x_fit}
-\extends{Section~3.2 (Order 1: hyperplane fit in closed form)}
+\extends{Section~3.2 (Order 1: fitted hyperplane and its closest point)}
 
 \paragraph{Design matrix}
 Inside the n-cube every component is replaced by the linear model $f_i(\vxi) \approx \fbar_i + \vg_i^{\T}\vxi = \fbar_i + \sum_{j} g_{ij}\,\xi_j$.
@@ -326,7 +326,7 @@ An alternative that keeps the $\ncorn$-point stencil is to repeat the order-1 st
 %==============================================================================
 \section{Neighbour continuation: details}
 \label{sec:x_neighbours}
-\extends{Section~4 (Neighbour continuation)}
+\extends{Section~4 (Neighbour check)}
 
 \paragraph{Evaluations per candidate}
 A facing candidate shares the $2^{\npar-1}$ corners of the common face with its source, so it needs at most $2^{\npar-1}$ new function evaluations; a candidate that touches the source at a single corner needs up to $2^{\npar}-1$.
@@ -396,7 +396,7 @@ A first version of the adaptive refinement also refined the interior n-cubes: th
 %==============================================================================
 \section{Classic connection through the neighbour graph}
 \label{sec:x_graph}
-\extends{Section~7.1 (Neighbour graph and its limits)}
+\extends{Section~7 (Reconstruction), introduction}
 
 The result of the interpolation is a point cloud: one point $\vxstar_a$ and one gradient matrix $\mA_a$ per bracketing n-cube $a=1,\dots,N$.
 The classic approach of this section uses the adjacency of the n-cubes and assumes that all n-cubes have the same size.
@@ -458,7 +458,7 @@ For the sphere after 5 uniform steps (23\,048 n-cubes) the reconstruction takes 
 %==============================================================================
 \section{Curved rendering by quadratic B\'ezier simplices}
 \label{sec:x_bezier}
-\extends{Section~7.1 (Neighbour graph and its limits)}
+\extends{Section~7.4 (Smooth rendering), which uses the cubic construction instead}
 
 The fitted gradients are not used by the straight simplices.
 They determine the tangent space at every point, which is sufficient for a quadratic patch over each simplex \cite{Farin1986}.
@@ -591,7 +591,7 @@ In the neighbour check with mixed sizes a candidate whose ancestor is a current 
 \extends{Section~6.3}
 
 Over the n-cubes that have a parent the ratio of the true error to the indicator is at most 1.3 and 0.44 in the median for $\eta_{\mathrm{abs}}=10^{-4}$ on the curve with a peak.
-Figure~\ref{fig:adaptive} shows the adaptive mesh of this run and the cost--error curves behind Table~1 of the paper.
+Figure~\ref{fig:adaptive} shows the adaptive mesh of this run and the cost--error curves behind Table~2 of the paper.
 
 \begin{figure}[!htbp]
   \centering
@@ -632,10 +632,10 @@ With $\tol_{\mathrm{p}}=0.25$ parts of the solution are lost (e.g.\ 472 n-cubes 
 %==============================================================================
 \section{Reconstruction: further examples}
 \label{sec:x_recon}
-\extends{Section~7 (Simplicial reconstruction inside the n-cubes)}
+\extends{Section~7 (Reconstruction: line segments and triangles inside the n-cubes)}
 
 \subsection{Surface from n-cubes of three levels}
-\extends{Section~7.3 and Table~2}
+\extends{Section~7.2 and Table~3}
 
 Figure~\ref{fig:mixedrecon} shows the reconstruction of the needle $x^2+16y^2+16z^2=1$ on the adaptive mesh with $\eta_{\mathrm{abs}}=3\cdot10^{-3}$: 3\,976 n-cubes of three levels, 27\,248 triangles.
 No triangle edge belongs to one triangle only, and the Euler number is 2, with and without level balancing.
@@ -648,7 +648,7 @@ No triangle edge belongs to one triangle only, and the Euler number is 2, with a
 \end{figure}
 
 \subsection{Branch points and two equations in three parameters}
-\extends{Section~7.2}
+\extends{Section~7.1}
 
 Figure~\ref{fig:branch}a shows the zero set of $xy\,(x^2+y^2-0.49)=0$, two lines and a circle.
 The points with more than two segments are the branch points; they result from the chains of faces without special treatment.
@@ -664,7 +664,7 @@ Both examples have grid nodes exactly on the solution; without the convention fo
 \end{figure}
 
 \subsection{Constraint-only disc before the interior n-cubes were left unrefined}
-\extends{Table~2}
+\extends{Table~3}
 
 The following row belonged to an earlier state of the implementation, in which the interior n-cubes of a constraint-only region were refined and the simplices were not yet cut at the constraint boundary; it was removed from Table~2 of the paper because it no longer describes the current mesh (596 n-cubes, area 3.1399 with the cut).
 Disc $1-x^2-y^2\ge0$, constraint only, adaptive: 2\,372 n-cubes, 9\,849 points, 19\,264 simplices, 432 boundary facets, Euler number 1; the area of the triangles without the cut was 3.32 ($\pi=3.1416$).
@@ -672,7 +672,7 @@ Disc $1-x^2-y^2\ge0$, constraint only, adaptive: 2\,372 n-cubes, 9\,849 points, 
 %==============================================================================
 \section{Implementation: prediction figure and listing}
 \label{sec:x_impl}
-\extends{Section~8 (Implementation)}
+\extends{Section~9 (Implementation and cost)}
 
 Figure~\ref{fig:implementation} shows the predictions that are quoted in the paper: the running dimension and the predicted over actual number of new evaluations for the unit circle, the unit sphere and the boundary of the Mandelbrot set.
 For the sphere the fixed factor $2^{\npar-\neqn}$ is 6--17\,\% low in the first steps, where the number of n-cubes still grows faster than $h^{-2}$.
@@ -704,7 +704,7 @@ curve = MDBM.reconstruct(problem)              # segments, cut at the constraint
 %==============================================================================
 \section{Open points and planned work}
 \label{sec:x_plans}
-\extends{Sections~3--8; none of this is in the paper}
+\extends{Sections~3--9; none of this is in the paper}
 
 \begin{itemize}
   \item \emph{Comparison of the interpolation orders.} A one-dimensional sketch of a bracketing interval with its neighbours (order-0 estimate, linear estimate, quadratic estimate from the halo points) and the measured error-versus-cube-size slopes of orders 0, 1 and 2 on a test problem with known solution.

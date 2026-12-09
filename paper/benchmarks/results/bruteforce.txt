@@ -1,0 +1,7 @@
+circle 2D, uniform           h=1.56e-02  MDBM:      2581 evals   0.0022 s | full grid:       66049 evals (3.91 %)   0.0002 s, contour  0.0004 s | f:   3.0 ns, overhead  0.85 us/eval, break-even   34.4 ns
+circle 2D, uniform           h=1.95e-03  MDBM:     20565 evals   0.0174 s | full grid:     4198401 evals (0.49 %)   0.0145 s, contour  0.0325 s | f:   3.5 ns, overhead  0.84 us/eval, break-even    4.2 ns
+peak curve 2D, adaptive 1e-4 h=3.91e-03  MDBM:      3390 evals   0.0073 s | full grid:     1050625 evals (0.32 %)   0.0171 s, contour  0.0063 s | f:  16.3 ns, overhead  2.15 us/eval, break-even    6.9 ns
+peak curve 2D, adaptive 1e-5 h=9.77e-04  MDBM:     12757 evals   0.0279 s | full grid:    16785409 evals (0.08 %)   0.2716 s, contour  0.1346 s | f:  16.2 ns, overhead  2.17 us/eval, break-even    1.7 ns
+sphere 3D, uniform           h=6.25e-02  MDBM:     16581 evals   0.0202 s | full grid:      274625 evals (6.04 %)   0.0011 s, contour     NaN s | f:   3.9 ns, overhead  1.22 us/eval, break-even   78.1 ns
+sphere 3D, uniform           h=1.56e-02  MDBM:    289633 evals   0.4206 s | full grid:    16974593 evals (1.71 %)   0.0626 s, contour     NaN s | f:   3.7 ns, overhead  1.45 us/eval, break-even   25.1 ns
+curve 3D (2 eq.), uniform    h=1.56e-02  MDBM:     12279 evals   0.0115 s | full grid:    16974593 evals (0.07 %)   0.0623 s, contour     NaN s | f:   3.7 ns, overhead  0.93 us/eval, break-even    0.7 ns

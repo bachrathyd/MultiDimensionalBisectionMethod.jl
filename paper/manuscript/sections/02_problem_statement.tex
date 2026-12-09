@@ -1,5 +1,26 @@
-\section{Problem statement and baseline algorithm}
+\section{Basic idea and problem statement}
 \label{sec:problem}
+
+\subsection{From the bisection of an interval to n-cubes}
+\label{sec:problem_idea}
+
+The bisection method finds a root of a function of one variable from an interval at whose two ends the function has different signs: the interval is halved, and the half that still has a sign change is kept (Fig.~\ref{fig:bisection}a).
+It needs function values only, and it cannot diverge.
+If the function has several roots, the examined range is first divided by an initial mesh, and every cell with a sign change is halved in the same way (Fig.~\ref{fig:bisection}b); a root is found if the initial mesh separates it from its neighbours.
+For one equation in two parameters the roots form a curve.
+The cells are now squares, and a square is kept if the function has both signs on its four corners (Fig.~\ref{fig:bisection}c): the squares that are kept cover the curve, and each of them is cut into four smaller ones.
+The same holds for cubes in three parameters, where one equation gives a surface and two equations give a curve, and for n-cubes in $\npar$ parameters.
+The function is evaluated only at the corners of the cells that are kept, so the work follows the solution and not the volume of the parameter space; a value at a corner is shared by all the cells that meet there and is computed once.
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=\linewidth]{../figures/out/fig_bisection.pdf}
+  \caption{The idea of the method. (a) Bisection of an interval with a sign change. (b) Several roots: every cell of an initial mesh with a sign change is bisected. (c) One equation in two parameters: the squares with both signs on their corners cover the curve; only these are divided further.}
+  \label{fig:bisection}
+\end{figure}
+
+\subsection{Problem statement}
+\label{sec:problem_statement}
 
 Let $\vf:\R^{\npar}\to\R^{\neqn}$ with $0\le\neqn\le\npar$ be the equations and $\vc:\R^{\npar}\to\R^{\ncon}$, $\ncon\ge 0$, the constraints.
 The set to be computed is
@@ -10,25 +31,38 @@ The set to be computed is
   \label{eq:solset}
 \end{equation}
 where the inequality is meant component-wise.
-If $\vf$ is continuously differentiable and its Jacobian has rank $\neqn$ on $\sol$, then $\sol$ is a manifold of dimension $\ddim=\npar-\neqn$ with boundary on $c_l=0$; this assumption only names the dimension of the result, the algorithm does not rely on it.
-The cases $\neqn=0$ (a region bounded by constraints, Section~\ref{sec:constraints_only}) and $\ddim=0$ (isolated points) are included.
+For smooth equations with independent gradients $\sol$ has the dimension $\ddim=\npar-\neqn$: a curve for $\ddim=1$, a surface for $\ddim=2$, bounded by $c_l=0$; this only names the result, the algorithm does not rely on it.
+The cases $\neqn=0$ (a region bounded by constraints, Section~\ref{sec:regions}) and $\ddim=0$ (isolated points) are included.
 
-The algorithm uses the values of $\vf$ and $\vc$ at grid points and nothing else, and it retains an n-cube on the basis of its corner values.
-It therefore detects sign changes, not roots: a sign change across a jump or across a pole (e.g.\ $1/x$) is retained in the same way as a root, and such places can be filtered afterwards by the magnitude of the corner values.
+The algorithm uses the values of $\vf$ and $\vc$ at grid points and nothing else.
+It therefore detects sign changes, not roots: a sign change across a jump or across a pole (e.g.\ $1/x$) is kept in the same way as a root, and such places can be filtered afterwards by the magnitude of the corner values.
 
 Each parameter $x_j$ is given by an initial vector of ticks, monotone but not necessarily equidistant.
-An n-cube is the Cartesian product of one interval per parameter; it is stored by integers (the index of its lowest corner and its size), which makes the corner points of neighbouring n-cubes identical grid points and allows the function values to be stored and reused.
-With the centre $\vxc$ and the edge lengths $h_1,\dots,h_{\npar}$ of the n-cube, $\mH=\diag(h_1,\dots,h_{\npar})$, the local coordinate $\vxi\in[-1,1]^{\npar}$ is defined by $\vx = \vxc + \tfrac12\mH\vxi$, and the $\ncorn$ corners are the points $\vxi^{(\alpha)}\in\{-1,1\}^{\npar}$.
+An n-cube is the Cartesian product of one interval per parameter.
+With its centre $\vxc$ and its edge lengths $h_1,\dots,h_{\npar}$ the local coordinate $\vxi$ is defined by
+\begin{equation}
+  x_j = x_{\mathrm{c},j} + \tfrac12\,h_j\,\xi_j , \qquad j=1,\dots,\npar ,
+  \label{eq:local}
+\end{equation}
+so that the n-cube is $[-1,1]^{\npar}$ and its $\ncorn$ corners are the points with $\xi_j=\pm1$, whatever the physical units and ranges of the parameters are.
 A refinement inserts the midpoint between neighbouring ticks and halves the n-cube; where one number suffices the cube size is denoted by $h$.
 
-An n-cube that is retained by the selection rule of Section~\ref{sec:interp} is called a \emph{bracketing n-cube}.
-The baseline algorithm of \cite{Bachrathy2012} starts from the cells of the initial grid and repeats three steps for a prescribed number of refinements: $\vf$ and $\vc$ are computed at those corners of the current n-cubes where they are not yet stored; the bracketing n-cubes are kept, each with its interpolated point and fitted gradients; and every bracketing n-cube is halved in every direction.
-At the end the neighbours of the bracketing n-cubes are tested for pieces that the selection dropped at a coarse level (Section~\ref{sec:neighbours}), and the points are connected into line segments or simplices (Section~\ref{sec:reconstruction}, Fig.~\ref{fig:flow}).
-The initial grid determines which components of $\sol$ can be found: a closed component that lies inside one initial n-cube without producing a sign change on its corners is not detected.
+\subsection{The algorithm}
+\label{sec:problem_algorithm}
+
+An n-cube that is kept by the selection rule of Section~\ref{sec:interp} is called a \emph{bracketing n-cube}.
+The algorithm starts from the cells of the initial mesh and repeats three steps:
+\begin{enumerate}
+  \item $\vc$ and $\vf$ are computed at those corners of the current n-cubes where they are not yet stored;
+  \item the bracketing n-cubes are selected, each with one interpolated point of the solution and the fitted gradients (Section~\ref{sec:interp});
+  \item the bracketing n-cubes are halved in every direction: all of them in the uniform refinement of \cite{Bachrathy2012}, only those with a large estimated error in the adaptive refinement (Section~\ref{sec:adaptive}).
+\end{enumerate}
+The neighbours of the bracketing n-cubes are tested for pieces that the selection dropped at a coarse level (Section~\ref{sec:neighbours}), and finally the solution is reconstructed inside the n-cubes as line segments or simplices (Section~\ref{sec:reconstruction}); Fig.~\ref{fig:flow} shows the result of two refinements.
+The initial mesh determines which components of $\sol$ can be found: a closed component that lies inside one initial n-cube without producing a sign change on its corners is not detected.
 
 \begin{figure}[tb]
   \centering
-  \includegraphics[width=0.75\linewidth]{../figures/out/fig_method_circle.png}
-  \caption{Unit circle, initial grid step 1, two refinement steps ($h=0.25$), 48 bracketing n-cubes. (a) Evaluated points, n-cubes and their interpolated points; 20 of the 48 points lie outside their own n-cube and are accepted by~\eqref{eq:accept}. (b) Reconstruction of Section~\ref{sec:reconstruction}: points on the edges with a sign change, one point in every n-cube that has such an edge, and the segments between them.}
+  \includegraphics[width=0.85\linewidth]{../figures/out/fig_method_circle.png}
+  \caption{Unit circle, initial mesh size 1, two refinement steps ($h=0.25$), 48 bracketing n-cubes. (a) Evaluated points, n-cubes and their interpolated points; 20 of the 48 points lie outside their own n-cube (Section~\ref{sec:interp_accept}). (b) Reconstruction of Section~\ref{sec:reconstruction}: points on the edges with a sign change, one point in every n-cube that has such an edge, and the segments between them.}
   \label{fig:flow}
 \end{figure}

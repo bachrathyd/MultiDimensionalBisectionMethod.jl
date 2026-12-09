@@ -1,86 +1,102 @@
 \section{Adaptive refinement}
 \label{sec:adaptive}
 
-In the adaptive refinement only those bracketing n-cubes are halved whose error indicator is large, so that n-cubes of different sizes coexist.
-Every indicator below uses only function values that the fits have already used.
+The uniform refinement halves every bracketing n-cube, so the whole solution is resolved as finely as its most strongly curved part requires.
+In the adaptive refinement, the main new part of the method, only those bracketing n-cubes are halved in which the estimated error is large, so that n-cubes of different sizes coexist: small where the solution bends, large where it is nearly flat.
+The estimate has to come from data that the method has anyway, because every additional function value is as expensive as a refinement.
 
 \subsection{Error indicators}
 \label{sec:adaptive_indicators}
 
-When an n-cube is halved in direction $j$, the coordinate of the parent is $\xi_{\mathrm{p},j}=(\xi_{\mathrm{c},j}\mp1)/2$ in the lower and the upper child.
-Each child stores, in its own local coordinate, the interpolated point and the linear model of every component $i$ of its parent,
-\begin{equation}
-  \xi^{(\mathrm{c})}_{\mathrm{p},j} = 2\,\xi^{*}_{\mathrm{p},j}\pm1 , \qquad
-  \fbar^{(\mathrm{c})}_{\mathrm{p},i} = \fbar_{\mathrm{p},i}\mp\tfrac12\,g_{\mathrm{p},ij} , \qquad
-  g^{(\mathrm{c})}_{\mathrm{p},ij} = \tfrac12\,g_{\mathrm{p},ij} ,
-  \label{eq:parent_model}
-\end{equation}
-with the upper signs for the lower child; the components in the directions that are not halved are unchanged.
-An n-cube without a parent (initial mesh, neighbour check) is treated as not converged by the indicators that need a parent.
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=\linewidth]{../figures/out/fig_indicator_sketch.pdf}
+  \caption{What the error indicators measure, on one n-cube and its four children (grey: exact curve; red: fitted line and point of the parent; blue: fitted lines of the children; green: the measured quantity). (a) Corner residual: for a curve $y=g(x)$ the fitted line reproduces all four corner values, so the residual is zero although the line is far from the curve. (b) Parent--child point: distance of the parent's point from the child's line. (c) Parent--child model: largest gap between the two lines inside the child.}
+  \label{fig:indicator_sketch}
+\end{figure}
+
+Three indicators are compared (Fig.~\ref{fig:indicator_sketch}).
+Each is a distance in the parameter space, the estimated distance of the fitted solution from the true one, so that it can be compared with a tolerance given by the user.
 
 \paragraph{(a) Corner residual of the linear fit}
-The most direct estimate compares the fitted hyperplane with the corner values it was fitted to: the residual~\eqref{eq:residual_parseval}, normalised to a squared distance in $\vxi$, is $\eta_{\mathrm{a},i}^2 = \norm{\mT\vtheta_i-\vphi_i}_2^2/(\ncorn\norm{\vg_i}_2^2)$.
-For the quadratic model of Section~\ref{sec:interp_order2}, $\xi_j^2=1$ at every corner, so the pure terms $Q_{i,jj}$ are absorbed into the constant $\fbar_i$ and the residual is $\ncorn\sum_{j<l}Q_{i,jl}^{\,2}$: it measures the mixed second derivatives only.
-The indicator is therefore blind to curvature aligned with the parameter axes.
-For an explicit curve or surface, $f=x_{\npar}-g(x_1)$, the residual is zero in every n-cube whatever $g$ is; on the test curve~\eqref{eq:bump} no n-cube is refined at all (Fig.~\ref{fig:indicators}a).
+The most direct idea is to check how well the fitted hyperplane reproduces the corner values it was fitted to: the indicator is the root-mean-square difference between the corner values and the fit, divided by the norm of the gradient.
+It fails in simple and frequent situations.
+The corner values cannot see the terms $\xi_j^2$, which are 1 at every corner, so the indicator measures the mixed second derivatives only and is blind to curvature aligned with the parameter axes.
+For an explicit curve, $f=y-g(x)$, the residual is zero in every n-cube whatever $g$ is (Fig.~\ref{fig:indicator_sketch}a); on the test curve~\eqref{eq:bump} no n-cube is refined at all (Fig.~\ref{fig:indicators}a).
 For a problem posed symmetrically on the mesh, e.g.\ the disc $1-x^2-y^2\ge0$ on the initial mesh $\{-2,\dots,2\}^2$, the corner values of the four central squares are $(1,0,0,-1)$, an exactly linear set.
-Indicator (a) is not sufficient alone.
+The corner residual is therefore not sufficient alone.
 
 \paragraph{(b) Parent--child point}
-The error of an n-cube is the distance of its parent's interpolated point from the manifold fitted in the n-cube itself, $\eta_{\mathrm{b}}=\norm{\tfrac12\mH_{\mathrm{c}}\ve_{\mathrm{b}}}$ with $\ve_{\mathrm{b}} = \mG_{\mathrm{c}}(\mG_{\mathrm{c}}^{\T}\mG_{\mathrm{c}})^{-1}(\vfbar_{\mathrm{c}}+\mG_{\mathrm{c}}^{\T}\vxi^{(\mathrm{c})}_{\mathrm{p}})$ by~\eqref{eq:xistar}.
-It compares the two approximations at a single point and vanishes whenever the parent's point happens to lie on the child's fitted manifold.
+A refinement gives a second, better approximation of the same piece of the solution, and the difference of the two is an estimate of the error of the first.
+Each child stores the point and the linear model of its parent.
+Indicator (b) is the distance of the parent's point from the solution set fitted in the child (Fig.~\ref{fig:indicator_sketch}b).
+It compares the two approximations at one point and vanishes whenever the parent's point happens to lie on the child's fitted set.
 
 \paragraph{(c) Parent--child model}
-Instead of one point, the two linear models are compared over the whole n-cube: the largest difference of the models of component $i$ on $[-1,1]^{\npar}$ is attained at a corner, and divided by the physical gradient it is a distance,
+Instead of one point, the two linear models are compared over the whole child (Fig.~\ref{fig:indicator_sketch}c).
+The largest difference of the models of equation $i$ in the n-cube is attained at a corner, and divided by the gradient in physical units it is a distance,
 \begin{equation}
-  \Delta_i = \abs{\fbar_{\mathrm{c},i}-\fbar^{(\mathrm{c})}_{\mathrm{p},i}}+\norm{\vg_{\mathrm{c},i}-\vg^{(\mathrm{c})}_{\mathrm{p},i}}_1 , \qquad
-  \eta_{\mathrm{c}}^2 = \sum_{i}\left(\frac{\Delta_i}{4\,\norm{2\mH_{\mathrm{c}}^{-1}\vg_{\mathrm{c},i}}_2}\right)^{2} ,
+  \Delta_i = \abs{\fbar_{i}-\fbar^{\,\mathrm{p}}_{i}}+\sum_{j}\abs{g_{ij}-g^{\,\mathrm{p}}_{ij}} , \qquad
+  \eta^2 = \sum_{i}\left(\frac{\Delta_i}{4\,\norm{\nabla_{\vx}f_i}_2}\right)^{2} ,
   \label{eq:err_model}
 \end{equation}
-where the sum runs over the equations and the pinned constraints.
-The factor $\tfrac14$ follows from a quadratic function of one variable: under the assumption that the second derivative is constant over the parent, $\Delta$ estimates the error of the parent's model, and a quarter of it the error of the child's model.
-Unlike (a), this indicator sees the pure second derivatives, because the corners of the child include points with $\xi_{\mathrm{p},j}=0$; the two situations listed under (a) are both detected.
+where $\fbar_i$, $g_{ij}$ belong to the child, $\fbar^{\,\mathrm{p}}_i$, $g^{\,\mathrm{p}}_{ij}$ are those of the parent expressed in the local coordinate of the child, $\nabla_{\vx}f_i$ is the fitted gradient~\eqref{eq:xstar}, and the sum runs over the equations and the active constraints.
+The factor $\tfrac14$ comes from a quadratic function of one variable: $\Delta$ estimates the error of the parent's model, and halving the n-cube divides the error of a linear model by four.
+Unlike (a), this indicator sees the curvature along the axes, because the corners of the child include the midpoints of the parent; both failures of (a) are detected.
+Indicator (c) is the default.
+An n-cube without a parent (initial mesh, neighbour check) counts as not converged.
 
 \paragraph{Safeguards}
-A parent-based estimate fails where the second derivative varies over the parent, most plainly where the curvature changes sign inside it: the two halves bend in opposite directions, the parent's model fits both on average, and one comparison declares both children converged.
-Two measures are used against a single accidental agreement: the \emph{inherited error}, $\eta\leftarrow\max(\eta,\tfrac14\eta_{\mathrm{parent}})$, by which the indicator of an n-cube cannot fall below a quarter of that of its parent, and the \emph{level balancing} of Section~\ref{sec:adaptive_selection}, by which an n-cube next to finer n-cubes is refined regardless of its own indicator.
-On the test curve~\eqref{eq:bump} with the tolerance $10^{-4}$, indicator (c) without safeguards ends with a largest distance error of $9.2\cdot10^{-4}$, in n-cubes on the flank of the peak where the curvature changes sign; with either safeguard alone the largest error is $1.3\cdot10^{-4}$ (Fig.~\ref{fig:indicators}b,c).
+A parent-based estimate can still be wrong by accident, most plainly where the curvature changes sign inside the parent: the two halves bend in opposite directions, the parent's model fits both on average, and one comparison declares both children converged.
+Two measures are used against this.
+By the \emph{inherited error}, $\eta\leftarrow\max(\eta,\tfrac14\eta_{\mathrm{parent}})$, the indicator of an n-cube cannot fall below a quarter of that of its parent, so one accidental agreement does not stop the refinement.
+By the \emph{level grading} of Section~\ref{sec:adaptive_selection} an n-cube next to finer ones is refined regardless of its own indicator.
+On the test curve~\eqref{eq:bump} with the tolerance $10^{-4}$, indicator (c) without safeguards ends with a largest error of $9.2\cdot10^{-4}$, in n-cubes on the flank of the peak where the curvature changes sign; with either safeguard alone, and with both, the largest error is $1.3\cdot10^{-4}$ (Figs.~\ref{fig:indicators} and~\ref{fig:balancing}).
 
 \begin{figure}[tb]
   \centering
-  \includegraphics[width=0.7\linewidth]{../figures/out/fig_indicators.png}
-  \caption{Adaptive refinement of the curve~\eqref{eq:bump} with $\eta_{\mathrm{abs}}=10^{-4}$ and three indicators. Left: n-cubes and reconstruction over the exact curve. Right: distance error of the points of the n-cubes; dashed: tolerance.}
+  \includegraphics[width=0.92\linewidth]{../figures/out/fig_indicators.png}
+  \caption{Adaptive refinement of the curve~\eqref{eq:bump} with the tolerance $10^{-4}$: (a) corner residual, (b) parent--child model without safeguards, (c) with both safeguards (default). Left: n-cubes and reconstruction over the exact curve. Right: distance error of the points of the n-cubes; dashed: tolerance.}
   \label{fig:indicators}
 \end{figure}
 
-\subsection{Selection, level balancing and neighbour check}
+\subsection{Selection, level grading and neighbour check}
 \label{sec:adaptive_selection}
 
-Let $\eta_a$, $a=1,\dots,N$, be the indicators of the current n-cubes, $\eta_{\min}$, $\eta_{\max}$ and $\bar\eta$ their minimum, maximum and mean, and $\eta_{\mathrm{abs}}$ an absolute tolerance below which no n-cube is refined.
-The n-cubes with $\eta_a\ge\max(\tau,\eta_{\mathrm{abs}})$ are refined, where the threshold $\tau$ is one of
+The user gives an absolute tolerance $\eta_{\mathrm{abs}}$, below which no n-cube is refined, and a ratio $0<\rho\le1$ that limits how many n-cubes are refined in one step.
+With the indicators $\eta_a$ of the current n-cubes, their minimum, maximum and mean $\eta_{\min}$, $\eta_{\max}$, $\bar\eta$, the n-cubes with $\eta_a\ge\max(\tau,\eta_{\mathrm{abs}})$ are refined, where the threshold $\tau$ is one of
 \begin{equation}
   \tau = \eta_{(\lceil \rho N\rceil)} \ \text{(by count)}, \qquad
   \tau = \rho\,\eta_{\min}+(1-\rho)\,\eta_{\max} , \qquad
   \tau = \rho\,\bar\eta+(1-\rho)\,\eta_{\max} ,
   \label{eq:sel_count}
 \end{equation}
-with $0<\rho\le1$ and $\eta_{(q)}$ the $q$th largest indicator; $\rho=1$ in the first two is the uniform refinement.
+and $\eta_{(q)}$ is the $q$th largest indicator of the $N$ n-cubes.
+With $\rho=1$ the first two rules refine everything above the tolerance; a smaller $\rho$ takes the worst n-cubes first, in smaller steps.
 The rule changes the path and not the result: on the test curve~\eqref{eq:bump} with $\rho=\tfrac12$ and the tolerance $10^{-4}$ the three rules end in the same mesh after different numbers of steps.
 
-Two bracketing n-cubes that touch each other (in a face, an edge or a corner) are allowed to differ by at most $L_{\mathrm{loc}}$ levels; $L_{\mathrm{loc}}=1$ is the usual 2:1 grading.
-The rule is enforced on the selection, before the n-cubes are split: every n-cube is visited with the level it will have after the step; its $3^{\npar}-1$ neighbouring positions are looked up in a hash table at its own level and, if nothing is found there, at the coarser levels; a coarser n-cube that would be more than $L_{\mathrm{loc}}$ levels behind is added to the selection and visited in turn.
-Only bracketing n-cubes exist in the data structure, so the grading holds along the solution set only.
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=\linewidth]{../figures/out/fig_balancing.pdf}
+  \caption{Level grading on the flank of the peak of the curve~\eqref{eq:bump}, tolerance $10^{-4}$, indicator (c) without the inherited error. (a) No grading: a large n-cube stays next to small ones. (b) Neighbours differ by at most two levels. (c) By at most one level (2:1 grading, default).}
+  \label{fig:balancing}
+\end{figure}
 
-In the neighbour check the candidates of an n-cube are generated at its own level.
-A candidate is discarded if it has been examined before at that level, or if an ancestor or a descendant of it is a current n-cube; a candidate inside a coarser n-cube that was examined and rejected is kept, since recovering what a coarse level missed is the purpose of the check.
+Two bracketing n-cubes that touch each other (in a face, an edge or a corner) are allowed to differ by at most $L$ levels; the default $L=1$ is the usual 2:1 grading (Fig.~\ref{fig:balancing}).
+A large n-cube next to small ones is a sign that its indicator is wrong, and the grading costs little: in Fig.~\ref{fig:balancing} the evaluations rise from 2\,831 to 2\,883 and the largest error falls from $9.2\cdot10^{-4}$ to $1.3\cdot10^{-4}$.
+The rule is applied to the selection before the n-cubes are split: a coarser neighbour that would be more than $L$ levels behind is added to the selection, and its own neighbours are checked in turn.
+Only bracketing n-cubes exist in the data structure, so the grading holds along the solution only.
+
+In the neighbour check the candidates of an n-cube are generated at its own size.
+A candidate is discarded if it has been examined before at that size, or if it contains or lies inside a current n-cube; a candidate inside a coarser n-cube that was examined and dropped is kept, since recovering what a coarse level missed is the purpose of the check.
 
 \paragraph{Predictive refinement}
 \label{sec:adaptive_predictive}
-The standard refinement evaluates the corners of all $2^{\npar}$ children of a bracketing n-cube, although the solution passes through only some of them.
-As an option, only those children are evaluated for which the fitted manifold of the parent passes within $1+\tol_{\mathrm{p}}$ half-sizes of the child's centre; the others are not marked as examined, so the neighbour check still finds them if the solution does go there.
+The refinement evaluates the corners of all $2^{\npar}$ children of a bracketing n-cube, although the solution passes through only some of them.
+As an option, only those children are evaluated for which the fitted solution set of the parent passes within $1+\tol_{\mathrm{p}}$ half sizes of the child's centre; the others are not marked as examined, so the neighbour check still finds them if the solution does go there.
 With $\tol_{\mathrm{p}}=1$ the number of evaluations decreased by 13--20\,\% in six tests with one equation, by 38\,\% for a curve of two equations in three parameters and by 50\,\% for a curve of three equations in four parameters; with $\tol_{\mathrm{p}}=0.5$ by 26--32\,\%, 56\,\% and 69\,\%.
 In the uniform runs that were compared the reconstruction is identical, segment for segment; with $\tol_{\mathrm{p}}=0.25$ parts of the solution are lost.
-Adaptive runs need the neighbour check after every step: with the check only at the end, wrongly skipped children come back without a parent and are never refined, and the curve~\eqref{eq:bump} ended with an error of $5.0\cdot10^{-4}$ at $\eta_{\mathrm{abs}}=10^{-4}$.
+Adaptive runs need the neighbour check after every step, otherwise wrongly skipped children come back without a parent and are not refined to the tolerance.
 The option relies on the neighbour check to repair wrong predictions, so a skipped part that is isolated from everything found so far stays lost; this was not provoked in the tests, and the option is off by default.
 
 \subsection{Results}
@@ -88,13 +104,13 @@ The option relies on the neighbour check to repair wrong predictions, so a skipp
 
 The test problems are the curve with a peak,
 \begin{equation}
-  f = y-0.3\sin3x-0.8\,\mathrm{e}^{-40(x-0.31)^2}, \qquad \dom=[-2,2]^2,\ \text{initial step } 0.5 ,
+  f = y-0.3\sin3x-0.8\,\mathrm{e}^{-40(x-0.31)^2}, \qquad \dom=[-2,2]^2,\ \text{initial mesh size } 0.5 ,
   \label{eq:bump}
 \end{equation}
-the circle $f=\sqrt{x^2+y^2}-1$ on $[-2,2]^2$ and the sphere $f=\sqrt{x^2+y^2+z^2}-1$ on $[-2,2]^3$, both with the initial step 1, and the needle $f=\sqrt{x^2+16y^2+16z^2}-1$ on $[-2,2]^3$ with the initial step 0.5.
+the circle $f=\sqrt{x^2+y^2}-1$ on $[-2,2]^2$ and the sphere $f=\sqrt{x^2+y^2+z^2}-1$ on $[-2,2]^3$, both with the initial mesh size 1, and the needle $f=\sqrt{x^2+16y^2+16z^2}-1$ on $[-2,2]^3$ with the initial mesh size 0.5.
 The settings are: order-1 interpolation, $p=20$, $\tol=0.5$, indicator (c) with both safeguards, selection by count with $\rho=\tfrac12$, neighbour check after the last step.
-The error is the largest distance of an interpolated point from the solution set, evaluated as $\abs{f}/\norm{\nabla f}$ with the exact gradient at the point.
-Uniform refinement reduces the error by a factor of four per step in all four problems (second order in the cube size), which is the sensitivity of the uniform columns of Table~\ref{tab:adaptive} to one more step.
+The error is the largest distance of a point of an n-cube from the solution set, evaluated as $\abs{f}/\norm{\nabla f}$ with the exact gradient at the point.
+Uniform refinement divides this error by four per step in all four problems, which is the sensitivity of the uniform columns of Table~\ref{tab:adaptive} to one more step.
 
 \begin{table}[tb]
   \centering
@@ -119,7 +135,8 @@ Uniform refinement reduces the error by a factor of four per step in all four pr
   \end{tabular}
 \end{table}
 
-Where the curvature is uniform (circle, sphere) the adaptive refinement reproduces the uniform one, n-cube by n-cube for the circle, and costs no additional evaluation.
-Where it is not, the same largest error is reached with 2.9--3.0 times fewer evaluations on the curve with a peak and 1.8 times fewer on the needle; the larger ratios in the table belong to rows in which the uniform refinement overshoots the error because it can only proceed in whole steps.
+Where the curvature is uniform (circle, sphere) the adaptive refinement reproduces the uniform one, n-cube by n-cube for the circle, and costs no additional evaluation: nothing is lost by switching it on.
+Where the curvature is not uniform, the same largest error is reached with 2.9--3.0 times fewer evaluations on the curve with a peak and 1.8 times fewer on the needle; the larger ratios in the table belong to rows in which the uniform refinement overshoots the accuracy because it can only proceed in whole steps.
 The achieved error stays below $1.3\,\eta_{\mathrm{abs}}$ in every run except the coarsest one on the curve with a peak ($\eta_{\mathrm{abs}}=10^{-2}$, error $1.6\cdot10^{-2}$), where the peak is narrower than the n-cubes on which the decision is taken.
+The gain grows with the contrast between the most and the least curved parts of the solution, and it is largest for regions bounded by constraints, where the interior needs no refinement at all (Section~\ref{sec:regions}).
 The function values are cheap in these tests; the comparison is in evaluations, not in run time.

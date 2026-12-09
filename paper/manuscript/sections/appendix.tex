@@ -1,18 +1,93 @@
-\section{Example: stable region with ordered constraints and side data}
+\section{Using the package}
 \label{sec:appendix}
-\label{sec:app_sidedata}
+\label{sec:app_listing}
 \setcounter{figure}{0}
 
-The stable region of the delayed oscillator $\ddot x+2\zeta\dot x+\delta x=b\,x(t-2\pi)+\cos\Omega t$ with $\zeta=0.05$ and $\Omega=1.3$ is computed in the plane $(\delta,b)$ as a constraint-only problem with two ordered constraints (Section~\ref{sec:constraints_ordered}).
-These are the cheap gain limit $1.2-\abs{b}\ge0$ and the stability constraint $1-\abs{\mu_1}\ge0$, where $\abs{\mu_1}$ is the spectral radius of the monodromy matrix obtained by zeroth-order semi-discretization \cite{Insperger2011} with 24 steps per delay, a $26\times26$ eigenvalue problem.
-The amplitude of the stationary response is attached as side data.
-The initial mesh has the step 0.25 on $\delta\in[-1,5]$, $b\in[-1.5,1.5]$, and the refinement is adaptive with $\eta_{\mathrm{abs}}=2\cdot10^{-3}$, by count with $\rho=\tfrac12$.
-The result (Fig.~\ref{fig:sidedata}) has 704 n-cubes; the gain limit is evaluated at 1\,471 points, the stability constraint at 1\,419 and the amplitude at 661 points, only where both constraints hold.
-The chart was not re-computed with more than 24 steps per delay; its boundary carries that discretization error.
+The listing below defines and solves the problem of Fig.~\ref{fig:pinning}, first with uniform and then with adaptive refinement.
+The ticks of the initial mesh may be coarse and non-uniform, and a name given with them is used as axis label in the plots.
+
+{\linespread{1}\footnotesize
+\begin{verbatim}
+import MultiDimensionalBisectionMethod as MDBM
+
+f(x, y) = x^2 + y^2 - 4.0                       # equation   f = 0
+c(x, y) = x - y                                 # constraint c >= 0
+axes = (:x => -5:2.5:5, :y => -5:2:5)           # ticks of the initial mesh
+problem = MDBM.MDBM_Problem(f, axes; constraint=c)
+MDBM.solve!(problem, 5)                         # five uniform refinements
+x, y  = MDBM.getinterpolatedsolution(problem)   # points of the n-cubes
+curve = MDBM.reconstruct(problem)               # segments, cut at c = 0
+
+problem = MDBM.MDBM_Problem(f, axes; constraint=c)
+MDBM.solve!(problem, 40; abstol=1e-4, refinementratio=0.5)      # adaptive
+
+using GLMakie                                   # or CairoMakie
+MDBM.mdbmplot(problem)
+\end{verbatim}
+}
+
+The number of equations and constraints is taken from what the functions return, and nothing else changes with the number of parameters:
+
+{\linespread{1}\footnotesize
+\begin{verbatim}
+# a curve from two equations in three parameters
+g(x, y, z) = (x^2 + y^2 + z^2 - 1, z - 0.3x)
+MDBM.solve!(MDBM.MDBM_Problem(g, (-2:1.0:2, -2:1.0:2, -2:1.0:2)), 4)
+
+# a periodic parameter: the closed curve is followed across the seam
+phi = MDBM.GridAxis(range(-pi, pi; length=9), :phi; periodic=true)
+MDBM.MDBM_Problem((phi, r) -> r - 1.5 - 0.3cos(phi), (phi, :r => 0:0.5:3))
+
+# a region: no equation, ordered constraints, stored side data
+region = MDBM.MDBM_Problem(nothing, (-2:0.5:2, -2:0.5:2);
+                           constraint=(c1, c2), sidedata=s)
+MDBM.solve!(region, 40; abstol=1e-2)
+R = MDBM.reconstruct(region; constraints=:cut)  # or :snap, :none
+v = MDBM.interpolatesidedata(region, R)         # side data on R
+
+# options of the solver (defaults first)
+MDBM.solve!(problem, 5; interpolationorder=1,   # 0, 1, 2
+            neighbourcheck=:end,                # :every, :never
+            neighbourmode=:signchange,          # :facing, :all
+            predictive=false, timelimit=Inf, evaluationlimit=Inf)
+\end{verbatim}
+}
+
+The steps of the solver are also available one by one (\texttt{interpolate!}, \texttt{refine!}, \texttt{checkneighbour!}), the range of a parameter can be extended later (\texttt{axesextend!}), and a function that evaluates a whole batch of points in one call can be given in place of the threaded loop.
+
+\section{Example: stability chart from two equations in three parameters}
+\label{sec:app_dcurves}
+
+The characteristic function of the delayed oscillator~\eqref{eq:delayosc} without forcing is $D(\lambda)=\lambda^2+2\zeta\lambda+\delta-b\,\mathrm{e}^{-2\pi\lambda}$.
+On the stability boundary $\lambda=\mathrm{i}\omega$, and the real and imaginary parts of $D(\mathrm{i}\omega)=0$ are two equations for the three unknowns $(\delta,b,\omega)$:
+\begin{equation}
+  \delta-\omega^2-b\cos2\pi\omega=0 , \qquad 2\zeta\omega+b\sin2\pi\omega=0 .
+  \label{eq:dcurves}
+\end{equation}
+
+{\linespread{1}\footnotesize
+\begin{verbatim}
+zeta, tau = 0.05, 2pi
+D(d, b, w) = (d - w^2 - b*cos(tau*w), 2zeta*w + b*sin(tau*w))
+problem = MDBM.MDBM_Problem(D, (:d => -1:0.5:5, :b => -1.5:0.5:1.5,
+                                :w => 0.0625:0.125:2.5625))
+MDBM.solve!(problem, 40; abstol=1e-3, refinementratio=0.5,
+            selection=:count)
+curves = MDBM.reconstruct(problem)
+\end{verbatim}
+}
+
+The result (Fig.~\ref{fig:dcurves}a) consists of six separate curves in the box (the sixth only touches a corner), found without any starting point, each ending on the boundary of the box: 1\,130 n-cubes, 13\,927 function evaluations, 1\,218 segments; the root $\omega=0$, which gives the straight line $\delta=b$, lies outside the chosen range of $\omega$.
+The projection of the curves to the plane $(\delta,b)$ is the set of the D-curves, and the frequency $\omega$ of the critical vibration is known along them.
+The D-curves do not tell which side is stable; the stable region of Section~\ref{sec:regions_sidedata}, computed from the semi-discretized monodromy matrix, is drawn over them in Fig.~\ref{fig:dcurves}b.
 
 \begin{figure}[tb]
   \centering
-  \includegraphics[width=0.75\linewidth]{../figures/out/fig_sidedata.png}
-  \caption{Stable region of the delayed oscillator within the gain limit $\abs{b}\le1.2$. Colour: amplitude of the stationary response, stored at the feasible points only. Line: boundary of the cut reconstruction.}
-  \label{fig:sidedata}
+  \includegraphics[width=\linewidth]{../figures/out/fig_dcurves.pdf}
+  \caption{Delayed oscillator~\eqref{eq:delayosc}. (a) Solution of the two equations~\eqref{eq:dcurves} in the three parameters $(\delta,b,\omega)$; grey: projection. (b) The projected curves (colour: $\omega$), the line $\delta=b$ (dashed), and the stable region of Fig.~\ref{fig:sidedata}a (green), computed by semi-discretization with 24 steps per delay within the gain limit (dotted).}
+  \label{fig:dcurves}
 \end{figure}
+
+The two computations are independent, and their difference measures the discretization error of the stability constraint.
+The boundary points of the stable region that are not on the gain limit lie at a distance of at most 0.112 (mean 0.032) from the D-curves and the line $\delta=b$ with 24 steps per delay, and at most 0.070, 0.029 and 0.015 (mean 0.016, 0.0080, 0.0042) with 48, 96 and 192 steps: the error of the zeroth-order semi-discretization is halved when the number of steps is doubled, and it is far larger than the tolerance of the bisection ($2\cdot10^{-3}$).
+The accuracy of a chart is thus limited by the model behind the function, not by the method; the tolerance of the method should be chosen accordingly.

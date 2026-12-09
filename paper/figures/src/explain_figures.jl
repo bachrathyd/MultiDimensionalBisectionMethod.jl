@@ -41,7 +41,8 @@ function fig_bisection()
     fig = Figure(size=(1100, 400))
     # (a) one root, interval halving
     f(x) = 0.25 * (x - 0.3)^3 + 0.6 * (x - 0.3) + 0.15
-    ax = Axis(fig[1, 1]; title="(a) bisection", xlabel="x", ylabel="f(x)")
+    ax = Axis(fig[1, 1]; title="(a) bisection
+", xlabel="x", ylabel="f(x)")
     xs = range(-2, 2; length=200)
     lines!(ax, xs, f.(xs); color=:black)
     hlines!(ax, [0]; color=:gray)
@@ -57,7 +58,8 @@ function fig_bisection()
     ylims!(ax, -4.1, 3.2)
     # (b) several roots on an initial mesh
     g(x) = sin(2.2x) + 0.25x
-    ax = Axis(fig[1, 2]; title="(b) several roots: initial mesh", xlabel="x", ylabel="f(x)")
+    ax = Axis(fig[1, 2]; title="(b) several roots:
+initial mesh", xlabel="x", ylabel="f(x)")
     lines!(ax, xs, g.(xs); color=:black)
     hlines!(ax, [0]; color=:gray)
     ticks = range(-2, 2; length=9)
@@ -69,7 +71,8 @@ function fig_bisection()
     ylims!(ax, -1.9, 2.2)
     # (c) one equation in two parameters: computed with the package
     h(x, y) = (x - 0.15)^2 / 1.6 + (y + 0.1)^2 - 1.1
-    ax = Axis(fig[1, 3]; title="(c) curve in the plane: bracketing squares", xlabel="x", ylabel="y", aspect=DataAspect())
+    ax = Axis(fig[1, 3]; title="(c) curve in the plane:
+bracketing squares", xlabel="x", ylabel="y", aspect=DataAspect())
     m = MDBM.MDBM_Problem(h, (:x => -2.0:1.0:2.0, :y => -2.0:1.0:2.0))
     MDBM.solve!(m, 1; verbosity=0, interpolationorder=0, neighbourcheck=:never)
     xo, yo = MDBM.cubeoutlines(m)
@@ -473,8 +476,83 @@ function fig_sidedata2()
     savefig("fig_sidedata", fig)
 end
 
+# ---------------------------------------------------------------------------------------------
+# a curve that ends on a constraint boundary: the points of the n-cubes are pinned to it
+function fig_pinning()
+    f(x, y) = x^2 + y^2 - 4.0
+    c(x, y) = x - y
+    m = MDBM.solve!(MDBM.MDBM_Problem(f, (:x => -5.0:2.5:5.0, :y => -5.0:2.0:5.0); constraint=c), 4; verbosity=0)
+    R = MDBM.reconstruct(m)
+    Ru = MDBM.reconstruct(m; constraints=:none)
+    xo, yo = MDBM.cubeoutlines(m)
+    fig = Figure(size=(1100, 520))
+    for (k, lim) in enumerate(((-2.6, 2.6, -2.6, 2.6), (1.0, 1.8, 1.0, 1.8)))
+        ax = Axis(fig[1, k]; xlabel="x", ylabel="y", aspect=DataAspect(),
+            title=k == 1 ? "(a) x² + y² = 4 with the constraint x − y ≥ 0" : "(b) zoom at the upper end")
+        lines!(ax, xo, yo; color=(:gray, 0.7), linewidth=0.5)
+        lines!(ax, [-3, 3], [-3, 3]; color=:forestgreen, linestyle=:dash, label="x − y = 0")
+        MDBM.mdbmplot!(ax, Ru; color=(:orange, 0.9), linewidth=4, label="segments of the n-cubes, not cut")
+        MDBM.mdbmplot!(ax, R; color=:black, linewidth=1.8, label="cut at the constraint")
+        xs, ys = MDBM.getinterpolatedsolution(m)
+        scatter!(ax, xs, ys; color=:crimson, markersize=9, label="points of the n-cubes")
+        limits!(ax, lim...)
+        k == 1 && axislegend(ax; position=:lt, framevisible=false, labelsize=14)
+    end
+    println("pinning: smallest constraint value at the n-cube points ", minimum(c.(MDBM.getinterpolatedsolution(m)...)))
+    savefig("fig_pinning", fig)
+end
+
+# ---------------------------------------------------------------------------------------------
+# appendix example: D-curves of the delayed oscillator as two equations in three parameters,
+# compared with the stable region computed from the semi-discretized monodromy matrix
+function fig_dcurves()
+    reD(δ, b, ω) = δ - ω^2 - b * cos(τ * ω)
+    imD(δ, b, ω) = 2ζ * ω + b * sin(τ * ω)
+    D(δ, b, ω) = (reD(δ, b, ω), imD(δ, b, ω))
+    axes = (:δ => -1.0:0.5:5.0, :b => -1.5:0.5:1.5, :ω => 0.0625:0.125:2.5625)
+    m = MDBM.solve!(MDBM.MDBM_Problem(D, axes), 40; verbosity=0, refinementratio=0.5, abstol=1e-3, selection=:count)
+    R = MDBM.reconstruct(m)
+    P = [Point3f(p) for p in R.points]
+    resid = maximum(p -> hypot(D(p...)...), R.points)
+    # stable region as a constraint-only problem (two ordered constraints), as in the section on side data;
+    # repeated with finer semi-discretization to see the discretization error of the stability constraint
+    segs = [(collect(R.points[s[1]])[1:2], collect(R.points[s[2]])[1:2]) for s in R.simplices]
+    function dseg(q, a, b)
+        t = dot(b - a, b - a) == 0 ? 0.0 : clamp(dot(q - a, b - a) / dot(b - a, b - a), 0, 1)
+        norm(q - (a + t * (b - a)))
+    end
+    println("dcurves: n-cubes=", length(m.ncubes), " evaluations=", length(m.fcache), " segments=", length(R.simplices), " largest |D| at the points=", resid)
+    Rs = nothing
+    for r in (24, 48, 96, 192)
+        ms = MDBM.solve!(MDBM.MDBM_Problem(nothing, (:δ => -1.0:0.25:5.0, :b => -1.5:0.25:1.5); constraint=(gain_limit, (δ, b) -> 1 - spectral_radius(δ, b; r=r))), 40;
+            verbosity=0, refinementratio=0.5, abstol=2e-3, selection=:count)
+        Rr = MDBM.reconstruct(ms)
+        r == 24 && (Rs = Rr)
+        # distance of the boundary points of the stable region from the projected D-curves and from the line δ = b (ω = 0)
+        bpts = unique([collect(Rr.points[i]) for e in MDBM.boundaryfacets(Rr) for i in e])
+        inner = [q for q in bpts if abs(q[2]) < b_max - 1e-6 && -1 + 1e-6 < q[1] < 5 - 1e-6]
+        d = [min(minimum(sg -> dseg(q, sg[1], sg[2]), segs), abs(q[1] - q[2]) / sqrt(2)) for q in inner]
+        println("dcurves: r=$r stable region n-cubes=", length(ms.ncubes), ", boundary points off the gain limit: ", length(inner),
+            ", distance from the D-curves: max ", maximum(d), " mean ", sum(d) / length(d))
+    end
+    fig = Figure(size=(1100, 520))
+    ax3 = Axis3(fig[1, 1]; xlabel="δ [1/s²]", ylabel="b [1/s²]", zlabel="ω [rad/s]", azimuth=-0.9, elevation=0.35, title="(a) solution curves in (δ, b, ω)",
+        xspinesvisible=true, yspinesvisible=true, zspinesvisible=true, protrusions=(40, 70, 40, 20))
+    linesegments!(ax3, [P[i] for s in R.simplices for i in s]; color=[P[i][3] for s in R.simplices for i in s], colormap=:viridis, linewidth=2.5)
+    linesegments!(ax3, [Point3f(P[i][1], P[i][2], 0.0625) for s in R.simplices for i in s]; color=(:gray, 0.6), linewidth=1)
+    ax = Axis(fig[1, 2]; xlabel="δ [1/s²]", ylabel="b [1/s²]", title="(b) projection and the stable region")
+    MDBM.mdbmplot!(ax, Rs; color=(:seagreen, 0.35))
+    lines!(ax, [-1.0, 1.5], [-1.0, 1.5]; color=:black, linestyle=:dash, linewidth=1.5, label="δ = b (ω = 0)")
+    plt = linesegments!(ax, [Point2f(P[i][1], P[i][2]) for s in R.simplices for i in s]; color=[P[i][3] for s in R.simplices for i in s], colormap=:viridis, linewidth=2.5)
+    hlines!(ax, [-b_max, b_max]; color=:gray, linestyle=:dot)
+    Colorbar(fig[1, 3], plt; label="ω [rad/s]")
+    limits!(ax, -1, 5, -1.5, 1.5)
+    colgap!(fig.layout, 1, 50)
+    savefig("fig_dcurves", fig)
+end
+
 const ALL = (; fig_bisection, fig_fit, fig_acceptance, fig_neighbourhoods, fig_neighbourschedule, fig_indicator_sketch, fig_balancing, fig_chains, fig_bezier,
-    fig_region_cut_snap, fig_sidedata2)
+    fig_region_cut_snap, fig_sidedata2, fig_pinning, fig_dcurves)
 for name in (isempty(ARGS) ? keys(ALL) : Symbol.(ARGS))
     ALL[name]()
 end

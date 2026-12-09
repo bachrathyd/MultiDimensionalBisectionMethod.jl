@@ -1,18 +1,37 @@
-\section{Neighbour continuation}
+\section{Neighbour check}
 \label{sec:neighbours}
 
-The selection of Section~\ref{sec:interp} can reject an n-cube that contains a piece of $\sol$: at a coarse level the linear model may be poor, and a thin part of $\sol$ may cross an n-cube without changing the sign pattern of its corners.
-All descendants of a rejected n-cube are lost with it.
-For curves and surfaces ($\ddim\ge1$) the lost piece is connected to pieces in retained n-cubes, and it can always be recovered by testing the neighbours of the bracketing n-cubes \cite{Bachrathy2012}; for isolated points ($\ddim=0$) there is nothing to continue from.
+The selection of Section~\ref{sec:interp} can drop an n-cube that contains a piece of the solution: on a coarse mesh the linear model may be poor, and a thin part of the solution may cross an n-cube without a sign change on its corners.
+Everything inside a dropped n-cube is lost with it.
+For curves and surfaces the lost piece continues a piece that was found, so it is recovered by testing the neighbours of the bracketing n-cubes \cite{Bachrathy2012}; this is a continuation, started from every n-cube at once.
+For isolated points ($\ddim=0$) there is nothing to continue from.
 
-One sweep of the check takes a set of bracketing n-cubes (the front), generates candidate n-cubes next to them, removes the candidates that lie outside $\dom$ or have been examined before (a look-up in a hash set of the integer descriptions), evaluates the missing corner values, and applies the selection rule to the rest.
-The accepted candidates form the next front, and the sweeps are repeated until the front is empty.
-For a parameter declared periodic (an angle, a phase) the integer index of a candidate that leaves $\dom$ on one side is taken modulo the number of grid cells, so that a closed solution set is followed across the seam.
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=\linewidth]{../figures/out/fig_neighbourhoods.pdf}
+  \caption{Candidate neighbours (orange) of a bracketing n-cube (grey). (a) All n-cubes that touch it. (b) Those that share a face with it. (c) Those behind a face with a sign change. (d) A curve given by two equations in three parameters leaves a cube through two of its six faces; on each of them both equations change sign.}
+  \label{fig:neighbourhoods}
+\end{figure}
 
-The candidates of one n-cube can be \emph{all neighbours}, the $3^{\npar}-1$ n-cubes that share at least one corner with it; the \emph{facing neighbours}, the $2\npar$ n-cubes that share an $(\npar-1)$-dimensional face with it; or, of the facing neighbours, only those across a \emph{sign-change face}, on whose $2^{\npar-1}$ corners the sign condition~\eqref{eq:order0} holds.
-The sign-change rule generates the fewest candidates, but it is an order-0 test on a face: if $\sol$ leaves through a face without changing the sign pattern of the face corners, e.g.\ as a thin loop between two grid points, the continuation stops there.
-The all-neighbours rule also follows a piece that leaves through an edge or a corner of the n-cube, at up to $2^{\npar}-1$ new function evaluations per candidate instead of at most $2^{\npar-1}$.
+One sweep of the check takes a set of bracketing n-cubes (the front), generates candidate n-cubes next to them, removes the candidates that lie outside $\dom$ or have been examined before, evaluates the missing corner values as one batch, and applies the selection rule.
+The accepted candidates are the next front, and the sweeps are repeated until the front is empty.
+The candidates of an n-cube can be chosen in three ways (Fig.~\ref{fig:neighbourhoods}):
+\begin{itemize}
+  \item \emph{all} neighbours, the $3^{\npar}-1$ n-cubes that share at least a corner with it: nothing that continues the solution is missed, at up to $2^{\npar}-1$ new evaluations per candidate;
+  \item the $2\npar$ \emph{facing} neighbours, which share a face with it;
+  \item of the facing neighbours only those behind a face with a \emph{sign change}, i.e.\ where~\eqref{eq:order0} holds on the $2^{\npar-1}$ corners of the common face. This is the default: it generates the fewest candidates, and it costs no evaluation to decide. It stops where the solution leaves through a face without a sign change on its corners.
+\end{itemize}
+For a parameter declared periodic (an angle, a phase) a candidate that leaves $\dom$ on one side enters on the other, so that a closed solution set is followed across the seam.
 
-The check can be omitted, run once after the last refinement as in \cite{Bachrathy2012}, or run after every refinement.
-Run once at the end, it recovers a lost piece of length $\ell$ in about $\ell/h$ sweeps, each of which tests only the few n-cubes at the tips of the front: a serial march whose batches are too small to use the available threads.
-Run after every refinement, a piece that is lost at level $r$ is recovered at level $r$, where it is $2^{r_{\max}-r}$ times fewer n-cubes long, and the recovered n-cubes take part in the large batches of the subsequent refinements, at the cost of one sweep per refinement in which no new n-cube is found.
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=\linewidth]{../figures/out/fig_neighbourschedule.pdf}
+  \caption{A disc with a thin arm, initial mesh size 1, six uniform refinements; dots: evaluated points, red: result. (a) Without neighbour check only the root of the arm is found; the rest gives no sign change on the coarse mesh. (b) Check after the last refinement. (c) Check after every refinement.}
+  \label{fig:neighbourschedule}
+\end{figure}
+
+The check can be omitted, run once after the last refinement as in \cite{Bachrathy2012}, or run after every refinement (Fig.~\ref{fig:neighbourschedule}).
+Run once at the end, it recovers a lost piece of length $\ell$ in about $\ell/h$ sweeps, each of which tests only the few n-cubes at the tips of the front: a serial march in small batches, which cannot use the available threads.
+Run after every refinement, a piece that is lost on a coarse level is recovered on that level, where it is only a few n-cubes long, and it takes part in the large batches of the later refinements; the price is one sweep per refinement in which nothing new is found.
+In the example of Fig.~\ref{fig:neighbourschedule} the three variants need 2\,098, 2\,622 and 3\,026 evaluations.
+The check after every step is required where the count of the n-cubes is the result (the box-counting dimension, Section~\ref{sec:impl_prediction}) and for the predictive refinement (Section~\ref{sec:adaptive_predictive}).

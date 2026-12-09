@@ -1,21 +1,24 @@
 \section{Constraints}
 \label{sec:constraints}
 
-The constraints $\vc(\vx)\ge\vzero$ of~\eqref{eq:solset} serve two purposes: $\vf$ is evaluated only in the feasible region, and the manifold ends on the boundary $c_l=0$ and not at the last grid point inside it.
+The constraints $\vc(\vx)\ge\vzero$ of~\eqref{eq:solset} restrict the solution to a part of the parameter space: a physically meaningful range, the stable side of a boundary, the validity range of a model.
+They serve two purposes: $\vf$, which is usually the expensive function, is evaluated only where the constraints can hold, and the solution ends on the boundary $c_l=0$ and not at the last grid point inside it.
+No point with a negative constraint is accepted as a solution.
 
-\subsection{Three classes of n-cubes and the closest feasible point}
+\subsection{Closest feasible point}
 \label{sec:constraints_classes}
 
 With respect to one constraint an n-cube is
-\emph{infeasible} if $c_l<0$ at all corners: it is discarded without fitting $\vf$, and $\vf$ is not needed at a grid point all of whose n-cubes are infeasible;
-\emph{feasible} if $c_l>0$ at all corners: the constraint is ignored;
-\emph{mixed} if both signs (or zero) occur: the boundary $c_l=0$ passes through the n-cube.
-The classification assumes that the boundary does not enter and leave the n-cube between the corners.
+\emph{infeasible} if $c_l<0$ at all corners: it is discarded without evaluating $\vf$;
+\emph{feasible} if $c_l>0$ at all corners: the constraint is ignored in it;
+\emph{mixed} if both signs occur: the boundary $c_l=0$ passes through it.
+This classification assumes that the boundary does not enter and leave the n-cube between the corners.
 
 In a mixed n-cube the constraint is fitted by the same linear model as the equations, Eq.~\eqref{eq:fbar}, which gives $\cbar_l$ and $\vg^{c}_l$.
-The point of the n-cube is the point of the fitted manifold closest to the centre that satisfies the linear models of the constraints.
-A constraint whose model is violated at the unconstrained point~\eqref{eq:xistar} becomes \emph{active} and is appended to the equations.
-With $\nact$ active constraints, listed in the index set $\mathcal{A}$,
+The point of the n-cube is defined in the same way for any number of parameters, equations and constraints:
+\emph{it is the point closest to the cube centre that lies on the fitted solution set and satisfies the linear model of every constraint.}
+If the point~\eqref{eq:xistar} satisfies the constraints, nothing changes.
+If it violates one, the closest feasible point lies on the boundary of that constraint, so the constraint is appended to the equations: with the index set $\mathcal{A}$ of the appended (\emph{active}) constraints,
 \begin{equation}
   \tilde{\mG} = \begin{bmatrix}\vg_1 & \cdots & \vg_{\neqn} & \vg^{c}_{l}\ (l\in\mathcal{A})\end{bmatrix}, \ \
   \tilde{\bm{f}} = \begin{bmatrix}\vfbar \\ \cbar_{l}\ (l\in\mathcal{A})\end{bmatrix}, \ \
@@ -23,35 +26,51 @@ With $\nact$ active constraints, listed in the index set $\mathcal{A}$,
   \label{eq:xistar_c}
 \end{equation}
 followed by the acceptance test~\eqref{eq:accept}.
-The point then satisfies $\vf=\vzero$ and $c_l=0$, $l\in\mathcal{A}$, in the linear model: it is pinned to the constraint boundary (Fig.~\ref{fig:constraints}c,d).
-The pinned solution has dimension $\ddim-\nact$: the end point of a curve, the boundary curve of a surface.
-Without pinning, the end of the manifold would follow the grid in a zig-zag pattern.
-
-With a vector of constraints each constraint is classified and fitted separately; an n-cube is discarded if any constraint is infeasible in it, and at a corner of the feasible region two boundaries are active in the same n-cube, so that the point is placed on their intersection, whereas the kink of the scalar function $\min_l c_l(\vx)$ makes the fitted boundary cut the corner.
-Eq.~\eqref{eq:xistar_c} requires $\rank\tilde{\mG}=\neqn+\nact$, hence $\nact \le \npar-\neqn$.
-% SLOT: general constraint handling in n dimensions -- closest feasible point of the linear model by an active-set iteration (which constraint is pinned, which is released, n-cubes without a feasible point), and the tests for lines, surfaces and volumes in 3-6 parameters.
+The point is then pinned to the constraint boundary: the end of a curve, the edge of a surface (Fig.~\ref{fig:pinning}).
+With several constraints the active set is found by the usual iteration of least-distance problems: the most violated constraint is added, the point is recomputed, and an active constraint is released again if the point would move to its feasible side without it; at most $\npar-\neqn$ constraints can be active.
+An n-cube in which the linear models have no feasible point within the acceptance region is dropped.
+Each constraint is treated separately: at a corner of the feasible region two boundaries are active in the same n-cube and the point is placed on their intersection, whereas the kink of a single merged function $\min_l c_l(\vx)$ would make the fitted boundary cut the corner off.
 
 \begin{figure}[tb]
   \centering
-  \includegraphics[width=0.66\linewidth]{../figures/out/fig_constraints.png}
-  \caption{(a), (b) Constraint-only problem $1-x^2-y^2\ge0$, adaptive refinement with $\eta_{\mathrm{abs}}=2\cdot10^{-2}$: triangles of the bracketing n-cubes, without and with the cut at the zero of the interpolated constraint. (c), (d) Circle $x^2+y^2=4$ with the constraint $x-y\ge0$: points of the n-cubes, pinned to the boundary where the unconstrained point is infeasible, and the reconstruction without and with the cut.}
-  \label{fig:constraints}
+  \includegraphics[width=0.9\linewidth]{../figures/out/fig_pinning.pdf}
+  \caption{Circle $x^2+y^2=4$ with the constraint $x-y\ge0$, four uniform refinements. The points of the n-cubes (red) are pinned to the constraint boundary where the unconstrained point would violate it. The segments reconstructed inside the last n-cube extend to its faces (orange) and are cut at the boundary (black, Section~\ref{sec:recon_constraints}).}
+  \label{fig:pinning}
 \end{figure}
 
-\subsection{Ordered evaluation, side data and constraint-only problems}
+Table~\ref{tab:constraints_nd} lists tests with curves, surfaces, volumes and four-dimensional regions in two to six parameters; the problems with equations are refined uniformly in two to six steps from a mesh of size 1 (0.6 in six parameters), the regions without an equation adaptively to the tolerance $\eta_{\mathrm{abs}}=2\cdot10^{-2}$ ($2.5\cdot10^{-2}$ in four parameters; Section~\ref{sec:adaptive}).
+Where the constraints are linear, the constraint values at all points are non-negative to round-off, and the boundary of the reconstruction lies on $c_l=0$ to round-off.
+For a curved boundary (the ball) it is the zero of the interpolated constraint, at a distance of the discretization error from the true boundary ($1.2\cdot10^{-2}$).
+The errors of the length, area or volume of the result follow the tolerance; that of the half 4-ball is $-8.3\,\%$ at $\eta_{\mathrm{abs}}=0.1$ and $-2.1\,\%$ at $0.025$.
+A constraint that excludes the whole solution leaves no n-cube.
+
+\begin{table}[tb]
+  \centering
+  \linespread{1}\footnotesize
+  \caption{Constraints in $\npar$ parameters with $\neqn$ equations and $\ncon$ constraints: number of n-cubes, smallest constraint value at the points of the result, and the error of the length, area or volume of the reconstruction where a reference is known.}
+  \label{tab:constraints_nd}
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabular}{@{}cccllrrl@{}}
+    \toprule
+    $\npar$ & $\neqn$ & $\ncon$ & Solution set & & n-cubes & $\min c$ & Error \\
+    \midrule
+    2 & 1 & 3 & curve    & arcs inside a triangle        & 344     & $0$                 & $+0.00\,\%$ \\
+    3 & 1 & 3 & surface  & patch of a sphere             & 1\,208  & $0$                 & $-0.08\,\%$ \\
+    3 & 2 & 1 & curve    & arc of a circle               & 619     & $-6\cdot10^{-17}$   & $-0.00\,\%$ \\
+    3 & 0 & 2 & volume   & half ball                     & 1\,196  & $0$                 & $-1.17\,\%$ \\
+    4 & 2 & 1 & surface  &                               & 1\,116  & $8\cdot10^{-17}$    & $-0.69\,\%$ \\
+    4 & 1 & 1 & volume   & cap of the 3-sphere           & 8\,392  & $2\cdot10^{-16}$    & $-1.21\,\%$ \\
+    4 & 0 & 2 & region   & half 4-ball                   & 16\,008 & $0$                 & $-2.08\,\%$ \\
+    5 & 3 & 2 & surface  &                               & 442     & $-6\cdot10^{-17}$   & -- \\
+    6 & 5 & 2 & curve    &                               & 98      & $0$                 & -- \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Ordered evaluation}
 \label{sec:constraints_ordered}
 
-The constraints may be given as separate functions $c_1,\dots,c_{\ncon}$ in an order chosen by the user.
-In every stage $c_1$ is evaluated at the corners of all candidate n-cubes, the n-cubes in which $c_1<0$ at every corner are discarded, $c_2$ is evaluated at the corners of the remaining ones, and so on; the equations come last.
-This saves the evaluations of the later constraints in the n-cubes that an earlier one rules out entirely, with the adaptive refinement essentially the cells of the initial mesh outside the earlier constraints.
-For a region bounded by a cheap disc and an expensive lobed curve the evaluations of the expensive constraint are reduced by 1--8\,\% for an initial mesh size of 0.5 and by 25--38\,\% for 0.1 and 0.02: the ordering pays for a fine initial mesh, which is needed where small closed parts of the boundary must not be missed.
-
-A further function $s(\vx)$ can be attached that takes no part in the method: it is evaluated, in the same batches, at the corners of the bracketing n-cubes at which all constraints are non-negative, and stored.
-It serves quantities that are expensive and meaningful in the feasible region only, such as the amplitude of the periodic solution inside a stable region (\ref{sec:app_sidedata}).
-
-\paragraph{Constraint-only problems}
-\label{sec:constraints_only}
-For $\neqn=0$ the solution set~\eqref{eq:solset} is a region of dimension $\npar$, e.g.\ the stable region of a dynamical system with characteristic roots $\lambda_q$, given by $c(\vx)=-\max_q\operatorname{Re}\lambda_q(\vx)\ge0$, which may consist of several islands.
-Infeasible n-cubes are discarded, feasible ones are kept with the centre as their point, and mixed ones are pinned to the boundary by~\eqref{eq:xistar_c}, in which $\tilde{\mG}$ then contains the constraint gradients only.
-In an n-cube that contains the boundaries of several constraints whose common point is not in it, only one boundary is pinned, or none; discarding such an n-cube would leave a hole in the region at every corner of its boundary.
-Under uniform refinement the number of n-cubes grows with the $\npar$-dimensional volume of the region; with the adaptive refinement of Section~\ref{sec:adaptive} the interior n-cubes, which carry no fitted quantity, are never selected, and the disc $1-x^2-y^2\ge0$ is resolved to $\eta_{\mathrm{abs}}=10^{-3}$ with 596 n-cubes.
+The constraints may be given as separate functions $c_1,\dots,c_{\ncon}$ in an order chosen by the user, the cheap ones first.
+In every step $c_1$ is evaluated at the corners of all candidate n-cubes, the n-cubes in which $c_1<0$ at every corner are discarded, $c_2$ is evaluated at the corners of the remaining ones, and so on; the equations come last.
+This saves the evaluations of the later, expensive functions in the n-cubes that an earlier constraint rules out entirely.
+For a region bounded by a cheap disc and an expensive lobed curve the evaluations of the expensive constraint are reduced by 1--8\,\% for an initial mesh size of 0.5 and by 25--38\,\% for 0.1 and 0.02: the ordering pays for a fine initial mesh, which is needed where small closed parts must not be missed.

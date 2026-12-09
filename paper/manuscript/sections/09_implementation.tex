@@ -1,58 +1,97 @@
-\section{Implementation}
+\section{Implementation and cost}
 \label{sec:implementation}
 
-The method is implemented in the Julia language \cite{Bezanson2017} as the open-source package \texttt{MultiDimensionalBisectionMethod}, available with the scripts of the examples at \url{https://github.com/bachrathyd/MDBM.jl}.
+The method is implemented in the Julia language \cite{Bezanson2017} as the open-source package \texttt{MultiDimensionalBisectionMethod} (MIT licence), available with the scripts of all examples and figures at \url{https://github.com/bachrathyd/MDBM.jl}.
+It is a new implementation of the method, written for this paper, for any number of parameters, equations and constraints; short listings are given in \ref{sec:app_listing}.
 
 \paragraph{Storage and evaluation}
 \label{sec:impl_storage}
-Every grid point is a corner of up to $2^{\npar}$ n-cubes, so the values of $\vf$ and of $\vc$ are stored in two hash maps keyed by the integer coordinate of the point; an n-cube is identified by its integer lower corner and its level on a fixed virtual grid, so that halving changes neither the other n-cubes nor any stored value.
-In every stage (initial grid, refinement, neighbour sweep) the constraints are evaluated first, the entirely infeasible n-cubes are dropped, and $\vf$ is evaluated at the missing corners of the rest.
-The missing points of a stage are evaluated as one batch, either in a threaded loop over the user function, which must then be thread-safe, or by one call of a user-supplied vectorized function.
-% SLOT: storage comparison hash map / sorted vector / tree -- timing of look-up, batch insert and neighbour query; two or three sentences or a small table.
+Every grid point and every n-cube is identified by integers on a fixed virtual grid, on which an initial cell can be halved 40 times; halving changes neither the other n-cubes nor any stored value, and the refined tick values are computed on demand.
+A grid point is a corner of up to $2^{\npar}$ n-cubes, so the values of $\vf$, of $\vc$ and of the side data are stored in hash maps keyed by the integer coordinates, and each is computed once.
+The neighbour of an n-cube behind a face has the same integers shifted by the cube size and is found by one look-up; a coarser neighbour is found by looking up the ancestors of that position, one look-up per level.
+In every step the constraints are evaluated first, in the given order, the infeasible n-cubes are dropped, and $\vf$ is evaluated at the missing corners of the rest.
+The missing points of a step are evaluated as one batch, either in a threaded loop over the user function, which must then be thread-safe, or by one call of a user-supplied vectorized function.
 
-\paragraph{Prediction of the next step}
+The hash map was compared with two alternatives, a sorted vector with binary search and a $2^{\npar}$-tree (quadtree, octree), on the point sets and the meshes of the test problems.
+A look-up takes 24--36\,ns in the hash map, 55--70\,ns in the sorted vector and 31--67\,ns in the tree.
+The neighbour query on a mesh of mixed sizes takes 91--127\,ns with the hash map and the walk over the ancestors, and 60--65\,ns by descending the tree.
+The tree is thus the better structure for the neighbour queries alone, but both times are negligible against a function evaluation, and the look-ups of the corner values ($2^{\npar}$ per n-cube) dominate; the hash maps are kept.
+
+\paragraph{Overhead and comparison with the brute force}
+\label{sec:impl_cost}
+Table~\ref{tab:bruteforce} compares the method with the evaluation of the function on the full grid of the same finest cube size, which is what a contour-plot routine needs.
+The functions of the test problems cost 3--16\,ns per evaluation, the least favourable case for the method.
+Its overhead is 0.8--2.2\,$\mu$s per function evaluation on one thread, for the storage, the fits and the selection together.
+The number of evaluations is 0.07--6\,\% of that of the full grid, so even for these functions the method is faster than the evaluation of the full grid alone for the adaptively refined curve and for the curve in three parameters, comparable for the finely resolved circle, and slower for the coarse circle and for the sphere.
+The break-even cost of one function evaluation, above which the method is faster, is below 0.1\,$\mu$s in every case of the table; the functions of the applications in view cost milliseconds to seconds.
+The previous implementation (MDBM.jl v0.2.2) needs 5.7\,s for five uniform steps on the sphere and 31\,s for connecting the points; the present one needs about 0.15\,s and less than 0.1\,s for the same result.
+
+\begin{table}[tb]
+  \centering
+  \linespread{1}\footnotesize
+  \caption{The method against the evaluation on the full grid with the same finest cube size $h$ (one thread, best of repeated runs). Full grid: time of the function evaluations and, in two parameters, of the marching-squares contour in addition; no surface or curve is extracted from the grid in three parameters. Break-even: cost of one function evaluation above which the method is faster than the evaluation of the full grid.}
+  \label{tab:bruteforce}
+  \setlength{\tabcolsep}{2.5pt}
+  \begin{tabular}{@{}llrrrrr@{}}
+    \toprule
+    Problem & $h$ & \multicolumn{2}{c}{MDBM} & \multicolumn{2}{c}{full grid} & break- \\
+            &     & evaluations & ms & evaluations & ms & even, ns \\
+    \midrule
+    circle, uniform, 6 steps & $1.6\cdot10^{-2}$ & 2\,581   & 2.2  & 66\,049      & $0.2+0.4$  & 34 \\
+    circle, uniform, 9 steps & $2.0\cdot10^{-3}$ & 20\,565  & 17   & 4\,198\,401  & $15+33$    & 4.2 \\
+    peak~\eqref{eq:bump}, adaptive $10^{-4}$ & $3.9\cdot10^{-3}$ & 3\,390   & 7.3  & 1\,050\,625  & $17+6$     & 6.9 \\
+    peak~\eqref{eq:bump}, adaptive $10^{-5}$ & $9.8\cdot10^{-4}$ & 12\,757  & 28   & 16\,785\,409 & $272+135$  & 1.7 \\
+    sphere, uniform, 4 steps & $6.3\cdot10^{-2}$ & 16\,581  & 20   & 274\,625     & 1.1        & 78 \\
+    sphere, uniform, 6 steps & $1.6\cdot10^{-2}$ & 289\,633 & 421  & 16\,974\,593 & 63         & 25 \\
+    curve in 3D, 2 eq., 6 steps & $1.6\cdot10^{-2}$ & 12\,279 & 12  & 16\,974\,593 & 62         & 0.7 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Box-counting dimension and the prediction of the next step}
 \label{sec:impl_prediction}
-Let $N_r$ be the number of bracketing n-cubes after refinement step $r$ and $t_r$ the run time of step $r$ alone.
-The running estimate of the box-counting dimension of \cite{Bachrathy2012}, the limit of $\log N_r/\log 2^{r}$, from two consecutive steps of a uniform refinement, and the prediction of the next step under the assumption that the estimate persists, are
+Let $N_r$ be the number of bracketing n-cubes after the uniform refinement step $r$ and $t_r$ the run time of step $r$ alone.
+The running estimate of the box-counting dimension of \cite{Bachrathy2012} and the prediction of the next step under the assumption that the estimate persists are
 \begin{equation}
   \Dhat_r = \log_2\frac{N_r}{N_{r-1}} , \qquad
   N_{r+1} \approx N_r\,2^{\Dhat_r} = \frac{N_r^{2}}{N_{r-1}} , \qquad
   t_{r+1} \approx t_r\,2^{\Dhat_r} ;
   \label{eq:prediction}
 \end{equation}
-the number of new evaluations of the next step is predicted in the same way from that of step $r$.
-For a smooth manifold the box-counting dimension is $\ddim=\npar-\neqn$, and~\eqref{eq:prediction} tends to the fixed factor $2^{\npar-\neqn}$ per step; for a fractal solution set the box-counting dimension exceeds the topological dimension \cite{Bachrathy2012}, and the fixed factor underestimates the cost.
-A time or evaluation budget can be given to the solver, which then stops before the first step whose prediction exceeds what is left of the budget.
+the number of new evaluations of the next step is predicted in the same way.
+For a curve or a surface $\Dhat_r$ tends to $\ddim=\npar-\neqn$; for a fractal solution set it is larger, and the fixed factor $2^{\npar-\neqn}$ underestimates the cost.
+A time or evaluation budget can be given to the solver, which stops before the first step whose prediction exceeds what is left of the budget, and a step is announced if it is predicted to take more than 5\,s.
 
-In uniform refinements of the unit circle and the unit sphere the running dimension tends to 1 and 2, and from the fourth step on the predicted number of evaluations is within 2\,\% of the actual one; the fixed factor is 6--17\,\% low for the sphere in the first steps.
-For the boundary of the Mandelbrot set (order 0, 400 iterations per point) the running dimension rises from 1.07 to 1.20 between steps 3 and 9; the prediction stays within 3\,\%, while the fixed factor, which assumes the dimension 1, is 12\,\% low at step 9 and loses more with every step.
-The run times of these steps are milliseconds and scatter with the memory management; the time prediction was not tested with an expensive function.
-% SLOT: box-counting dimension of a known fractal (Julia set) compared with its known value, and the time prediction for long runs with an expensive function.
+The accuracy of the estimate was tested on the Julia set of $z\mapsto z^2-1$, whose dimension, 1.2683, is known \cite{Bachrathy2012}: order~0, 15 uniform steps from the mesh size 0.5 to $h=1.5\cdot10^{-5}$, 7.7 million n-cubes and 21 million evaluations of up to 1000 iterations each (about 40\,s on 8 threads).
+The dimension fitted over the last six steps is 1.2680, and the single-step values of the last three steps are 1.2676, 1.2670 and 1.2674.
+The neighbour check after every step is essential for this result: without it the estimate settles at 1.168, because a part of the set that gives no sign change on a coarse level is dropped with all its finer structure.
+In these runs and in a similar one for the boundary of the Mandelbrot set, for steps that take 3--24\,s, the number of evaluations of the next step is predicted within 1\,\% and its run time within 2--20\,\%, with a tendency to underestimate.
 
 \paragraph{User interface and settings}
 \label{sec:impl_api}
-A problem (\texttt{MDBM\_Problem}) is defined by the function, the ticks of the parameters and, optionally, the constraints and the side-data function.
-The solver (\texttt{solve!}) takes the number of refinement steps and, for the adaptive refinement, $\eta_{\mathrm{abs}}$ and $\rho$; its steps can also be called one by one, and the range of a parameter can be extended afterwards without losing the stored values.
-The points, the gradients, the side data and the simplices (\texttt{reconstruct}) are read from the solved problem.
-Table~\ref{tab:settings} collects the settings used in the tests and the conditions under which the alternatives are preferable.
+A problem is defined by the function, the ticks of the parameters and, optionally, the constraints and the side-data function.
+The solver takes the number of refinement steps and, for the adaptive refinement, $\eta_{\mathrm{abs}}$ and $\rho$; its steps (interpolation, refinement, neighbour check) can also be called one by one, and the range of a parameter can be extended afterwards without losing the stored values.
+The points, the gradients, the side data and the reconstruction are read from the solved problem, and plot recipes draw the result directly.
+The defaults are chosen to be robust; Table~\ref{tab:settings} collects them with the conditions under which an alternative is preferable.
 
 \begin{table}[tb]
   \centering
   \linespread{1}\footnotesize
-  \caption{Recommended settings.}
+  \caption{Settings: robust choice and alternatives.}
   \label{tab:settings}
   \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.15\linewidth}>{\raggedright\arraybackslash}p{0.29\linewidth}>{\raggedright\arraybackslash}p{0.5\linewidth}@{}}
     \toprule
-    Choice & Robust default & Alternative and when to use it \\
+    Choice & Robust choice & Alternative and when to use it \\
     \midrule
-    Interpolation & order 1, $p=20$, $\tol=0.5$ & order 0 for non-smooth functions and for thin parts on a coarse initial mesh; more evaluations \\
+    Interpolation & order 1, $p=20$, $\tol=0.5$ & order 0 for non-smooth functions and for thin parts on a coarse initial mesh (more evaluations); order 2 where accurate points are needed \\
     Initial mesh & resolves every component & fine where small closed components must not be missed \\
-    Neighbour check & after the last step & after every step for long thin parts and parallel evaluation; required for adaptive with predictive refinement \\
-    Refinement & adaptive: indicator (c), both safeguards, by count with $\rho=\tfrac12$ & uniform: the same mesh where the curvature is uniform; constraint-only regions need the adaptive one \\
+    Neighbour check & after the last step, behind faces with a sign change & after every step for long thin parts, for counting n-cubes and with predictive refinement; all neighbours where the solution may leave through an edge or a corner \\
+    Refinement & adaptive with a tolerance: indicator (c), inherited error, 2:1 grading & uniform (a number of steps only): the same mesh where the curvature is uniform \\
     Predictive refinement & off & expensive functions, several equations; $\tol_{\mathrm{p}}=1$ or $0.5$; not where an isolated part could be skipped \\
-    Constraints & vector, cheap ones first & the ordering pays for a fine initial mesh \\
-    Connection & reconstruction in the n-cubes & neighbour graph across sign-change faces: faster, for curves \\
-    Budget & none & time or evaluation limit where the box-counting dimension is not known in advance \\
+    Constraints & separate functions, cheap ones first & one vector-valued function if they are computed together \\
+    Reconstruction & inside the n-cubes, cut at the constraints & points moved onto the constraints: fewer points; curved rendering for plots \\
+    Side data & stored, no influence on the mesh & refinement where the side data varies \\
+    Budget & none & time or evaluation limit where the dimension of the solution is not known in advance \\
     \bottomrule
   \end{tabular}
 \end{table}

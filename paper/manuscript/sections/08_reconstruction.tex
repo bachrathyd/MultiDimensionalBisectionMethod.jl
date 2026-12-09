@@ -1,53 +1,103 @@
-\section{Simplicial reconstruction inside the n-cubes}
+\section{Reconstruction: line segments and triangles inside the n-cubes}
 \label{sec:reconstruction}
 
-\subsection{Neighbour graph and its limits}
-\label{sec:connection}
+The result of the previous sections is a cloud of points, one point and its gradients per bracketing n-cube.
+For plotting, for measuring a length or an area and for any further processing the points have to be connected into line segments ($\ddim=1$), triangles ($\ddim=2$) or higher simplices; this step was left out of \cite{Bachrathy2012}.
+The classic way connects the points of two n-cubes that share a face with a sign change.
+It needs a neighbour search; the nearly coincident points of Section~\ref{sec:interp_accept} produce small loops along a line and sliver triangles on a surface; and a large n-cube has several small neighbours behind one face, so that neither the edges nor the triangles are defined in an obvious way for mixed sizes.
+The construction below uses no neighbour and no point outside its n-cube: it works inside each n-cube, on its edges and faces, which neighbouring n-cubes share.
 
-The result of Sections~\ref{sec:interp}--\ref{sec:constraints} is a point cloud, one point and one gradient matrix per bracketing n-cube, which has to be connected into line segments ($\ddim=1$), triangles ($\ddim=2$) or higher simplices; the connection was left out of \cite{Bachrathy2012}.
-The classic approach connects two bracketing n-cubes by an edge if they share an $(\npar-1)$-dimensional face on which the sign condition~\eqref{eq:order0} holds; for a surface, four equal-size bracketing n-cubes around an $(\npar-2)$-dimensional face form a cycle of length four in this graph, which is split into two triangles.
-With the tangent spaces given by the fitted gradients, each simplex can be rendered as a quadratic B\'ezier simplex \cite{Farin1986}.
-The approach needs a neighbour search; a point accepted outside its own n-cube doubles the point of the n-cube it lies in, which produces small loops along a line and sliver triangles on a surface; and a large n-cube has several small neighbours across one face, so that neither the edges nor the triangles are defined in an obvious way for mixed sizes.
-The construction below uses no neighbour and no point outside its n-cube; it works on the faces of an n-cube, which neighbouring n-cubes share.
-
-\subsection{Points on the faces and simplices from chains of faces}
+\subsection{Points on the edges and faces, simplices between them}
 \label{sec:recon_faces}
 
-A $k$-face of an n-cube, $k=\neqn,\dots,\npar$, has $k$ free coordinates and $2^k$ corners; the n-cube is its own $\npar$-face.
-The solution set meets a $k$-face generically in a set of dimension $k-\neqn$, in points for $k=\neqn$, and the points are defined from these lowest faces upwards.
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=0.82\linewidth]{../figures/out/fig_chains.pdf}
+  \caption{Reconstruction inside one n-cube. (a) Curve in a square: points on the two edges with a sign change, the point of the square, two segments. (b) Four edges with a sign change: the four edge points are joined through one point, although the solution may consist of two separate branches (grey). (c) Surface in a cube: edge points, one point in every face that has edge points, the point of the cube; one of the triangles (cube point, face point, edge point) is highlighted. (d) Curve from two equations in a cube: points in the two faces that the curve crosses, and the point of the cube.}
+  \label{fig:chains}
+\end{figure}
 
-For one equation the lowest face is an edge; it carries a point if the two end values have different signs, a zero counting as positive, and the point is the root of the linear interpolant.
-For $\neqn>1$ the point is the root, inside the face, of the multilinear interpolant of the $2^{\neqn}$ corner values $\vf_\alpha$ of the $\neqn$ equations,
+For a curve in the plane (Fig.~\ref{fig:chains}a) an edge of the square carries a point if the function has different signs at its two ends, at the root of the linear interpolation between the two values; the square carries one point, and a segment runs from it to each edge point.
+For a surface in three parameters (Fig.~\ref{fig:chains}c) the edges carry points in the same way; every face of the cube is a square with a curve in it, treated as in Fig.~\ref{fig:chains}a, which gives one point per face; the cube carries one point; and every combination (cube point, face point, edge point of that face) is a triangle.
+For a curve given by two equations in three parameters (Fig.~\ref{fig:chains}d) the curve does not meet the edges; it crosses faces, and the point of a face is the common root of the two equations in that face.
+
+In general, a $k$-face of an n-cube, $k=\neqn,\dots,\npar$, has $k$ free coordinates and $2^k$ corners, and the solution meets it in a set of dimension $k-\neqn$: in a point for the lowest faces, $k=\neqn$.
+The points are defined from the lowest faces upwards.
+
+\paragraph{Lowest faces}
+For one equation the lowest face is an edge and the point is the root of the linear interpolant, a zero value counting as positive.
+For $\neqn>1$ the point is the root, inside the face, of the multilinear interpolant of the $2^{\neqn}$ corner values $\vf_\alpha$ (bilinear for two equations),
 \begin{equation}
-  \sum_{\alpha=1}^{2^{\neqn}}\vf_\alpha\prod_{j\ \mathrm{free}}\frac{1+\sigma_{\alpha j}\,\xi_j}{2} = \vzero , \qquad \sigma_{\alpha j}=\pm1 ,
+  \sum_{\alpha=1}^{2^{\neqn}}\vf_\alpha\prod_{j\ \mathrm{free}}\frac{1+\sigma_{\alpha j}\,\xi_j}{2} = \vzero , \qquad \sigma_{\alpha j}=\pm1 .
   \label{eq:multilinear}
 \end{equation}
-found by Newton's iteration started from the root of the linear fit~\eqref{eq:xistar} of the face.
-The multilinear interpolant, unlike independent linear fits of the faces, is continuous across the common boundary of two faces, so a root cannot fall between two faces, each of which places it in the other.
-An exact zero at a grid node is replaced by a positive value of $10^{-12}$ times the largest magnitude of that component, identically for all faces that contain the node; this moves a root that lies exactly on the boundary of several faces into one of them.
+This is a small polynomial system in $\neqn$ unknowns; it is solved by Newton's iteration started from the root of the linear fit~\eqref{eq:xistar} of the face.
+The iteration runs on the interpolant of corner values that are already stored: \emph{no function value is computed in the reconstruction}.
+The interpolant is used instead of the linear fit because it is continuous from one face to the next; with independent linear fits two neighbouring faces can each place the root in the other, and the curve is interrupted there.
+An exact zero at a grid point is replaced by a tiny positive value ($10^{-12}$ times the largest magnitude of that equation), identically for all faces that contain the point; without this convention a root exactly on a grid point belongs to several faces or to none.
 
-A higher face, $k>\neqn$, carries a point only if at least one of its $2k$ facets carries one.
-The point is the solution point~\eqref{eq:xistar} of the linear fit of the face if it lies in the face, otherwise the mean of the points of its facets.
-For $k=\npar$ this is the point of the n-cube; an n-cube that was kept by the acceptance tolerance of Section~\ref{sec:interp_accept} but has no point on its boundary contributes nothing.
+\paragraph{Higher faces}
+A face with $k>\neqn$ carries a point if at least one of its $2k$ sides carries one.
+The point is that of the linear fit~\eqref{eq:xistar} of the face if it lies in the face, otherwise the mean of the points of its sides.
+For $k=\npar$ this is the point of the n-cube; an n-cube that was kept by the tolerance of the acceptance test but has no point on its boundary contributes nothing.
 
-Every chain of nested faces that all carry a point, $F_{\npar}\supset F_{\npar-1}\supset\dots\supset F_{\neqn}$ with $\dim F_k=k$, gives one simplex with the $\ddim+1$ points of its faces as vertices: a segment from the point of the n-cube to a point on one of its facets for a curve in the plane (Fig.~\ref{fig:flow}b), a triangle (n-cube, facet, edge) for a surface in three dimensions.
-The simplices of an n-cube form a cone over the simplices of its facets; where the solution set branches inside an n-cube, more than two facets carry points and the cone has as many branches.
+\paragraph{Simplices}
+Every chain of nested faces that all carry a point, from the n-cube down to a lowest face, gives one simplex with the $\ddim+1$ points of its faces as vertices: the segments of Fig.~\ref{fig:chains}a,d and the triangles of Fig.~\ref{fig:chains}c.
+Surfaces from one equation are oriented, with the normal of every triangle towards $f>0$.
+Where more than two sides of a face carry points (Fig.~\ref{fig:chains}b), all of them are joined through the point of the face.
+This is right for a branching solution and wrong for two branches that pass each other within one n-cube, the ambiguous case known from marching squares; the corner values cannot tell the two apart, and one refinement step resolves it.
 
-\subsection{Shared faces, mixed sizes and constraints}
+\subsection{Shared faces and mixed sizes}
 \label{sec:recon_shared}
 
-A face is identified by its lower corner, its extent along its free coordinates and the set of its free coordinates; this key is the same from every n-cube that contains the face, and the point of a face is computed once and stored in a hash table.
-Two n-cubes of the same size therefore use the same points on their common face, and their simplices join without a gap.
-For n-cubes of different sizes the n-cubes are processed from the finest to the coarsest level, and a coarse n-cube adopts what the finer n-cubes have put on its faces.
-A lowest face of which a half-size part has already been used by a finer n-cube is replaced by its parts; a part whose corner values are all known is computed, and a part without data takes the root of the coarse face if that root lies in it.
-A higher face of which a half-size part has been registered by a finer n-cube is replaced by its registered parts, in the chains and in the mean that defines the point of the containing face.
-The coarse n-cube then ends in exactly the simplices that its finer neighbours have on the common face.
-No function value is computed in the reconstruction.
+A face is identified by its position, its size and its free coordinates; the point of a face is computed once and used by every n-cube that contains the face.
+Two n-cubes of the same size therefore have the same points on their common face, and their simplices join without a gap.
+For n-cubes of different sizes the n-cubes are processed from the finest to the coarsest, and a coarse n-cube adopts what its finer neighbours have put on its faces: a face that a finer n-cube has divided is replaced by its parts, and a midpoint of the coarse face that no n-cube has evaluated gets the value interpolated from the corners of the coarse face.
+The coarse n-cube then ends in exactly the simplices that its finer neighbours have on the common face, in any dimension and for any level difference.
 
-The points above are built from the equations only, so in an n-cube that is cut by a constraint boundary the simplices extend to the faces of the n-cube.
-The constraint values are therefore interpolated multilinearly from the corners of the face of each point to the point, and every simplex is cut at the zero of the linear interpolant of each constraint along its edges: a simplex with vertices on both sides is bisected at the zero on its sign-changing edge with the smallest index pair, the two parts are treated again, and a part without a positive vertex is dropped.
-The global order of the edges makes neighbouring simplices cut their common face in the same way.
-The arc of Fig.~\ref{fig:constraints}d then ends on the constraint boundary, and the disc $1-x^2-y^2\ge0$ resolved to $\eta_{\mathrm{abs}}=10^{-3}$ has the area 3.1399 ($\pi=3.1416$).
+\subsection{Constraint boundaries: cutting or moving}
+\label{sec:recon_constraints}
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=\linewidth]{../figures/out/fig_region_cut_snap.pdf}
+  \caption{The disc $1-x^2-y^2\ge0$ as a region bounded by a constraint, adaptive refinement with the tolerance $2\cdot10^{-2}$ (red: exact boundary; $\pi=3.1416$). (a) Triangles of the n-cubes as they are. (b) Points with a negative constraint moved onto the boundary. (c) Triangles cut at the zero of the interpolated constraint (default).}
+  \label{fig:cutsnap}
+\end{figure}
+
+The points above are built from the equations only, so in an n-cube that is crossed by a constraint boundary the simplices extend to the faces of the n-cube (Fig.~\ref{fig:pinning}, Fig.~\ref{fig:cutsnap}a).
+The constraint values are interpolated from the corners to every point, and the part with a negative constraint is removed in one of two ways.
+
+\emph{Moving.} Every point with a negative constraint is moved onto the boundary by the smallest displacement that keeps it on the fitted solution set, i.e.\ the constraint is appended to the equations as in~\eqref{eq:xistar_c}.
+No point is created, and the simplices without a feasible point are dropped.
+The triangles along the boundary are distorted, some of them into slivers (Fig.~\ref{fig:cutsnap}b).
+
+\emph{Cutting.} Every simplex is cut at the zero of the linear interpolant of each constraint along its edges; new points are created on the boundary, and the remaining simplices keep their shape (Fig.~\ref{fig:cutsnap}c).
+A fixed order of the edges makes neighbouring simplices cut their common side in the same way.
+
+At the coarse tolerance of Fig.~\ref{fig:cutsnap} the areas are 4.250 (not treated), 3.092 (moved) and 3.080 (cut); at the tolerance $10^{-3}$ the cut region has the area 3.1399.
+Cutting is the default, because it changes nothing inside the region; moving gives fewer points.
+
+\subsection{Smooth rendering}
+\label{sec:recon_smooth}
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=\linewidth]{../figures/out/fig_bezier.png}
+  \caption{Unit sphere after two uniform refinements of a mesh of size 1. (a) Flat triangles of the reconstruction. (b) Every triangle replaced by a cubic B\'ezier patch, drawn with five parts per edge. (c) One triangle (black), its patch (orange) and the fitted gradients at its vertices (green).}
+  \label{fig:bezier}
+\end{figure}
+
+The gradients fitted in the n-cubes give the tangent of the solution at every point, which is enough to draw a curved segment or triangle instead of a flat one (Fig.~\ref{fig:bezier}).
+Each edge from $\vp_a$ to $\vp_b$ becomes a cubic B\'ezier curve that passes through both points and is tangent to the fitted solution set at both; its control point next to $\vp_a$ is
+\begin{equation}
+  \vb_{ab} = \vp_a + \tfrac13\,\mP_a\left(\vp_b-\vp_a\right) , \qquad \mP_a = \mI-\mA_a^{\T}\bigl(\mA_a\mA_a^{\T}\bigr)^{-1}\mA_a ,
+  \label{eq:bezier}
+\end{equation}
+where the rows of $\mA_a$ are the fitted gradients at $\vp_a$, so that $\mP_a$ projects onto the tangent space.
+A triangle becomes a cubic B\'ezier triangle \cite{Farin1986} with these edge control points and the centre point of the PN triangles \cite{Vlachos2001}; with the projector in place of a normal vector the construction holds for any number of equations.
+No function is evaluated.
+The picture becomes smooth with far fewer n-cubes, but the points are not more accurate than before, small dimples remain where the fitted gradients are inaccurate (Fig.~\ref{fig:bezier}b), and a kink of the solution is rounded off wrongly; the curved form is meant for plotting.
 
 \subsection{Results}
 \label{sec:recon_artefacts}
@@ -55,12 +105,12 @@ The arc of Fig.~\ref{fig:constraints}d then ends on the constraint boundary, and
 \begin{table}[tb]
   \centering
   \linespread{1}\footnotesize
-  \caption{Reconstruction of the test problems: number of n-cubes, points and simplices; number of facets of the simplicial complex that belong to one simplex only (its boundary); Euler number $V-E+F$ of the surfaces.}
+  \caption{Reconstruction of the test problems: number of n-cubes, points and simplices; number of open ends (sides that belong to one simplex only); Euler number $V-E+F$ of the surfaces.}
   \label{tab:recon}
   \setlength{\tabcolsep}{4pt}
   \begin{tabular}{@{}lrrrrl@{}}
     \toprule
-    Problem & n-cubes & points & simplices & boundary & Euler \\
+    Problem & n-cubes & points & simplices & open ends & Euler \\
     \midrule
     circle, 6 uniform steps                                  & 700     & 1\,016  & 1\,016   & 0   & -- \\
     sphere, 5 uniform steps                                  & 23\,048 & 76\,922 & 153\,840 & 0   & 2 \\
@@ -72,9 +122,9 @@ The arc of Fig.~\ref{fig:constraints}d then ends on the constraint boundary, and
   \end{tabular}
 \end{table}
 
-In the reconstructions of Table~\ref{tab:recon} the closed curves and surfaces have no boundary, for uniform and for mixed sizes, with and without level balancing, and the surfaces have the Euler number 2 of a sphere.
-The two boundary points of the curve with a peak are its two ends on the boundary of $\dom$, the four of the cross are its four ends, and the branch point of the cross is a point with four segments.
-The mesh of the sphere has six nodes exactly on the solution, $(\pm1,0,0),\dots$; without the convention for exact zeros the sphere has the Euler number 8, one unit for each of these nodes.
-For the sphere after 5 uniform steps the reconstruction takes 0.18\,s and the edges and triangles of the neighbour graph 0.036\,s (single runs, one thread).
-A part of the solution set that lies inside one n-cube and crosses none of its lowest faces is not represented, and the two sides of the seam of a periodic parameter are not joined.
-% SLOT: periodic parameters -- faces on the two sides of the seam identified in the reconstruction (replaces the last clause of the sentence above; one or two sentences and the test result).
+In the reconstructions of Table~\ref{tab:recon} the closed curves and surfaces have no open end, for uniform and for mixed sizes, with and without level grading, and the surfaces have the Euler number 2 of a sphere.
+The two open ends of the curve with a peak are its two ends on the boundary of $\dom$, the four of the cross are its four ends, and the crossing point of the cross is a point with four segments.
+The mesh of the sphere has six grid points exactly on the solution, $(\pm1,0,0),\dots$; without the convention for exact zeros the sphere has the Euler number 8, one unit for each of these points.
+For a periodic parameter the points on the two sides of the seam are kept as two points, so that nothing is drawn across the whole range, and are marked as identical; with this identification the closed curve $r=1.5+0.3\cos\varphi$ in the plane $(\varphi,r)$ has no open end.
+For the sphere after 5 uniform steps the reconstruction takes 0.18\,s (single run, one thread).
+A part of the solution that lies inside one n-cube and crosses none of its lowest faces is not represented.

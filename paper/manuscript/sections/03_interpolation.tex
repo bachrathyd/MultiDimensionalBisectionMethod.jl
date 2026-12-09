@@ -1,84 +1,114 @@
-\section{Bracketing and interpolation inside an n-cube}
+\section{Selection and interpolation inside an n-cube}
 \label{sec:interp}
 
 The selection step decides from the $\ncorn$ corner values whether an n-cube is bracketing, and assigns to it one point that represents the solution inside it.
 The rules are referred to by the polynomial order of the local model of $\vf$; constraints are added in Section~\ref{sec:constraints}.
 
-\subsection{Order 0: sign condition}
+\subsection{Order 0: sign change}
 \label{sec:interp_order0}
 
 Let $f_i^{(\alpha)}$ denote the value of the $i$th equation at corner $\alpha$.
-The n-cube is retained if every component takes non-positive and non-negative values on the corners,
+The n-cube is kept if every equation has both signs on the corners,
 \begin{equation}
   \min_{\alpha} f_i^{(\alpha)} \le 0 \le \max_{\alpha} f_i^{(\alpha)} \qquad \text{for all } i=1,\dots,\neqn ,
   \label{eq:order0}
 \end{equation}
-and its representative point is the centre, $\vxistar=\vzero$.
-This condition, the ``safe selection'' of \cite{Bachrathy2012}, is necessary, and for $\neqn\ge2$ not sufficient, for the multilinear interpolant of the corner values to vanish in the n-cube.
-It retains n-cubes that the linear model below rejects, among them the ones that contain thin, tentacle-like parts of $\sol$ and the ones in which the model is poor because the initial grid is coarse, at the price of more retained n-cubes, hence more function evaluations, and of a point error that is bounded only by half of the diagonal of the n-cube.
+and its point is the centre.
+This is the rule of Fig.~\ref{fig:bisection}c, the ``safe selection'' of \cite{Bachrathy2012}.
+For two or more equations it keeps n-cubes that do not contain a solution, because the zero sets of the equations may cross the same n-cube without meeting in it; the result is a band of n-cubes around the solution, more function evaluations, and a point error of up to half of the diagonal of the n-cube.
+It is the choice for non-smooth functions, for which the linear model below has no meaning.
 
-\subsection{Order 1: hyperplane fit in closed form}
+\subsection{Order 1: fitted hyperplane and its closest point}
 \label{sec:interp_order1}
 
-Inside the n-cube every component is replaced by a linear model in the local coordinate, $f_i(\vxi) \approx \fbar_i + \vg_i^{\T}\vxi$; the formulas of this subsection are exact for this model and approximate for $\vf$.
-Requiring the model at the $\ncorn$ corners gives, for one component, the system $\mT\vtheta_i = \vphi_i$, where row $\alpha$ of the design matrix $\mT\in\R^{\ncorn\times(\npar+1)}$ is $[\vxi^{(\alpha)\T}\ \ 1]$, $\vtheta_i=[\vg_i^{\T}\ \ \fbar_i]^{\T}$, and $\vphi_i$ collects the corner values $f_i^{(\alpha)}$.
-It is over-determined for $\npar\ge2$ and is solved in the least-squares sense, $\vtheta_i=\mT^{+}\vphi_i$.
-The corners are all sign combinations, so the sums of $\xi_j\xi_l$ ($j\ne l$) and of $\xi_j$ over the corners vanish; the columns of $\mT$ are orthogonal, and
-\begin{equation}
-  \mT^{\T}\mT = \ncorn\,\mI_{\npar+1}, \qquad
-  \mT^{+} = \left(\mT^{\T}\mT\right)^{-1}\mT^{\T} = \frac{1}{\ncorn}\,\mT^{\T} .
-  \label{eq:pinv}
-\end{equation}
-The pseudoinverse depends on $\npar$ only; it is the same for every n-cube and needs no matrix inversion.
-Read row by row,
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=\linewidth]{../figures/out/fig_fit.pdf}
+  \caption{Order-1 interpolation in one n-cube. (a) One equation: the corner values define a fitted line (red; grey: the exact curve); the point of the n-cube is the point of the line closest to the centre (cross), and the gradient is normal to the line. (b) Two equations in two parameters: the point is the common point of the two fitted lines. (c) Two equations in three parameters: the two fitted planes meet in a line, and the point is the point of that line closest to the centre.}
+  \label{fig:fit}
+\end{figure}
+
+Inside the n-cube every equation is replaced by a linear function of the local coordinate, $f_i(\vxi) \approx \fbar_i + \vg_i^{\T}\vxi$, fitted to the $\ncorn$ corner values in the least-squares sense (Fig.~\ref{fig:fit}a).
+Because the corners are at $\xi_j=\pm1$, the fit needs no matrix inversion: the columns of its design matrix $\mT$ (rows $[\vxi^{(\alpha)\T}\ \ 1]$) are orthogonal, $\mT^{\T}\mT=\ncorn\mI$, so the pseudoinverse is $\mT^{\T}/\ncorn$, the same for every n-cube.
+Written out,
 \begin{equation}
   \fbar_i = \frac{1}{\ncorn}\sum_{\alpha=1}^{\ncorn} f_i^{(\alpha)} , \qquad
   g_{ij} = \frac{1}{\ncorn}\sum_{\alpha=1}^{\ncorn}\xi^{(\alpha)}_j\,f_i^{(\alpha)} :
   \label{eq:fbar}
 \end{equation}
-the constant of the model is the mean of the corner values, and the $j$th gradient component is half of the difference between the mean values on the two opposite faces $\xi_j=\pm1$.
-By the same orthogonality the residual of the fit, which consists of the mixed products of the coordinates, is
-\begin{equation}
-  \norm{\mT\vtheta_i-\vphi_i}_2^2 = \norm{\vphi_i}_2^2 - \ncorn\left(\fbar_i^{\,2}+\norm{\vg_i}_2^2\right) .
-  \label{eq:residual_parseval}
-\end{equation}
+the constant is the mean of the corner values, and the $j$th component of the gradient is half of the difference between the mean values on the two opposite faces $\xi_j=+1$ and $\xi_j=-1$.
 
-With $\mG = [\vg_1\ \cdots\ \vg_{\neqn}]\in\R^{\npar\times\neqn}$ and $\vfbar = [\fbar_1\ \cdots\ \fbar_{\neqn}]^{\T}$ the zero set of the model is $\man = \{\vxi : \vfbar+\mG^{\T}\vxi=\vzero\}$, an affine subspace of dimension $\npar-\neqn$ if $\rank\mG=\neqn$.
-The n-cube is represented by the point of $\man$ closest to its centre; minimising $\tfrac12\vxi^{\T}\vxi$ on $\man$ with a Lagrange multiplier gives
+The fitted equations $\fbar_i+\vg_i^{\T}\vxi=0$, $i=1,\dots,\neqn$, are $\neqn$ linear equations for $\npar$ unknowns: a line in Fig.~\ref{fig:fit}a, a point in Fig.~\ref{fig:fit}b, the common line of two planes in Fig.~\ref{fig:fit}c.
+With $\mG = [\vg_1\ \cdots\ \vg_{\neqn}]$ and $\vfbar = [\fbar_1\ \cdots\ \fbar_{\neqn}]^{\T}$ they read $\mG^{\T}\vxi=-\vfbar$.
+Of their solutions the one closest to the cube centre represents the n-cube; it is given by the pseudoinverse of $\mG^{\T}$,
 \begin{equation}
-  \vxistar = -\mG\left(\mG^{\T}\mG\right)^{-1}\vfbar , \qquad
-  \vxstar = \vxc+\tfrac12\,\mH\,\vxistar , \qquad
-  \mA = \left(2\,\mH^{-1}\mG\right)^{\T}\in\R^{\neqn\times\npar} ,
+  \vxistar = -\mG\left(\mG^{\T}\mG\right)^{-1}\vfbar ,
+  \qquad\text{for one equation}\quad
+  \vxistar = -\frac{\fbar}{\norm{\vg}_2^{2}}\,\vg ,
   \label{eq:xistar}
 \end{equation}
-where $\vxstar$ is the point in the parameter space and row $i$ of $\mA$ is the estimate of $\nabla_{\vx}f_i$ in the n-cube.
-The distance is measured in $\vxi$, which makes the choice of the point independent of the physical units of the parameters.
+which needs the inverse of an $\neqn\times\neqn$ matrix only.
+In physical units the point and the gradients follow from~\eqref{eq:local} by multiplying and dividing by the half sizes of the n-cube,
+\begin{equation}
+  x^{*}_j = x_{\mathrm{c},j} + \tfrac12\,h_j\,\xi^{*}_j , \qquad
+  \frac{\partial f_i}{\partial x_j} \approx \frac{2}{h_j}\,g_{ij} .
+  \label{eq:xstar}
+\end{equation}
+The distance is measured in $\vxi$, so the choice of the point does not depend on the units of the parameters.
+Measuring it in the maximum norm would correspond to the shape of the n-cube even better, but that point has a closed form for one equation only ($-\fbar\,\sgn(\vg)/\norm{\vg}_1$) and needs a linear program for several, so the Euclidean distance is used.
 
-Eq.~\eqref{eq:xistar} requires $\rank\mG=\neqn$.
-The rank is deficient if the fitted gradients are linearly dependent or if one vanishes, e.g.\ for the corner pattern $(+,-,-,+)$ of $f=\xi_1\xi_2$ at a transversal self-intersection of a curve through the cube centre.
-Such an n-cube is rejected and not refined; the lost piece of $\sol$ is recovered by the neighbour check of Section~\ref{sec:neighbours} at a finer level, on which the n-cubes are no longer symmetric with respect to the singular point.
+Eq.~\eqref{eq:xistar} needs independent fitted gradients.
+They are dependent, or one of them vanishes, where two branches of the solution cross in the middle of an n-cube (corner values $+,-,-,+$ around a square, Fig.~\ref{fig:chains}b).
+Such an n-cube is not kept by order~1; the piece is recovered by the neighbour check at a finer level, on which the n-cubes are no longer symmetric with respect to the crossing point.
 
 \subsection{Acceptance region}
 \label{sec:interp_accept}
 
-The n-cube is accepted as bracketing if the interpolated point is in the n-cube or close to it,
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=\linewidth]{../figures/out/fig_acceptance.pdf}
+  \caption{Acceptance of an n-cube (grey) by the position of the closest point $\vxistar$ (red dot) of its fitted line. (a) Point inside. (b) The line cuts a corner of the n-cube, but its closest point to the centre is outside: the n-cube must be kept. (c) The line misses the n-cube. Orange: limit of the default test, $\norm{\vxistar}_{20}\le1.5$; dashed and dotted: circles $\norm{\vxistar}_2=1.5$ and $\sqrt2$.}
+  \label{fig:acceptance}
+\end{figure}
+
+The n-cube is bracketing if its point is in the n-cube or close to it,
 \begin{equation}
   \norm{\vxistar}_p \le 1+\tol , \qquad \norm{\vxi}_p=\Bigl(\sum\nolimits_{j}\abs{\xi_j}^p\Bigr)^{1/p} ,
   \label{eq:accept}
 \end{equation}
-with a norm exponent $p$ and a tolerance $\tol\ge0$; the implementation uses $p=20$ and $\tol=0.5$ as defaults.
+with the defaults $p=20$ and $\tol=0.5$.
 
-A tolerance $\tol>0$ is needed because $\vxistar$ is the point of $\man$ closest to the centre, not a point of $\man$ inside the n-cube: the manifold may cross the n-cube near a corner at a shallow angle, so that $\man$ intersects the n-cube while $\vxistar$ lies outside.
-With $\tol=0$ and $p=\infty$ such an n-cube would be rejected, and its neighbour, in which the same piece appears only marginally, may be rejected as well.
-For one equation the required tolerance follows in closed form: $\man$ intersects the n-cube if and only if $\abs{\fbar}\le\norm{\vg}_1$, and under this condition $\norm{\vxistar}_2\le\sqrt{\npar}$ and $\norm{\vxistar}_\infty\le\tfrac12(1+\sqrt{\npar})$, where both bounds are attained.
-Every n-cube that is cut by its own fitted hyperplane is therefore accepted with $p=2$, $\tol=\sqrt{\npar}-1$ or with $p=\infty$, $\tol=\tfrac12(\sqrt{\npar}-1)$, and neither tolerance can be lowered without losing this property.
-For $\neqn>1$ the Euclidean limit remains a sufficient choice, because the closest point of $\man$ to the centre is not farther than any point of $\man$ in the n-cube.
+The tolerance $\tol$ is needed because $\vxistar$ is the point of the fitted line closest to the centre and not a point of the line inside the n-cube.
+A steep line that cuts off a corner crosses the n-cube, but its closest point is outside (Fig.~\ref{fig:acceptance}b); with $\tol=0$ this n-cube would be dropped, and the neighbour in which the same piece appears only marginally may be dropped as well, which leaves a hole in the curve.
+The exponent $p$ sets the shape of the region: $p=2$ is a sphere, which must reach beyond the corners of the n-cube ($\norm{\vxi}_2=\sqrt{\npar}$) and then accepts far more than the n-cube in many parameters; $p=\infty$ is the n-cube itself enlarged by $\tol$; a large finite $p$ is the same with rounded corners.
+For one equation the tolerance that is needed can be given: every n-cube that is cut by its own fitted hyperplane is accepted with $p=\infty$ if $\tol\ge\tfrac12(\sqrt{\npar}-1)$, which is 0.21, 0.37 and 0.5 for $\npar=2,3,4$, and this limit is sharp.
 
-With $\tol>0$ the acceptance regions of neighbouring n-cubes overlap: a piece of $\sol$ close to a common face is accepted and refined in both n-cubes, which costs additional function evaluations and gives pairs of nearly coincident points (Fig.~\ref{fig:flow}a) that produce spurious segments in the neighbour graph (Section~\ref{sec:connection}).
+A point accepted outside its n-cube is an extrapolation of the linear model by at most $\tol$ half sizes; it is as accurate as the points inside, and the largest error of all points decreases with $h^2$ (Section~\ref{sec:interp_order2}).
+The price of $\tol>0$ is that the regions of neighbouring n-cubes overlap: a piece of the solution close to a common face is accepted and refined in both, which costs additional evaluations and gives pairs of nearly coincident points (Fig.~\ref{fig:flow}a).
+The reconstruction of Section~\ref{sec:reconstruction} does not use these points, so the pairs do no harm.
 
 \subsection{Order 2: quadratic fit on a halo stencil}
 \label{sec:interp_order2}
 
-The corners of the n-cube cannot determine a quadratic model $f_i(\vxi)\approx a_i+\bm{b}_i^{\T}\vxi+\tfrac12\vxi^{\T}\bm{Q}_i\vxi$ of a component, because $\xi_j^2=1$ at every corner, so the columns of the design matrix that belong to $\xi_j^2$ coincide with the constant column.
-The stencil is therefore extended by one layer of neighbouring n-cubes to the $4^{\npar}$ grid points $\vxi\in\{-3,-1,1,3\}^{\npar}$ (halo stencil).
-% SLOT: order-2 interpolation on the halo stencil -- closed-form orthogonal quadratic fit, solution point, number of additional evaluations, and the measured error orders of orders 0, 1 and 2 (one compact paragraph, optionally one small figure).
+The corners of one n-cube cannot determine a quadratic model, because $\xi_j^2=1$ at every corner.
+Order~2 therefore keeps the selection of order~1 and then improves the point of every bracketing n-cube from the $4^{\npar}$ grid points $\vxi\in\{-3,-1,1,3\}^{\npar}$ of the n-cube and its neighbours (halo stencil); the points of the stencil that are not yet known are evaluated as one batch.
+On this stencil the functions $1$, $\xi_j$, $\xi_j^2-5$ and $\xi_j\xi_l$ ($j<l$) are orthogonal, so the coefficients of the quadratic model
+\begin{equation}
+  f(\vxi)\approx a+\sum_j b_j\xi_j+\sum_j q_{jj}\left(\xi_j^2-5\right)+\sum_{j<l}q_{jl}\,\xi_j\xi_l
+  \label{eq:quadratic}
+\end{equation}
+are again plain averages over the stencil: $a=\langle f\rangle$, $b_j=\langle\xi_jf\rangle/5$, $q_{jj}=\langle(\xi_j^2-5)f\rangle/16$, $q_{jl}=\langle\xi_j\xi_lf\rangle/25$.
+The order-1 point is then moved onto the zero set of the model by a few Newton steps of minimum length, each of the form~\eqref{eq:xistar} with the gradients of the model at the current point; these steps use the model and no further function value.
+An n-cube whose stencil leaves $\dom$, or whose correction is larger than half a half size, keeps its order-1 point.
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=\linewidth]{../figures/out/fig_orders.png}
+  \caption{Largest distance error of the points of the n-cubes for the interpolation orders 0, 1 and 2 under uniform refinement, against the cube size (top) and against the number of function evaluations (bottom), for four test problems.}
+  \label{fig:orders}
+\end{figure}
+
+Fig.~\ref{fig:orders} compares the three orders on a circle, a skew closed curve, a sphere and a curve given by two equations in three parameters.
+The measured orders of the largest point error in the cube size are 0.93--1.0, 2.0 and 2.95--3.04: the error is divided by 2, 4 and 8 per refinement step.
+Order~2 needs 29--57\,\% more evaluations than order~1 at the same cube size; for a prescribed accuracy of the points it is cheaper than further refinement (on the skew curve an error of $1.7\cdot10^{-6}$ takes 3\,603 evaluations with order~2 and about 22\,000 with order~1).
+It improves the points only: the straight segments and flat triangles drawn between them remain second-order accurate, so order~1 is the default.

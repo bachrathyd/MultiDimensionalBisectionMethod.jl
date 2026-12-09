@@ -1,7 +1,19 @@
 \section{Conclusions}
 \label{sec:conclusions}
 
-The parts of the multi-dimensional bisection method that were so far described in words only are now specified: the closed-form linear fit on the corners of an n-cube, the solution point closest to the cube centre, the acceptance region with its tolerance limits, the neighbour check, and inequality constraints with points pinned to the constraint boundary.
-For the adaptive refinement the corner residual of the linear fit is not a sufficient indicator, because it is blind to curvature aligned with the parameter axes.
-The comparison of the linear model of an n-cube with that of its parent, safeguarded by the inherited error and by level balancing, reached the same largest error as the uniform refinement with 2.9--3.0 and 1.8 times fewer function evaluations on the two test problems with non-uniform curvature, and reproduced the uniform refinement where the curvature is uniform.
-The reconstruction from the faces of the n-cubes gave closed curves and surfaces without open edges for uniform and for mixed cube sizes, and it is cut at the constraint boundaries.
+The multi-dimensional bisection method has been developed and used for fifteen years; this paper is its first complete description, written so that every step can be followed on a figure and reproduced from the formulas.
+
+The linear fit on the corners of an n-cube reduces to averages of the corner values, the point of the n-cube is the point of the fitted solution set closest to the cube centre, and the acceptance region with its tolerance keeps the n-cubes that the solution crosses near a corner.
+Constraints of any number are handled by one rule, the closest feasible point, in any number of parameters; no point with a negative constraint is returned, and the reconstruction ends on the constraint boundaries.
+
+The main result is the adaptive refinement.
+The obvious error estimate, the residual of the fit at the corners, is blind to curvature along the parameter axes and fails on symmetric problems.
+The comparison of the linear model of an n-cube with that of its parent, safeguarded by the inherited error and by the 2:1 grading of neighbouring n-cubes, needs no additional function evaluation; it reached the accuracy of the uniform refinement with 2.9--3.0 and 1.8 times fewer evaluations on the two test problems with non-uniform curvature, reproduced the uniform refinement where the curvature is uniform, and leaves the interior of regions bounded by constraints unrefined.
+
+The reconstruction inside the n-cubes gives line segments, triangles and higher simplices without open ends for uniform and for mixed cube sizes, from the stored values alone.
+
+The method needs 0.07--6\,\% of the function evaluations of the full grid in the tests, and the overhead of the implementation is one to two microseconds per evaluation, so it is competitive with the brute-force evaluation behind a contour plot even for functions that cost a fraction of a microsecond, and it is far cheaper for the expensive functions of engineering practice.
+For several equations with more unknowns than equations it gives all branches of the solution from function values alone, a task for which, to the author's knowledge, no other tool of comparable ease of use exists.
+
+The limits are those of a method that sees the function at grid points only: a closed component inside one cell of the initial mesh is not found, the memory limits the number of parameters to about six, and nothing is guaranteed in the sense of interval methods.
+Open points are an automatic choice of the settings from the measured cost of the function, and the extension to domains swept by a moving parameter window.

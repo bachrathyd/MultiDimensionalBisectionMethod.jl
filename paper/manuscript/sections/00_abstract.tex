@@ -1,7 +1,9 @@
-The multi-dimensional bisection method (MDBM) computes the solution set of $\neqn$ nonlinear equations in $\npar \ge \neqn$ parameters in a box: points, curves or surfaces, including all disconnected components that the initial mesh resolves.
-It uses function values only, on the corners of recursively halved $\npar$-cubes, so the function may be an iteration, an eigenvalue computation or a measurement, and the number of evaluations grows with the size of the solution set and not with the volume of the parameter space.
-The method has been developed and used for fifteen years with a description in words only.
-This paper explains it step by step with figures and gives its formulas: the linear fit on the corners of an $\npar$-cube, which reduces to averages of the corner values; the solution point closest to the cube centre; the acceptance test; the neighbour check; and inequality constraints of any number, which the solution is not allowed to violate.
-The main new part is an adaptive refinement with $\npar$-cubes of mixed size, driven by error indicators that need no additional function evaluation; on test problems with non-uniform curvature it reaches the accuracy of the uniform refinement with two to three times fewer evaluations.
-A reconstruction inside the $\npar$-cubes turns the result into line segments, triangles or higher simplices without gaps between $\npar$-cubes of different size, cut at the constraint boundaries.
-The implementation is an open-source Julia package with an overhead of one to two microseconds per function evaluation.
+The multi-dimensional bisection method (MDBM) computes the solution set of $\neqn$ nonlinear equations in $\npar \ge \neqn$ parameters in a box: points, curves or surfaces, including disconnected components, if the initial mesh resolves them.
+It uses function values only, on the corners of recursively halved $\npar$-cubes, so the function may be a black box, and the number of evaluations grows with the size of the solution set, not with the volume of the parameter space.
+The method was published in 2012 as an idea.
+This paper gives its formulas: the linear fit on the corners of an $\npar$-cube, the solution point closest to the cube centre, the acceptance test and the tolerance it needs for $\npar$ parameters, the neighbour check, and inequality constraints, satisfied to the accuracy of the interpolation; without an equation the constraints bound a region.
+The main new part is an adaptive refinement with $\npar$-cubes of mixed size, driven by a heuristic error indicator that needs no additional function evaluation.
+On test problems with strongly non-uniform curvature it needs 1.4 to 3.4 times fewer evaluations than uniform refinement for the same accuracy; where the curvature is uniform it brings no gain and can cost up to four times more.
+A reconstruction inside the $\npar$-cubes gives line segments or triangles, joined across $\npar$-cubes of different size and cut at the constraint boundaries.
+The cases in which a part of the solution is missed are stated.
+The open-source Julia package has an overhead of one to three microseconds per function evaluation.

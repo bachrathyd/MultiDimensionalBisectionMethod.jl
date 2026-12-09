@@ -1,5 +1,8 @@
 \documentclass[11pt,a4paper]{article}
 
+% text layer of the PDF: map the glyphs of the mathematical fonts to Unicode (search, copy, text extraction)
+\input{glyphtounicode}
+\pdfgentounicode=1
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
 \usepackage[margin=25mm]{geometry}
@@ -8,9 +11,12 @@
 \usepackage{array}
 \usepackage{graphicx}
 \usepackage[numbers,sort&compress]{natbib}
+\usepackage{xr-hyper}
 \usepackage[hidelinks]{hyperref}
 
 \input{../macros}
+% labels of the paper (needs ../main.aux: compile the paper first)
+\externaldocument[P-]{../main}
 \emergencystretch=3em
 \graphicspath{{../../figures/out/}}
 
@@ -30,7 +36,7 @@
 \maketitle
 
 \noindent This document collects the material that was removed from the journal paper to keep it short: derivations, the classic neighbour-graph connection with the B\'ezier rendering, secondary results, the detailed comparison of related methods, further examples, and the open points.
-It is published in the repository of the package and is not part of the journal submission.
+It is supplementary material of the paper and is also available in the repository of the package; the paper does not rely on it.
 Every part names the section of the paper it extends; section numbers of the paper are those of the version with ten sections (1~Introduction, 2~Basic idea and problem statement, 3~Selection and interpolation, 4~Neighbour check, 5~Constraints, 6~Adaptive refinement, 7~Reconstruction, 8~Regions and side data, 9~Implementation and cost, 10~Conclusions).
 The formulas of the paper that are needed here are repeated, so that the document can be read on its own.
 

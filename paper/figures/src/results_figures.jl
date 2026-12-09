@@ -5,8 +5,7 @@ using CairoMakie, LinearAlgebra, Printf, DelimitedFiles
 
 const OUT = joinpath(@__DIR__, "..", "out")
 const RES = joinpath(@__DIR__, "..", "..", "benchmarks", "results")
-set_theme!(Theme(fontsize=13, Axis=(xgridvisible=false, ygridvisible=false)))
-set_theme!(Theme(fontsize=16, Axis=(xgridvisible=false, ygridvisible=false)))
+set_theme!(Theme(fontsize=21, Axis=(xgridvisible=false, ygridvisible=false)))
 savefig(name, fig) = (save(joinpath(OUT, name * ".png"), fig; px_per_unit=2); println("saved ", name))
 
 bump(x, y) = y - 0.3 * sin(3x) - 0.8 * exp(-40 * (x - 0.31)^2)
@@ -21,24 +20,26 @@ function fig_method_circle()
     m = MDBM.solve!(MDBM.MDBMProblem(nsphere, (:x => -2.0:1.0:2.0, :y => -2.0:1.0:2.0)), 2; verbosity=0)
     R = MDBM.reconstruct(m)
     fig = Figure(size=(980, 470))
-    ax1 = Axis(fig[1, 1]; xlabel="x [-]", ylabel="y [-]", aspect=DataAspect(), title="(a) n-cubes, evaluated points, interpolated points")
-    MDBM.mdbmplot!(ax1, m; cubes=true, evaluated=true, color=:red, markersize=7)
+    ax1 = Axis(fig[1, 1]; xlabel="x [–]", ylabel="y [–]", aspect=DataAspect(), title="(a) n-cubes and their points")
+    xo, yo = MDBM.cubeoutlines(m)
+    lines!(ax1, xo, yo; color=(:gray, 0.6), linewidth=0.5)
+    xe, ye = MDBM.getevaluatedpoints(m)
+    scatter!(ax1, xe, ye; color=:black, markersize=3.5)
+    lines!(ax1, cos.(0:0.01:2π), sin.(0:0.01:2π); color=(:blue, 0.35))
     inside = [maximum(abs, d.p) <= 1 for d in m.data]
     xs, ys = MDBM.getinterpolatedsolution(m)
-    scatter!(ax1, xs[.!inside], ys[.!inside]; color=:orange, markersize=9, marker=:xcross)
-    lines!(ax1, cos.(0:0.01:2π), sin.(0:0.01:2π); color=(:blue, 0.3))
-    ax2 = Axis(fig[1, 2]; xlabel="x [-]", ylabel="y [-]", aspect=DataAspect(), title="(b) reconstruction inside the n-cubes")
-    xo, yo = MDBM.cubeoutlines(m)
+    scatter!(ax1, xs[inside], ys[inside]; color=:red, markersize=10, label="inside its n-cube")
+    scatter!(ax1, xs[.!inside], ys[.!inside]; color=:darkorange, markersize=12, marker=:xcross, label="outside ($(count(!, inside)) of $(length(inside)))")
+    axislegend(ax1; position=:cc, framevisible=false, labelsize=17)
+    ax2 = Axis(fig[1, 2]; xlabel="x [–]", ylabel="y [–]", aspect=DataAspect(), title="(b) reconstruction")
     lines!(ax2, xo, yo; color=(:gray, 0.6), linewidth=0.5)
     MDBM.mdbmplot!(ax2, R; color=:black, linewidth=1.5)
     pe = [Point2f(R.points[i]) for i in eachindex(R.points) if R.facedim[i] == 1]
     pc = [Point2f(R.points[i]) for i in eachindex(R.points) if R.facedim[i] == 2]
     scatter!(ax2, pe; color=:dodgerblue, markersize=8, label="edge points")
     scatter!(ax2, pc; color=:red, markersize=8, label="n-cube points")
-    axislegend(ax2; position=:cc, framevisible=false)
+    axislegend(ax2; position=:cc, framevisible=false, labelsize=17)
     limits!(ax1, -1.6, 1.6, -1.6, 1.6); limits!(ax2, -1.6, 1.6, -1.6, 1.6)
-    Label(fig[2, 1:2], "red: point of an n-cube lying inside it;  orange ×: point accepted outside its own n-cube ($(count(!, inside)) of $(length(inside)));  " *
-                       "these n-cubes carry no segment in (b)"; fontsize=11)
     savefig("fig_method_circle", fig)
 end
 
@@ -48,15 +49,15 @@ function fig_adaptive_curve()
     R = MDBM.reconstruct(m)
     xo, yo = MDBM.cubeoutlines(m)
     fig = Figure(size=(1000, 720))
-    ax1 = Axis(fig[1, 1:2]; xlabel="x [-]", ylabel="y [-]", aspect=DataAspect(), title="(a) adaptive mesh, tolerance 1e-4: $(length(m.ncubes)) n-cubes, $(length(m.fcache)) evaluations")
+    ax1 = Axis(fig[1, 1:2]; xlabel="x [–]", ylabel="y [–]", aspect=DataAspect(), title="(a) adaptive mesh, tolerance 1e-4: $(length(m.ncubes)) n-cubes, $(length(m.fcache)) evaluations")
     lines!(ax1, xo, yo; color=(:gray, 0.7), linewidth=0.4)
     MDBM.mdbmplot!(ax1, R; color=:crimson, linewidth=1.2)
     limits!(ax1, -2, 2, -0.6, 1.3)
-    ax2 = Axis(fig[2, 1]; xlabel="x [-]", ylabel="y [-]", title="(b) zoom at the peak")
+    ax2 = Axis(fig[2, 1]; xlabel="x [–]", ylabel="y [–]", title="(b) zoom at the peak")
     lines!(ax2, xo, yo; color=(:gray, 0.8), linewidth=0.5)
     MDBM.mdbmplot!(ax2, R; color=:crimson, linewidth=1.2)
     limits!(ax2, 0.05, 0.75, 0.25, 1.1)
-    ax3 = Axis(fig[2, 2]; xlabel="x [-]", ylabel="distance error [-]", yscale=log10, title="(c) true error of the n-cube points, by level")
+    ax3 = Axis(fig[2, 2]; xlabel="x [–]", ylabel="distance error [–]", yscale=log10, title="(c) true error of the n-cube points, by level")
     xs, ys = MDBM.getinterpolatedsolution(m)
     lv = MDBM.getcubelevel(m)
     d = max.(abs.(bump.(xs, ys)) ./ dbump.(xs, ys), 1e-9)
@@ -71,7 +72,7 @@ function fig_cost_error()
     raw = readdlm(joinpath(RES, "adaptive_cost.csv"), ','; skipstart=1)
     fig = Figure(size=(1000, 430))
     for (k, (name, title)) in enumerate((("bump2D", "curve with a peak (2D)"), ("needle3D", "needle ellipsoid (3D)"), ("sphere3D", "sphere (3D)")))
-        ax = Axis(fig[1, k]; xlabel="function evaluations", ylabel=k == 1 ? "largest distance error [-]" : "", xscale=log10, yscale=log10, title=title)
+        ax = Axis(fig[1, k]; xlabel="function evaluations", ylabel=k == 1 ? "largest distance error [–]" : "", xscale=log10, yscale=log10, title=title)
         for (mode, col, mk, lab) in (("uniform", :black, :circle, "uniform"), ("adaptive", :crimson, :utriangle, "adaptive"))
             rows = [i for i in axes(raw, 1) if raw[i, 1] == name && raw[i, 2] == mode]
             p = sortperm(raw[rows, 5])
@@ -84,23 +85,23 @@ end
 
 # ---------------------------------------------------------------------------------------------
 function fig_indicators()
-    variants = (("(a) corner residual only", (errorindicator=:residual,)),
+    variants = (("(a) corner residual", (errorindicator=:residual,)),
         ("(b) parent–child model, no safeguard", (inheritederror=0.0, maxleveldiff=0)),
-        ("(c) parent–child model + safeguards (default)", (;)))
+        ("(c) with both safeguards (default)", (;)))
     fig = Figure(size=(1000, 760))
     for (k, (title, kw)) in enumerate(variants)
         m = adaptive(bump, axbump(), 1e-4; kw...)
         R = MDBM.reconstruct(m)
         xo, yo = MDBM.cubeoutlines(m)
-        ax = Axis(fig[k, 1]; ylabel="y [-]", xlabel=k == 3 ? "x [-]" : "", aspect=DataAspect(),
-            title="$title: $(length(m.ncubes)) n-cubes, $(length(m.fcache)) evaluations")
+        ax = Axis(fig[k, 1]; ylabel="y [–]", xlabel=k == 3 ? "x [–]" : "", aspect=DataAspect(),
+            title=title, titlesize=19)
         lines!(ax, xo, yo; color=(:gray, 0.7), linewidth=0.4)
         isempty(R.simplices) || MDBM.mdbmplot!(ax, R; color=:crimson, linewidth=1.2)
         lines!(ax, -2:0.002:2, x -> 0.3 * sin(3x) + 0.8 * exp(-40 * (x - 0.31)^2); color=(:blue, 0.35), linewidth=0.8)
         limits!(ax, -2, 2, -0.6, 1.3)
         xs, ys = MDBM.getinterpolatedsolution(m)
         d = max.(abs.(bump.(xs, ys)) ./ dbump.(xs, ys), 1e-9)
-        ax2 = Axis(fig[k, 2]; yscale=log10, ylabel="distance error [-]", xlabel=k == 3 ? "x [-]" : "", title=@sprintf("largest error %.1e", maximum(d)))
+        ax2 = Axis(fig[k, 2]; yscale=log10, ylabel="distance error [–]", xlabel=k == 3 ? "x [–]" : "", title=@sprintf("%d evaluations, error %.1e", length(m.fcache), maximum(d)), titlesize=19)
         scatter!(ax2, xs, d; markersize=3, color=:black)
         hlines!(ax2, [1e-4]; color=:crimson, linestyle=:dash)
         ylims!(ax2, 1e-8, 1)
@@ -121,7 +122,7 @@ function fig_surface()
         vlev[i] = max(vlev[i], lv[ic])
     end
     fig = Figure(size=(1000, 520))
-    ax = Axis3(fig[1, 1]; aspect=:data, xlabel="x [-]", ylabel="y [-]", zlabel="z [-]", azimuth=0.9, elevation=0.35,
+    ax = Axis3(fig[1, 1]; aspect=:data, xlabel="x [–]", ylabel="y [–]", zlabel="z [-]", azimuth=0.9, elevation=0.35,
         title="adaptive needle x² + 16y² + 16z² = 1, tolerance 3e-3: $(length(m.ncubes)) n-cubes, $(length(R.simplices)) triangles, no open edge")
     plt = MDBM.mdbmplot!(ax, R; color=vlev, colormap=:viridis, wireframe=true, shading=NoShading)
     Colorbar(fig[1, 2], plt; label="level of the n-cube")
@@ -138,7 +139,7 @@ function fig_constraints()
                            (R.points[s[3]][1] - R.points[s[1]][1]) * (R.points[s[2]][2] - R.points[s[1]][2])) / 2, R.simplices)
     for (k, clip) in enumerate((false, true))
         R = MDBM.reconstruct(md; clip=clip)
-        ax = Axis(fig[1, k]; xlabel="x [-]", ylabel="y [-]", aspect=DataAspect(),
+        ax = Axis(fig[1, k]; xlabel="x [–]", ylabel="y [–]", aspect=DataAspect(),
             title=(clip ? "(b) cut at c = 0" : "(a) triangles of the bracketing n-cubes") * @sprintf(": area %.4f (π = 3.1416)", area(R)))
         MDBM.mdbmplot!(ax, R; color=(:steelblue, 0.55), wireframe=true)
         lines!(ax, cos.(0:0.01:2π), sin.(0:0.01:2π); color=:crimson, linewidth=1)
@@ -152,7 +153,7 @@ function fig_constraints()
     Ru = MDBM.reconstruct(m; clip=false)
     xo, yo = MDBM.cubeoutlines(m)
     for (k, lim) in enumerate(((-2.6, 2.6, -2.6, 2.6), (1.0, 1.8, 1.0, 1.8)))
-        ax = Axis(fig[2, k]; xlabel="x [-]", ylabel="y [-]", aspect=DataAspect(),
+        ax = Axis(fig[2, k]; xlabel="x [–]", ylabel="y [–]", aspect=DataAspect(),
             title=k == 1 ? "(c) x² + y² = 4 with the constraint x − y ≥ 0" : "(d) zoom at the upper end")
         lines!(ax, xo, yo; color=(:gray, 0.7), linewidth=0.5)
         lines!(ax, [-3, 3], [-3, 3]; color=:forestgreen, linestyle=:dash, label="x − y = 0")
@@ -184,7 +185,7 @@ function fig_sidedata()
     Colorbar(fig[1, 2], sc; label="log₁₀ amplitude [-]")
     nc2 = count(v -> !isnan(v[2]), values(m.ccache))
     Label(fig[2, 1:2], @sprintf("%d n-cubes;  gain limit evaluated at %d points, stability (eigenvalues) at %d, amplitude at %d feasible points;  %.2f s",
-            length(m.ncubes), length(m.ccache), nc2, length(vals), t); fontsize=11)
+            length(m.ncubes), length(m.ccache), nc2, length(vals), t); fontsize=16)
     savefig("fig_sidedata", fig)
     return (ncubes=length(m.ncubes), nc1=length(m.ccache), nc2=nc2, ns=length(vals), seconds=t)
 end
@@ -194,7 +195,7 @@ function fig_branch_codim2()
     fig = Figure(size=(1000, 470))
     mb = MDBM.solve!(MDBM.MDBMProblem((x, y) -> x * y * (x^2 + y^2 - 0.49), (:x => -1.05:0.5:1.0, :y => -1.05:0.5:1.0)), 4; verbosity=0)
     R = MDBM.reconstruct(mb)
-    ax = Axis(fig[1, 1]; xlabel="x [-]", ylabel="y [-]", aspect=DataAspect(), title="(a) branching: x·y·(x² + y² − 0.49) = 0")
+    ax = Axis(fig[1, 1]; xlabel="x [–]", ylabel="y [–]", aspect=DataAspect(), title="(a) branching: x·y·(x² + y² − 0.49) = 0")
     xo, yo = MDBM.cubeoutlines(mb)
     lines!(ax, xo, yo; color=(:gray, 0.6), linewidth=0.4)
     MDBM.mdbmplot!(ax, R; color=:crimson, linewidth=1.3)
@@ -205,7 +206,7 @@ function fig_branch_codim2()
     mc = MDBM.solve!(MDBM.MDBMProblem((x, y, z) -> (norm((x, y, z)) - 1.0, z - 0.3x), ax3), 4; verbosity=0)
     Rc = MDBM.reconstruct(mc)
     ms = MDBM.solve!(MDBM.MDBMProblem(nsphere, ax3), 3; verbosity=0)
-    axb = Axis3(fig[1, 2]; aspect=:data, xlabel="x [-]", ylabel="y [-]", zlabel="z [-]", title="(b) two equations in 3D: sphere ∩ plane z = 0.3x")
+    axb = Axis3(fig[1, 2]; aspect=:data, xlabel="x [–]", ylabel="y [–]", zlabel="z [-]", title="(b) two equations in 3D: sphere ∩ plane z = 0.3x")
     MDBM.mdbmplot!(axb, MDBM.reconstruct(ms); color=(:steelblue, 0.15), transparency=true, shading=NoShading)
     MDBM.mdbmplot!(axb, Rc; color=:crimson, linewidth=2.5)
     savefig("fig_branch_codim2", fig)
@@ -220,7 +221,7 @@ function fig_neighbourgraph()
     fig = Figure(size=(1000, 430))
     stats = String[]
     for (k, (mode, title)) in enumerate(((:signchange, "(a) neighbour graph, sign-change faces"), (:touching, "(b) neighbour graph, all touching faces"), (:rec, "(c) reconstruction inside the n-cubes")))
-        ax = Axis(fig[1, k]; xlabel="x [-]", ylabel=k == 1 ? "y [-]" : "", title=title)
+        ax = Axis(fig[1, k]; xlabel="x [–]", ylabel=k == 1 ? "y [–]" : "", title=title)
         lines!(ax, xo, yo; color=(:gray, 0.7), linewidth=0.4)
         if mode === :rec
             MDBM.mdbmplot!(ax, R; color=:black, linewidth=1.2)
@@ -235,7 +236,7 @@ function fig_neighbourgraph()
         scatter!(ax, xs, ys; color=:crimson, markersize=4)
         limits!(ax, 0.27, 0.45, 0.78, 1.08)
     end
-    Label(fig[2, 1:3], join(stats, "\n"); fontsize=11)
+    Label(fig[2, 1:3], join(stats, "\n"); fontsize=16)
     savefig("fig_neighbourgraph", fig)
     return stats
 end
@@ -264,22 +265,47 @@ end
 function fig_orders()
     raw = readdlm(joinpath(RES, "interpolation_orders.csv"), ';'; skipstart=1)
     names = unique(raw[:, 1])
-    fig = Figure(size=(1000, 520))
+    fig = Figure(size=(1200, 640))
     cols = (:gray40, :black, :crimson); mks = (:rect, :circle, :utriangle)
+    logticks(r) = (10.0 .^ r, [rich("10", superscript(string(e))) for e in r])
     for (k, name) in enumerate(names)
-        ax1 = Axis(fig[1, k]; xscale=log10, yscale=log10, xlabel="cube size h [-]", ylabel=k == 1 ? "largest distance error [-]" : "", title=String(name), titlesize=12)
-        ax2 = Axis(fig[2, k]; xscale=log10, yscale=log10, xlabel="function evaluations", ylabel=k == 1 ? "largest distance error [-]" : "")
+        ax1 = Axis(fig[1, k]; xscale=log10, yscale=log10, xlabel="cube size h [–]", ylabel=k == 1 ? "largest error [–]" : "", title="($("abcd"[k])) " * String(name), titlesize=19,
+            xticks=logticks(-3:1:0), yticks=logticks(-8:2:0))
+        ax2 = Axis(fig[2, k]; xscale=log10, yscale=log10, xlabel="evaluations", ylabel=k == 1 ? "largest error [–]" : "", xticks=logticks(2:1:6), yticks=logticks(-8:2:0))
         for o in 0:2
             rows = [i for i in axes(raw, 1) if raw[i, 1] == name && raw[i, 2] == o]
-            scatterlines!(ax1, Float64.(raw[rows, 4]), Float64.(raw[rows, 7]); color=cols[o+1], marker=mks[o+1], label="order $o")
-            scatterlines!(ax2, Float64.(raw[rows, 6]), Float64.(raw[rows, 7]); color=cols[o+1], marker=mks[o+1])
+            h = Float64.(raw[rows, 4]); e = Float64.(raw[rows, 7])
+            scatterlines!(ax1, h, e; color=cols[o+1], marker=mks[o+1], label="order $o")
+            lines!(ax1, h, e[1] .* (h ./ h[1]) .^ (o + 1); color=cols[o+1], linestyle=:dot, linewidth=1)       # slope o + 1
+            scatterlines!(ax2, Float64.(raw[rows, 6]), e; color=cols[o+1], marker=mks[o+1])
         end
-        k == 1 && axislegend(ax1; position=:rb, framevisible=false, labelsize=10)
+        k == 1 && axislegend(ax1; position=:rb, framevisible=false, labelsize=17)
     end
     savefig("fig_orders", fig)
 end
 
-const ALL = (; fig_method_circle, fig_adaptive_curve, fig_cost_error, fig_indicators, fig_surface, fig_constraints, fig_branch_codim2, fig_neighbourgraph, fig_prediction, fig_orders)
+# ---------------------------------------------------------------------------------------------
+# error against the number of evaluations, uniform and adaptive refinement (benchmarks/review1.jl)
+function fig_workprecision()
+    raw = readdlm(joinpath(RES, "review1_workprecision.csv"), ','; skipstart=1)
+    logticks(r) = (10.0 .^ r, [rich("10", superscript(string(e))) for e in r])
+    titles = ("peak" => "(a) curve with a peak", "circle" => "(b) circle", "ring" => "(c) circle, 2 eq. in 3 par.", "sphere" => "(d) sphere", "needle" => "(e) needle",
+        "dcurves" => "(f) D-curves, 2 eq. in 3 par.")
+    fig = Figure(size=(1200, 700))
+    for (k, (name, title)) in enumerate(titles)
+        ax = Axis(fig[(k-1)÷3+1, (k-1)%3+1]; xscale=log10, yscale=log10, xlabel=k > 3 ? "evaluations" : "", ylabel=k % 3 == 1 ? "largest error [–]" : "", title=title, titlesize=19,
+            xticks=logticks(2:1:6), yticks=logticks(-7:1:0))
+        for (mode, col, mk, lab) in (("uniform", :black, :circle, "uniform"), ("adaptive", :crimson, :utriangle, "adaptive"))
+            rows = [i for i in axes(raw, 1) if raw[i, 1] == name && raw[i, 2] == mode]
+            p = sortperm(raw[rows, 5])
+            scatterlines!(ax, Float64.(raw[rows, 5][p]), Float64.(raw[rows, 6][p]); color=col, marker=mk, label=lab, markersize=11)
+        end
+        k == 1 && axislegend(ax; position=:lb, framevisible=false, labelsize=18)
+    end
+    savefig("fig_workprecision", fig)
+end
+
+const ALL = (; fig_method_circle, fig_adaptive_curve, fig_cost_error, fig_indicators, fig_surface, fig_constraints, fig_branch_codim2, fig_neighbourgraph, fig_prediction, fig_orders, fig_workprecision)
 for name in (isempty(ARGS) ? keys(ALL) : Symbol.(ARGS))
     r = ALL[name]()
     r === nothing || r isa Bool || println(name, " => ", r)

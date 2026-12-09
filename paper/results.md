@@ -726,3 +726,187 @@ Tests: 352 passing (was 292), including Aqua. Precompilation 36 s.
 - Julia conventions: `MDBMProblem` (old `MDBM_Problem` deprecated), `MDBMCore`, extension `MultiDimensionalBisectionMethodMakieExt`, `solve!` extends `CommonSolve.solve!`, `NEWS.md`, GitHub Actions (CI on Linux / Windows / macOS with Julia LTS, release, pre-release; TagBot; CompatHelper), `CITATION.bib`.
 - Documentation (Documenter 1.20, 20 pages, all examples executed at build time, no warning): Getting started; Tutorials; Choosing the settings; Advanced usage (adaptive refinement, expensive functions, side data, non-smooth functions, axes, many parameters, accuracy, number types); Example (delayed oscillator); How it works; Reference (public, internals); FAQ; migration from v0.2. Every exported name has a docstring with signature, keywords, example and cross-references.
 - Not done: repository rename on GitHub, registration, documentation deployment key, release tag (author's actions).
+
+## R33. Numbers re-measured for the manuscript revision after review round 1
+
+Date 2026-12-09. Code: working tree of branch `v1`, package version 1.0.0. Julia 1.12.6, Intel Core i5-10400 (6 cores, 12 threads), Windows 11, double precision.
+Scripts: `paper/benchmarks/review1.jl` (parts `limits`, `workprecision`, `ablation`, `twosided`, `dcurves`), `paper/benchmarks/bruteforce.jl`, `paper/benchmarks/threads.jl`, `paper/benchmarks/constraints_nd.jl`, `paper/benchmarks/reconstruction.jl`, `paper/figures/src/*.jl`.
+Settings of all adaptive runs unless stated: order 1, p = 20, ε = max(0.5, n^(1/p)(√n+1)/2 − 1), indicator `:model` with inherited error 0.25 and `maxleveldiff = 1`, `selection = :count`, `refinementratio = 0.5`, neighbour check at the end. The counts are deterministic.
+Error = largest distance of the points of the n-cubes from the exact set (exact for circle, sphere, ring; first-order distance with the exact gradients otherwise). Uniform refinement divides the error by four per step, which is the sensitivity of all uniform numbers to one more step.
+
+### Limits (Section 2.4)
+
+| Case | Discretization | Result |
+|---|---|---|
+| `xy − 0.05` on one cell `[−1,1]²` | 5 steps | order 0: 62 n-cubes; order 1: 0 |
+| same, initial mesh 0.5 | 5 steps | order 1: 322 n-cubes, both branches |
+| `(x²+y²−1)²` | mesh 0.5, 5 steps | order 0: 16 n-cubes; order 1: 348, incomplete |
+| `1/(x − 0.3)` | 4 steps | 128 n-cubes along x = 0.3 |
+| circle with uniform noise of amplitude 1e-3 | uniform, steps 9, 10, 11 (h = 2⁻⁹…2⁻¹¹) | growth of the number of n-cubes 2.03, 2.22, 2.75; 33 787 n-cubes instead of 21 664 after step 11; point error 1.5e-3 |
+| same, adaptive, tolerance 1e-4 | 14 steps | 9 602 n-cubes, 6 278 above the tolerance (700 without noise); does not stop |
+| acceptance tolerance 0.5, hyperplanes (1, t, …, t) and random | n = 5; n = 6 | 392 of 10 958 and 866 of 14 053 cut n-cubes lost; none for n = 3, 4; none with the default ε(n) |
+
+### Work–precision (Fig. 9, Table 3): evaluations / largest error
+
+Uniform (step: evaluations / error):
+- peak, steps 3–9: 592 / 1.78e-2, 1 200 / 6.2e-3, 2 398 / 1.97e-3, 4 865 / 4.99e-4, 9 721 / 1.25e-4, 19 353 / 3.13e-5, 38 620 / 7.83e-6.
+- circle, steps 3–9: 321 / 2.18e-3, 661 / 5.13e-4, 1 305 / 1.26e-4, 2 581 / 3.10e-5, 5 193 / 7.68e-6, 10 405 / 1.91e-6, 20 565 / 4.78e-7.
+- sphere, steps 2–6: 881 / 1.74e-2, 3 787 / 4.15e-3, 16 581 / 1.02e-3, 70 823 / 2.50e-4, 289 633 / 6.18e-5.
+- needle, steps 2–6: 1 717 / 3.96e-2, 4 299 / 1.28e-2, 14 833 / 3.60e-3, 56 617 / 9.53e-4, 224 897 / 2.43e-4.
+- ring, steps 3–9: 1 333 / 3.92e-3, 2 935 / 9.94e-4, 5 813 / 2.47e-4, 12 279 / 6.10e-5, 24 401 / 1.52e-5, 48 887 / 3.80e-6, 98 213 / 9.50e-7.
+- D-curves, steps 1–6: 3 458 / 4.02e-2, 6 681 / 1.09e-2, 12 926 / 3.00e-3, 25 553 / 6.78e-4, 51 100 / 1.82e-4, 102 121 / 4.25e-5.
+
+Adaptive (tolerance: evaluations / error; ratio = uniform evaluations at the same error, interpolated in the log–log plot, divided by the adaptive ones):
+
+| Problem | Tolerance | n-cubes (levels) | Evaluations | Error | Ratio |
+|---|---|---|---|---|---|
+| peak | 1e-2 | 114 | 401 | 1.63e-2 | 1.56 |
+| | 3.2e-3 | 210 | 747 | 2.80e-3 | 2.59 |
+| | 1e-3 | 358 (3–7) | 1 297 | 9.2e-4 | 2.74 |
+| | 3.2e-4 | 596 | 2 108 | 3.22e-4 | 2.88 |
+| | 1e-4 | 993 (5–8) | 3 547 | 8.24e-5 | 3.37 |
+| | 3.2e-5 | 1 946 | 7 045 | 2.65e-5 | 2.99 |
+| | 1e-5 | 3 648 (6–10) | 13 406 | 9.77e-6 | 2.58 |
+| needle | 1e-2 | | 4 097 | 8.0e-3 | 1.66 |
+| | 5.6e-3 | | 5 745 | 4.87e-3 | 1.92 |
+| | 3.2e-3 | | 12 505 | 3.05e-3 | 1.40 |
+| | 3e-3 | 3 976 (3–5) | 13 465 | 2.52e-3 | 1.6 |
+| | 1.8e-3 | | 17 973 | 1.77e-3 | 1.68 |
+| | 1e-3 | 9 624 (4–5) | 30 853 | 9.53e-4 | 1.84 |
+| | 5.6e-4 | | 60 817 | 5.22e-4 | 1.71 |
+| | 3.2e-4 | 26 080 (5–6) | 83 261 | 3.17e-4 | 2.06 |
+| circle | 1e-4 | 700 (6) | 2 581 | 3.10e-5 | 1.0 |
+| | 3.2e-5 | 1 372 (6–7) | 5 033 | 3.05e-5 | 0.52 |
+| | 1e-5 | | 8 269 | 7.68e-6 | 0.63 |
+| sphere | 3.2e-3 | 5 792 (4–5) | 16 923 | 1.02e-3 | 0.98 |
+| | 1e-3 | 22 928 (4–6) | 70 965 | 9.78e-4 | 0.24 |
+| | 5.6e-4 | | 71 165 | 2.50e-4 | |
+| | 3.2e-4 | | 94 619 | 2.50e-4 | |
+| ring | 1e-3 | 528 (4–5) | 5 651 | 9.72e-4 | 0.53 |
+| | 3.2e-4 | | 6 647 | 2.47e-4 | 0.87 |
+| | 1e-4 | 992 (6) | 12 279 | 6.1e-5 | 1.0 |
+| D-curves | 1e-2 | 500 | 6 616 | 1.09e-2 | |
+| | 3.2e-3 | | 12 533 | 3.24e-3 | |
+| | 1e-3 | 2 036 (3–5) | 23 784 | 1.28e-3 (2 points above) | 0.80 |
+| | 3.2e-4 | | 40 013 | 6.0e-4 (27 above) | 0.68 |
+| | 1e-4 | 4 629 (4–6) | 54 919 | 1.86e-4 (105 above) | 0.92 |
+| | 3.2e-5 | | 101 360 | 5.2e-5 | 0.92 |
+
+The two coarsest needle runs (3.2e-2: 1 269 / 5.5e-2; 1.8e-2: 2 133 / 4.3e-2) do not resolve the needle.
+Reconstructed points of the D-curves: 5.2e-4 at 1e-3 and 9.0e-5 at 1e-4. Without the conditioning of the indicator the D-curve error was up to 6.7 times the tolerance (R31).
+Effectivity (largest error / largest indicator): circle, sphere, ring 0.73–1.02; peak 0.85–1.02 for tolerances ≤ 3.2e-3 (1.87 at 1e-2); needle 0.85–1.12 for tolerances ≤ 1e-2 (1.99 and 2.51 on the two coarsest); D-curves 1.12–1.91.
+Two-sided check on the peak: the largest distance from the exact curve to the polyline is 9.4e-4 (tolerance 1e-3) and 8.2e-5 (1e-4), equal to the vertex error.
+Changed against the reviewed manuscript: peak at 1e-4 3 547 evaluations (was 3 390) and sphere at 1e-3 70 965 (was 70 623), because the n-cubes of the final neighbour check are now refined; the gain is quoted as 2.6–3.4 (peak) and 1.4–2.1 (needle) instead of "two to three times".
+
+### Safeguards (evaluations / error): none | grading only | inherited only | both
+
+| Problem, tolerance | none | grading | inherited | both |
+|---|---|---|---|---|
+| peak 1e-3 | 938 / 3.99e-3 | 970 / 2.71e-3 | 1 293 / 9.2e-4 | 1 297 / 9.2e-4 |
+| peak 1e-4 | 2 988 / 9.25e-4 | 3 040 / 1.28e-4 | 3 547 / 8.24e-5 | 3 547 / 8.24e-5 |
+| peak 1e-5 | 10 683 / 1.23e-5 | 10 687 / 1.23e-5 | 13 406 / 9.77e-6 | 13 406 / 9.77e-6 |
+| needle 3e-3 | 10 845 / 2.87e-3 | same | 13 465 / 2.52e-3 | same |
+| needle 1e-3 | 26 397 / 9.53e-4 | same | 30 853 / 9.53e-4 | same |
+| D-curves 1e-3 | 21 837 / 1.57e-3 | same | 23 784 / 1.28e-3 | same |
+| D-curves 1e-4 | 53 233 / 1.86e-4 | same | 54 919 / 1.86e-4 | same |
+
+Level difference 0 / 2 / 1 on the peak at 1e-4 without the inherited error: 2 988 / 3 019 / 3 040 evaluations, errors 9.2e-4 / 4.6e-4 / 1.3e-4.
+
+### Constraints in n parameters (table now in the supplement)
+
+Rows changed by the new acceptance tolerance (n ≥ 4): surface in 4D (2 equations) 1 288 n-cubes, cap of the 3-sphere 8 976, half 4-ball 16 008 (−2.08 % at tolerance 0.025; −8.3 % at 0.1), 5D 714, 6D 344. Unchanged: 344, 1 208, 619, 1 196. Smallest constraint value at the points with linear constraints −7e-17.
+Curved constraint `1 − (x−2)² − (y−0.3)² ≥ 0` on the circle of radius 2, 5 uniform steps (h = 1/32): true constraint −3.4e-4 at the pinned points, 1.7e-4 at the ends of the reconstruction.
+Disc as a region: tolerance 2e-2 areas 4.250 (untreated), 3.092 (moved), 3.080 (cut); tolerance 1e-3: 596 n-cubes, area 3.1399 (exact 3.1416).
+
+### Reconstruction (Table 4)
+
+| Problem | n-cubes | points | simplices | open ends | check |
+|---|---|---|---|---|---|
+| circle, 6 uniform steps | 700 | 1 016 | 1 016 | 0 | degree 2 |
+| sphere, 5 uniform steps | 23 048 | 76 922 | 153 840 | 0 | Euler 2 |
+| ring, 5 uniform steps | 540 | 572 | 572 | 0 | degree 2 |
+| peak, adaptive 1e-4 | 993 | 1 513 | 1 512 | 2 | degree 2 |
+| needle, adaptive 3e-3 | 3 976 | 13 626 | 27 248 | 0 | Euler 2 |
+| D-curves, adaptive 1e-3 | 2 036 | 2 100 | 2 094 | 12 | degree 2 |
+| cross xy = 0, 4 uniform steps, mesh −1.05:0.5:… | 133 | 257 | 256 | 4 | degree 4 |
+
+The row "ring" replaces the stale row 540 / 638 / 660. Reconstruction of the sphere: 0.17 s (single run, one thread).
+Defect found here (fixed afterwards, see R34): D-curves at tolerance 1e-4 give 12 polylines instead of 6, with 6 zero-length segments (shortest 4.5e-14) and 4 points of degree 3, at (δ, b, ω) ≈ (0.328125, 0.088388, 0.625) and (3.703125, 0.265165, 1.875), where the curve passes through an edge of the grid. Same at 3e-4 and with `neighbourcheck = :every`; none at 1e-3. With ω ticks 0:0.125:2.5 at 1e-3: 2 223 n-cubes, 25 551 evaluations, degree 3, 15 polylines.
+
+### Delayed oscillator (Section 8.2, Appendix B), dimensionless, τ = 2π, ζ = 0.05, Ω = 1.3
+
+- D-curves, tolerance 1e-3: 2 036 n-cubes (levels 3–5), 23 784 evaluations, 2 100 points, 2 094 segments, six branches with 11 to 539 points; error 1.3e-3 (n-cube points), 5.2e-4 (reconstruction). Tolerance per parameter (2e-3, 2e-3, 5e-4): 1 180 n-cubes, 14 492 evaluations. Six uniform steps: 102 121 evaluations, 4.3e-5.
+- Stable region, semi-discretization with r steps of Δt = τ/(r+½), tolerance 2e-3, mesh 0.25: r = 24: 728 n-cubes (levels 0–5), gain limit at 1 505, stability constraint at 1 455, amplitude at 677 points; with the side-data criterion (0.25 in log₁₀ of the amplitude) 2 417 n-cubes, 3 471 and 2 655 points. One call 0.11 ms (r = 24), 0.4 ms (r = 48).
+- Error of the computed boundary at b = 0.5 against δ = 1.42941 and δ = 1.92767 (left / right): r = 12: −5.5e-3 / +1.8e-2; 24: −1.5e-3 / +4.6e-3; 48: −3.7e-4 / +1.2e-3; 96: −9.4e-5 / +3.0e-4; 192: −2.4e-5 / +7.4e-5 (second order in 1/r).
+- Distance of the boundary points off the gain limit from the D-curves and the line δ = b, maximum / mean: r = 24: 9.86e-3 / 2.26e-3 (1 152 points); 48: 3.83e-3 / 8.7e-4 (1 129 points, 719 n-cubes); 96: 3.49e-3 / 4.8e-4; 192: 3.49e-3 / 4.0e-4. From r = 48 the tolerance of the bisection dominates.
+
+### Cost against the full grid (one thread, smallest of five runs; grid: smallest of three)
+
+| Case | h | Evaluations | Time [ms] | Grid points | Grid time [ms] (+ contour) | Overhead [µs/eval.] | Break-even [ns] |
+|---|---|---|---|---|---|---|---|
+| circle, 6 steps | 1.56e-2 | 2 581 | 2.3 | 66 049 (3.91 %) | 0.2 + 0.4 | 0.88 | 35.7 |
+| circle, 9 steps | 1.95e-3 | 20 565 | 17.6 | 4 198 401 (0.49 %) | 14.7 + 32.5 | 0.85 | 4.2 |
+| peak, adaptive 1e-4 | 1.95e-3 | 3 547 | 10.0 | 4 198 401 (0.08 %) | 68.3 + 32.3 | 2.81 | 2.4 |
+| peak, adaptive 1e-5 | 4.88e-4 | 13 406 | 39.2 | 67 125 249 (0.02 %) | 1 091 + 646 | 2.91 | 0.6 |
+| sphere, 4 steps | 6.25e-2 | 16 581 | 20.1 | 274 625 (6.04 %) | 1.1 | 1.21 | 77.8 |
+| sphere, 6 steps | 1.56e-2 | 289 633 | 414 | 16 974 593 (1.71 %) | 62.3 | 1.43 | 24.7 |
+| ring, 6 steps | 1.56e-2 | 12 279 | 12.5 | 16 974 593 (0.07 %) | 62.6 | 1.01 | 0.7 |
+
+Break-even = (t_MDBM − n_MDBM t_f)/(n_grid − n_MDBM) with the measured cost t_f of the test function (2.9 ns circle, 16.3 ns peak); the contour time is not counted. The finest level of the adaptive peak runs is one deeper than in R24 (the n-cubes of the final neighbour check are refined), so the grids of these rows are four times larger than before; the uniform refinement reaches the error of the 1e-4 run with h between 3.9e-3 and 2.0e-3.
+Changed against the reviewed manuscript: overhead 0.9–2.9 µs (was 0.83–2.2), evaluations 0.02–6 % of the grid (was 0.07–6 %).
+
+### Threads (speed-up against one thread: method / full grid; last column: full-grid time / method time on 12 threads)
+
+| Cost per call | Problem | 2 | 4 | 6 | 12 | grid / method |
+|---|---|---|---|---|---|---|
+| 0.02 µs | sphere, 4 steps | 1.0 / 1.9 | 1.0 / 3.7 | 1.0 / 5.2 | 1.0 / 6.5 | 0.04 |
+| 0.9 µs | sphere | 1.3 / 2.0 | 1.4 / 3.9 | 1.5 / 5.9 | 1.5 / 7.2 | 1.5 |
+| 8.6 µs | sphere | 1.8 / 2.0 | 2.8 / 3.8 | 3.4 / 5.3 | 3.9 / 7.1 | 8.0 |
+| 89 µs | sphere | 2.0 / – | 3.7 / – | 5.2 / – | 6.6 / – | 16 |
+| 0.9 µs | peak, adaptive 1e-4 | 1.1 / 2.0 | 1.1 / 3.6 | 1.1 / 5.5 | 1.1 / 7.3 | 43 |
+| 8.6 µs | peak | 1.5 / – | 2.1 / – | 2.3 / – | 2.4 / – | 307 |
+| 91 µs | peak | 1.9 / – | 3.5 / – | 4.5 / – | 5.6 / – | – |
+
+Smallest of up to five runs within a budget of about 3 s per cell (`paper/benchmarks/results/threads.csv`); against the series of R28 the speed-ups differ by up to 0.3, which is the scatter of these numbers.
+
+### Not repeated
+
+Storage comparison (R-section of the storage test), predictive refinement (old counts, e.g. 3 390 for the peak), Julia-set and Mandelbrot runs, statistics of the neighbour graph (936 n-cubes), orders of the interpolation (unchanged code path), v0.2.2 baseline (5.7 s solve, 31 s connection for the sphere with 5 steps).
+
+### Listings
+
+The three listings of the appendices were extracted from `appendix.tex` and run as printed in one session (`julia --project=paper/figures`): uniform 152 n-cubes, adaptive 607 n-cubes (one polyline, largest finite indicator 5.2e-5), ring 248, periodic curve 208, region 136 n-cubes / 1 072 simplices / 641 side-data values, single precision 73 n-cubes with `Float32` points, D-curves 2 036 n-cubes / 23 784 evaluations / 6 polylines.
+
+### Pages
+
+Manuscript 56 pages in the review layout (52 before the revision; target 50 not reached), supplement 28 pages. No undefined reference or citation in either.
+
+## R34. Coincident points in the reconstruction merged; Gemini review of the package
+
+Found during the manuscript revision (R33): for two equations a curve that passes through an edge of the grid is found in several faces; the points coincide within round-off (about 1e-11 of the edge of the n-cube) and gave zero-length segments and points with three segments.
+
+Change: `reconstruct` merges the points closer than 1e-8 of the edge of their n-cubes (hash map of small boxes, union–find) and removes collapsed and duplicate simplices.
+
+| D-curve problem (Appendix B) | before | now |
+|---|---|---|
+| tolerance 1e-4, ω ticks 0.0625:0.125:2.5625 | 12 polylines, 6 zero-length segments, 4 points of degree 3 | 6 polylines, 4 768 points, 4 762 segments, degree ≤ 2, 12 ends |
+| tolerance 3e-4 | defect | 6 polylines, degree ≤ 2 |
+| tolerance 1e-3, ω ticks 0:0.125:2.5 | 15 polylines | 5 polylines, degree ≤ 2, 10 ends |
+
+Counts that change in Table 4 of the manuscript (points merged): ring 540 n-cubes, 544 points, 544 segments (572 / 572 before); D-curves at 1e-3: 2 090 points, 2 084 segments (2 100 / 2 094), 11 to 535 points per branch. Unchanged: circle, sphere, peak, needle, cross. Duplicate simplices after the merge are kept once or removed as a fold by the parity of the simplices at their facets (4-parameter volume test: the boundary stays on the constraint).
+
+Cost: 71 ms of 1 283 ms for the sphere with 158 536 n-cubes, 521 978 points, 1 043 952 triangles (one thread, minimum of 5 runs), i.e. 5.5 %. The surface stays closed (no open edge).
+
+Gemini review of the package from the user's side: [reviews/gemini_package_review.md](reviews/gemini_package_review.md), mark 7.5 / 10; changes made: README figures in `assets/`, `constraints` alias, docstrings, FAQ (export snippet, glossary), CI on `v1`. Tests: 355.
+
+## R35. Manuscript revision after review round 2 (Gemini referees on the PDF)
+
+No new measurement; text, one figure and the PDF text layer.
+
+- **Reports and answer:** `paper/reviews/round2_gemini_referee1_numerics.md`, `round2_gemini_referee2_engineering.md`, `round2_response.md`.
+- **Text layer:** before, the extracted text of `main.pdf` contained 0 occurrences of ξ (also no ε, ∈, √); with `glyphtounicode` it contains ξ 59 times, ε 12, ∈ 9, √ 9 and no replacement character. Listings were extracted correctly before and after (`x^2`, `=`).
+- **Artefacts (no change needed):** Table 3 columns and the sphere entry 9.8·10⁻⁴; Table 4 (993 n-cubes, 1 513 points for the peak at 10⁻⁴, consistent with Table 3); needle half axes (1, ¼, ¼); "(δ, b)"; Eq. (11) transpose; "version 1.0.0 of the Julia package"; Figs. 6a, 11, B.1.
+- **Real defects fixed:** Fig. 4c legend over the printed norms; sentence in §6.1; Table 3 header; "≤" against "<" in the acceptance test; "monodromy matrix" wording; conclusions sentence on the reconstruction defect.
+- **Checks of the referees' mathematics:** the bound |ξ*_j| ≤ ½|q_j| + ½‖q‖₂ ≤ ½(1+√n) is correct (ξ* = Πq = ½q + ½Rq with the reflection R = 2Π − I); it is attained for one equation. The stencil of order 2 has 4ⁿ = 16 / 256 / 4 096 points for n = 2 / 4 / 6. The resonance is at δ = Ω² + b cos 2πΩ = 1.69 − 0.31 b (cos(2π·1.3) = −0.309), about 1.7 for the small negative b of the lower boundary. det(ĜᵀĜ) < 10⁻¹² for two equations means gradients within 10⁻⁶ rad of parallel. In the model problem y = ax² (parent of half width H) the errors of the parent's and the child's fitted lines are aH² and aH²/4, and the largest gap between them in the child is aH²: η = d/4.
+- **Pages:** `main.pdf` 58 (56 before; main text 49, appendices 4, references 5), `main_extra.pdf` 29 (28 before); abstract 250 words.
+- **Open:** see section 4 of `round2_response.md`.

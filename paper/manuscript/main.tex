@@ -1,5 +1,8 @@
 \documentclass[preprint,review,12pt]{elsarticle}
 
+% text layer of the PDF: map the glyphs of the mathematical fonts to Unicode (search, copy, text extraction)
+\input{glyphtounicode}
+\pdfgentounicode=1
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
 \usepackage{amsmath,amssymb,bm}
@@ -60,14 +63,19 @@ multi-dimensional bisection method \sep nonlinear equations \sep black-box funct
 The author declares no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
 
 \section*{Data availability}
-The software, the scripts of all examples, benchmarks and figures, and the numerical results are available at \url{https://github.com/bachrathyd/MultiDimensionalBisectionMethod.jl}.
+{\sloppy
+The software is version 1.0.0 of the Julia package \texttt{MultiDimensionalBisectionMethod}.
+It is available, with the scripts of all examples, benchmarks and figures, the numerical results and the supplementary document, at {\small\url{https://github.com/bachrathyd/MultiDimensionalBisectionMethod.jl}}.
+\par}
+The results of the paper are reproduced by the scripts in the folders \texttt{paper/benchmarks} and \texttt{paper/figures} of that repository.
 
 \section*{Acknowledgement}
 This research was supported by the Hungarian Scientific Research Fund (NKFIH-AG-152125).
 
-% Required by the journal if generative AI was used in the preparation of the manuscript; the wording is to be checked by the author.
+% Required by the journal if generative AI was used in the preparation of the manuscript.
+% TO BE CONFIRMED BY THE AUTHOR: the sentence "All numerical results ... checked by the author" must be true before submission.
 \section*{Declaration of generative AI and AI-assisted technologies in the manuscript preparation process}
-During the preparation of this work the author used Claude (Anthropic) to draft and edit the text and to write parts of the software, the benchmark scripts and the figure scripts. After using this tool, the author reviewed and edited the content as needed and takes full responsibility for the content of the published article.
+During the preparation of this work the author used Claude (Anthropic) to draft and edit the text and to write parts of the software, the benchmark scripts and the figure scripts. All numerical results were produced by the scripts in the repository and checked by the author. After using this tool, the author reviewed and edited the content as needed and takes full responsibility for the content of the published article.
 
 \appendix
 \input{sections/appendix}

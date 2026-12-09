@@ -4,8 +4,8 @@
 \setcounter{figure}{0}
 \setcounter{table}{0}
 
-The listing below defines and solves the problem of Fig.~\ref{fig:pinning}, first with uniform and then with adaptive refinement.
-The ticks of the initial mesh may be coarse and non-uniform, and a name given with them is used as axis label in the plots.
+The listing runs as printed with version 1.0.0 of the package.
+It defines the problem of Fig.~\ref{fig:pinning} and solves it with uniform and, as a second, independent problem, with adaptive refinement; the ticks of the initial mesh may be coarse and non-uniform, and a name given with them is used as axis label in the plots.
 
 {\linespread{1}\footnotesize
 \begin{verbatim}
@@ -13,53 +13,28 @@ import MultiDimensionalBisectionMethod as MDBM
 
 f(x, y) = x^2 + y^2 - 4.0                       # equation   f = 0
 c(x, y) = x - y                                 # constraint c >= 0
-axes = (:x => -5:2.5:5, :y => -5:2:5)           # ticks of the initial mesh
-problem = MDBM.MDBMProblem(f, axes; constraint=c)
-MDBM.solve!(problem, 5)                         # five uniform refinements
-x, y  = MDBM.getinterpolatedsolution(problem)   # points of the n-cubes
-curve = MDBM.reconstruct(problem)               # segments, cut at c = 0
-
-problem = MDBM.MDBMProblem(f, axes; constraint=c)
-MDBM.solve!(problem, 40; abstol=1e-4, refinementratio=0.5)      # adaptive
-
-using GLMakie                                   # or CairoMakie
-MDBM.mdbmplot(problem)
+axes = (:x => -5:2.5:5, :y => -5:2:5)           # ticks of the first mesh
+uniform = MDBM.MDBMProblem(f, axes; constraint=c)
+MDBM.solve!(uniform, 5)                         # five uniform refinements
+x, y = MDBM.getinterpolatedsolution(uniform)    # points of the n-cubes
+adaptive = MDBM.MDBMProblem(f, axes; constraint=c)
+MDBM.solve!(adaptive, 40; abstol=1e-4)          # tolerance, <= 40 steps
+curve    = MDBM.reconstruct(adaptive)           # segments, cut at c = 0
+branches = MDBM.polylines(curve)                # one polyline per branch
+eta      = MDBM.getcubeerror(adaptive)          # error indicators
+using CairoMakie                                # or GLMakie
+MDBM.mdbmplot(adaptive)
 \end{verbatim}
 }
 
-The number of equations and constraints is taken from what the functions return, and nothing else changes with the number of parameters:
-
-{\linespread{1}\footnotesize
-\begin{verbatim}
-# a curve from two equations in three parameters
-g(x, y, z) = (x^2 + y^2 + z^2 - 1, z - 0.3x)
-MDBM.solve!(MDBM.MDBMProblem(g, (-2:1.0:2, -2:1.0:2, -2:1.0:2)), 4)
-
-# a periodic parameter: the closed curve is followed across the seam
-phi = MDBM.GridAxis(range(-pi, pi; length=9), :phi; periodic=true)
-MDBM.MDBMProblem((phi, r) -> r - 1.5 - 0.3cos(phi), (phi, :r => 0:0.5:3))
-
-# a region: no equation, ordered constraints, stored side data
-region = MDBM.MDBMProblem(nothing, (-2:0.5:2, -2:0.5:2);
-                           constraint=(c1, c2), sidedata=s)
-MDBM.solve!(region, 40; abstol=1e-2)
-R = MDBM.reconstruct(region; constraints=:cut)  # or :snap, :none
-v = MDBM.interpolatesidedata(region, R)         # side data on R
-
-# options of the solver (defaults first)
-MDBM.solve!(problem, 5; interpolationorder=1,   # 0, 1, 2
-            neighbourcheck=:end,                # :every, :never
-            neighbourmode=:signchange,          # :facing, :all
-            predictive=false, timelimit=Inf, evaluationlimit=Inf)
-\end{verbatim}
-}
-
-The steps of the solver are also available one by one (\texttt{interpolate!}, \texttt{refine!}, \texttt{checkneighbour!}), the range of a parameter can be extended later (\texttt{axesextend!}), and a function that evaluates a whole batch of points in one call can be given in place of the threaded loop.
+The number of equations and constraints is taken from what the functions return, and nothing else changes with the number of parameters.
+A second call of \texttt{solve!} on the same problem continues the refinement from the present n-cubes.
+Listings for several equations, a periodic parameter, a region with ordered constraints and side data, one tolerance per parameter and single precision are in the supplement, together with the options of the solver and their defaults; the documentation of the package contains them as well.
 
 \section{Example: stability chart from two equations in three parameters}
 \label{sec:app_dcurves}
 
-The characteristic function of the delayed oscillator~\eqref{eq:delayosc} without forcing is $D(\lambda)=\lambda^2+2\zeta\lambda+\delta-b\,\mathrm{e}^{-2\pi\lambda}$.
+The characteristic function of the delayed oscillator~\eqref{eq:delayosc} without forcing is $D(\lambda)=\lambda^2+2\zeta\lambda+\delta-b\,\mathrm{e}^{-2\pi\lambda}$; all quantities are dimensionless (Section~\ref{sec:regions_sidedata}).
 On the stability boundary $\lambda=\mathrm{i}\omega$, and the real and imaginary parts of $D(\mathrm{i}\omega)=0$ are two equations for the three unknowns $(\delta,b,\omega)$:
 \begin{equation}
   \delta-\omega^2-b\cos2\pi\omega=0 , \qquad 2\zeta\omega+b\sin2\pi\omega=0 .
@@ -70,74 +45,33 @@ On the stability boundary $\lambda=\mathrm{i}\omega$, and the real and imaginary
 \begin{verbatim}
 zeta, tau = 0.05, 2pi
 D(d, b, w) = (d - w^2 - b*cos(tau*w), 2zeta*w + b*sin(tau*w))
-problem = MDBM.MDBMProblem(D, (:d => -1:0.5:5, :b => -1.5:0.5:1.5,
-                                :w => 0.0625:0.125:2.5625))
-MDBM.solve!(problem, 40; abstol=1e-3, refinementratio=0.5,
-            selection=:count)
-curves = MDBM.reconstruct(problem)
+chart = MDBM.MDBMProblem(D, (:d => -1:0.5:5, :b => -1.5:0.5:1.5,
+                             :w => 0.0625:0.125:2.5625))
+MDBM.solve!(chart, 40; abstol=1e-3, refinementratio=0.5, selection=:count)
+curves = MDBM.polylines(MDBM.reconstruct(chart))        # six branches
 \end{verbatim}
 }
 
-The result (Fig.~\ref{fig:dcurves}a) consists of six separate curves in the box (the sixth only touches a corner), found without any starting point, each ending on the boundary of the box: 1\,130 n-cubes, 13\,927 function evaluations, 1\,218 segments; the root $\omega=0$, which gives the straight line $\delta=b$, lies outside the chosen range of $\omega$.
+The box is $\delta\in[-1,5]$, $b\in[-1.5,1.5]$, $\omega\in[0.0625,2.5625]$ with the initial mesh size 0.5 in $\delta$ and $b$ and 0.125 in $\omega$.
+The ticks of $\omega$ are shifted by half a cell on purpose.
+At $\omega=0$ the second equation of~\eqref{eq:dcurves} holds identically and the first gives the straight line $\delta=b$ (a real characteristic root at zero); with the ticks $0,0.125,\dots$ this plane is a face of the box on which one equation vanishes at every grid point, which is the degenerate case of Section~\ref{sec:recon_artefacts}: without the merging step the curves that end there were returned in 15 pieces, with it in 5 polylines with at most two segments at every point (tolerance $10^{-3}$). The shifted ticks keep the grid points off this plane.
+With the shifted ticks the line $\delta=b$ lies outside the range of $\omega$ and is drawn separately.
+
+The result (Fig.~\ref{fig:dcurves}a) consists of six separate curves (the sixth only touches a corner of the box), found without any starting point, each ending on the boundary of the box: 2\,036 n-cubes on the levels 3--5, 23\,784 function evaluations, 2\,090 points and 2\,084 segments.
+The largest error of the points of the n-cubes is $1.3\cdot10^{-3}$ and that of the reconstructed points $5.2\cdot10^{-4}$ (first-order distance with the exact Jacobian; Fig.~\ref{fig:workprecision}f).
+The tolerance is a Euclidean distance in $(\delta,b,\omega)$, which is meaningful here because the three parameters are dimensionless and of similar range; with one tolerance per parameter, \texttt{abstol=(2e-3, 2e-3, 5e-4)}, the same call gives 1\,180 n-cubes with 14\,492 evaluations.
 The projection of the curves to the plane $(\delta,b)$ is the set of the D-curves, and the frequency $\omega$ of the critical vibration is known along them.
-The D-curves do not tell which side is stable; the stable region of Section~\ref{sec:regions_sidedata}, computed from the semi-discretized monodromy matrix, is drawn over them in Fig.~\ref{fig:dcurves}b.
+The D-curves do not tell which side is stable; the stable region of Section~\ref{sec:regions_sidedata}, computed by semi-discretization, is drawn over them in Fig.~\ref{fig:dcurves}b.
 
 \begin{figure}[tb]
   \centering
   \includegraphics[width=\linewidth]{../figures/out/fig_dcurves.pdf}
-  \caption{Delayed oscillator~\eqref{eq:delayosc}. (a) Solution of the two equations~\eqref{eq:dcurves} in the three parameters $(\delta,b,\omega)$; grey: projection. (b) The projected curves (colour: $\omega$), the line $\delta=b$ (dashed), and the stable region of Fig.~\ref{fig:sidedata}a (green), computed by semi-discretization with 24 steps per delay within the gain limit (dotted).}
+  \caption{Delayed oscillator~\eqref{eq:delayosc}; all quantities are dimensionless. (a) Solution of the two equations~\eqref{eq:dcurves} in the three parameters $(\delta,b,\omega)$; grey: projection. (b) The projected curves (colour: $\omega$), the line $\delta=b$ of the root $\omega=0$ (dashed), and the stable region of Fig.~\ref{fig:sidedata}a (green), computed by semi-discretization with 24 steps per delay within the gain limit (dotted).}
   \label{fig:dcurves}
 \end{figure}
 
-The two computations are independent, and their difference measures the discretization error of the stability constraint.
-The boundary points of the stable region that are not on the gain limit lie at a distance of at most 0.112 (mean 0.032) from the D-curves and the line $\delta=b$ with 24 steps per delay, and at most 0.070, 0.029 and 0.015 (mean 0.016, 0.0080, 0.0042) with 48, 96 and 192 steps: the error of the zeroth-order semi-discretization is halved when the number of steps is doubled, and it is far larger than the tolerance of the bisection ($2\cdot10^{-3}$).
-The accuracy of a chart is thus limited by the model behind the function, not by the method; the tolerance of the method should be chosen accordingly.
-
-\section{Cost against the evaluation on the full grid}
-\label{sec:app_cost}
-
-\begin{table}[htb]
-  \centering
-  \linespread{1}\footnotesize
-  \caption{The method against the evaluation on the full grid with the same finest cube size $h$ (one thread, best of repeated runs). Full grid: time of the function evaluations and, in two parameters, of the marching-squares contour in addition; no surface or curve is extracted from the grid in three parameters. Break-even: cost of one function evaluation above which the method is faster than the evaluation of the full grid.}
-  \label{tab:bruteforce}
-  \setlength{\tabcolsep}{2.5pt}
-  \begin{tabular}{@{}llrrrrr@{}}
-    \toprule
-    Problem & $h$ & \multicolumn{2}{c}{MDBM} & \multicolumn{2}{c}{full grid} & break- \\
-            &     & evaluations & ms & evaluations & ms & even, ns \\
-    \midrule
-    circle, uniform, 6 steps & $1.6\cdot10^{-2}$ & 2\,581   & 2.2  & 66\,049      & $0.2+0.4$  & 34 \\
-    circle, uniform, 9 steps & $2.0\cdot10^{-3}$ & 20\,565  & 17   & 4\,198\,401  & $15+33$    & 4.2 \\
-    peak~\eqref{eq:bump}, adaptive $10^{-4}$ & $3.9\cdot10^{-3}$ & 3\,390   & 7.3  & 1\,050\,625  & $17+6$     & 6.9 \\
-    peak~\eqref{eq:bump}, adaptive $10^{-5}$ & $9.8\cdot10^{-4}$ & 12\,757  & 28   & 16\,785\,409 & $272+135$  & 1.7 \\
-    sphere, uniform, 4 steps & $6.3\cdot10^{-2}$ & 16\,581  & 20   & 274\,625     & 1.1        & 78 \\
-    sphere, uniform, 6 steps & $1.6\cdot10^{-2}$ & 289\,633 & 421  & 16\,974\,593 & 63         & 25 \\
-    curve in 3D, 2 eq., 6 steps & $1.6\cdot10^{-2}$ & 12\,279 & 12  & 16\,974\,593 & 62         & 0.7 \\
-    \bottomrule
-  \end{tabular}
-\end{table}
-
-\begin{table}[htb]
-  \centering
-  \linespread{1}\footnotesize
-  \caption{Speed-up with the number of threads against one thread, for functions of different cost per call: the method / the evaluation of the full grid with the same threaded loop. Processor with 6 cores and 12 hardware threads. Sphere: 4 uniform steps, 16\,581 evaluations against 274\,625 on the full grid; peak~\eqref{eq:bump}: adaptive, $10^{-4}$, 3\,390 against 1\,050\,625. Last column: time of the full grid divided by the time of the method on 12 threads.}
-  \label{tab:threads}
-  \setlength{\tabcolsep}{4pt}
-  \begin{tabular}{@{}llrrrrr@{}}
-    \toprule
-    Cost of a call & Problem & 2 threads & 4 threads & 6 threads & 12 threads & grid / method \\
-    \midrule
-    0.02\,$\mu$s & sphere & 1.0 / 2.0 & 1.0 / 3.7 & 1.0 / 5.2 & 1.0 / 6.4 & 0.04 \\
-    0.9\,$\mu$s  & sphere & 1.2 / 2.0 & 1.4 / 3.9 & 1.3 / 5.2 & 1.5 / 7.1 & 1.5 \\
-    8.7\,$\mu$s  & sphere & 1.8 / 2.0 & 2.8 / 3.9 & 3.4 / 5.6 & 3.7 / 6.9 & 7.9 \\
-    90\,$\mu$s   & sphere & 1.95 / -- & 3.7 / -- & 4.9 / -- & 6.3 / -- & 14.8 \\
-    0.9\,$\mu$s  & peak   & 1.1 / 2.0 & 1.1 / 3.9 & 1.2 / 5.3 & 1.1 / 7.2 & 13.5 \\
-    8.7\,$\mu$s  & peak   & 1.6 / 2.0 & 2.3 / 3.8 & 2.6 / 5.2 & 2.4 / 7.1 & 84 \\
-    90\,$\mu$s   & peak   & 1.9 / -- & 3.6 / -- & 4.7 / -- & 5.6 / -- & 240 \\
-    \bottomrule
-  \end{tabular}
-\end{table}
-
-Table~\ref{tab:bruteforce} gives the single-thread comparison of Section~\ref{sec:implementation} and Table~\ref{tab:threads} the scaling with the number of threads; the full grid was not run on one thread for the functions of 90\,$\mu$s.
-\FloatBarrier
+The two computations are independent, and their difference contains the discretization error of the stability constraint and the errors of the two bisection results.
+At $b=0.5$ the boundary computed with the step $\Delta t=\tau/(r+\tfrac12)$ is off from the exact points $\delta=1.42941$ and $\delta=1.92767$ by $-1.5\cdot10^{-3}$ and $+4.6\cdot10^{-3}$ for $r=24$ steps per delay, and the error is divided by four when $r$ is doubled ($r=12,\dots,192$).
+The boundary points of the stable region that are not on the gain limit lie at a distance of at most $9.9\cdot10^{-3}$ (mean $2.3\cdot10^{-3}$) from the D-curves and the line $\delta=b$ for $r=24$, and at most $3.5$--$3.8\cdot10^{-3}$ (mean $4.0$--$8.7\cdot10^{-4}$) for $r=48$, 96 and 192.
+For $r=24$ the model error and the tolerance of the bisection ($2\cdot10^{-3}$ for the region, $10^{-3}$ for the curves) are thus of the same size; from $r=48$ on the distance no longer decreases, because the tolerance of the bisection dominates.
+The two should be balanced: a finer tolerance is wasted on a coarse model, and a finer model on a coarse tolerance (one call of the stability constraint costs 0.11\,ms for $r=24$ and 0.4\,ms for $r=48$).

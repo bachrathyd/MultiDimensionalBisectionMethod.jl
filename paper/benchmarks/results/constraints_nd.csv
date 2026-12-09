@@ -1,13 +1,13 @@
-case,ncubes,f_evaluations,c_evaluations,simplices,min_c_cube_points,min_c_reconstruction,max_abs_c_on_boundary,measure,exact,error_percent,t_reconstruct
-2D curve, 3 constraints (arcs in a triangle),344,1389,1429,496,0.000e+00,0.000e+00,0.000e+00,3.28925,3.28921,0.00,0.035
-3D surface, 1 constraint (spherical cap),2404,7409,7835,16144,7.211e-03,1.665e-16,1.665e-16,5.02088,5.02655,-0.11,0.016
-3D surface, 3 constraints (patch),1208,4291,4992,7094,0.000e+00,0.000e+00,0.000e+00,2.35422,2.35619,-0.08,0.008
-3D curve (2 eq.), 1 constraint,619,7141,7213,668,-5.551e-17,-5.551e-17,5.551e-17,3.75065,3.75074,-0.00,0.002
-3D volume (no eq.), 2 constraints (half ball),1196,0,3230,54024,0.000e+00,0.000e+00,1.170e-02,2.06983,2.09440,-1.17,0.077
-4D surface (2 eq.), 1 constraint,1116,9347,9597,5380,8.327e-17,8.327e-17,8.327e-17,5.61467,5.65394,-0.69,0.039
-4D volume (1 eq.), 1 constraint (3-sphere cap),8392,27168,30476,360000,1.665e-16,1.665e-16,1.665e-16,7.28417,7.37319,-1.21,0.503
-4D curve (3 eq.), 2 constraints,203,8649,9293,178,-1.110e-16,-1.110e-16,1.110e-16,1.93722,NaN,NaN,0.002
-4D region (no eq.), 2 constraints (half 4-ball),16008,0,43914,6262656,0.000e+00,0.000e+00,1.562e-02,2.41615,2.46740,-2.08,7.727
-5D surface (3 eq.), 2 constraints,442,12094,14448,1530,-5.551e-17,-5.551e-17,5.551e-17,5.85199,NaN,NaN,0.036
-6D curve (5 eq.), 2 constraints,98,38174,48983,38,0.000e+00,0.000e+00,8.327e-17,1.66364,NaN,NaN,0.028
-6D curve (5 eq.), 2 constraints, predictive,96,13537,22186,38,0.000e+00,0.000e+00,8.327e-17,1.66364,NaN,NaN,0.005
+case;ncubes;f_evaluations;c_evaluations;simplices;min_c_cube_points;min_c_reconstruction;max_abs_c_on_boundary;measure;exact;error_percent;t_reconstruct
+2D curve, 3 constraints (arcs in a triangle),344,1389,1429,496,0.000e+00,0.000e+00,0.000e+00,3.28925,3.28921,0.00,0.040
+3D surface, 1 constraint (spherical cap),2404,7409,7835,16144,7.211e-03,1.665e-16,1.665e-16,5.02088,5.02655,-0.11,0.022
+3D surface, 3 constraints (patch),1208,4291,4992,7094,-6.939e-18,0.000e+00,0.000e+00,2.35422,2.35619,-0.08,0.009
+3D curve (2 eq.), 1 constraint,619,7141,7213,668,0.000e+00,-5.551e-17,5.551e-17,3.75065,3.75074,-0.00,0.003
+3D volume (no eq.), 2 constraints (half ball),1196,0,3230,54024,0.000e+00,0.000e+00,1.170e-02,2.06983,2.09440,-1.17,0.126
+4D surface (2 eq.), 1 constraint,1288,10966,11216,5380,-4.163e-17,8.327e-17,8.327e-17,5.61467,5.65394,-0.69,0.063
+4D volume (1 eq.), 1 constraint (3-sphere cap),8976,29406,32882,360000,0.000e+00,1.665e-16,1.665e-16,7.28417,7.37319,-1.21,0.499
+4D curve (3 eq.), 2 constraints,247,10368,11124,178,0.000e+00,-1.110e-16,1.110e-16,1.93722,NaN,NaN,0.003
+4D region (no eq.), 2 constraints (half 4-ball),16008,0,44556,6262656,-1.388e-17,0.000e+00,1.562e-02,2.41615,2.46740,-2.08,8.764
+5D surface (3 eq.), 2 constraints,714,17477,20347,1530,-5.551e-17,-5.551e-17,5.551e-17,5.85199,NaN,NaN,0.053
+6D curve (5 eq.), 2 constraints,344,63428,77286,38,-5.551e-17,0.000e+00,8.327e-17,1.66364,NaN,NaN,0.046
+6D curve (5 eq.), 2 constraints, predictive,316,13601,22250,38,-5.551e-17,0.000e+00,8.327e-17,1.66364,NaN,NaN,0.017

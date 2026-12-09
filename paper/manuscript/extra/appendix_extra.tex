@@ -129,6 +129,15 @@ An n-cube is retained on the basis of its corner values: where every component c
 A sign change of a continuous function implies a root; a sign change across a jump or across a pole does not, and such places are retained in the same way.
 They can be separated afterwards by the corner values: under the assumption that $\vf$ is Lipschitz continuous near a root, $\abs{f_i}$ on the corners of a retained n-cube decreases in proportion to the cube size, whereas it stays bounded away from zero at a jump and grows at a pole.
 
+\paragraph{Counts of the examples of Section~2.4 of the paper}
+For $xy-0.05=0$ on the single initial cell $[-1,1]^2$ the order-0 rule gives 62 n-cubes after 5 steps and order~1 none; with an initial mesh of 0.5 order~1 gives 322 n-cubes after 5 steps.
+For $(x^2+y^2-1)^2=0$ (mesh 0.5, 5 steps) order~0 keeps 16 n-cubes and order~1 an incomplete set of 348.
+For $1/(x-0.3)=0$ there are 128 n-cubes along $x=0.3$ after 4 steps (moved here from the paper in the second revision).
+
+\paragraph{Noise}
+For the unit circle with uniform random noise of amplitude $10^{-3}$ on the function values (Section~2.4 of the paper) the number of n-cubes grows by the factors 2.03, 2.22 and 2.75 instead of 2 in the uniform refinement steps 9, 10 and 11 ($h=2^{-9},\,2^{-10},\,2^{-11}$), and the point error stays at $1.5\cdot10^{-3}$.
+The adaptive refinement with a tolerance of $10^{-4}$ does not stop on this function: 9\,602 n-cubes after 14 steps, 6\,278 of them above the tolerance, against 700 n-cubes without noise (script \texttt{paper/benchmarks/review1.jl}; moved here from the paper in the second revision).
+
 \paragraph{Grid and n-cubes}
 Each parameter $x_j$ is given by an initial vector of ticks $x_j^{(1)},\dots,x_j^{(N_j)}$, monotone but not necessarily equidistant.
 An n-cube is stored by two integer vectors on the current tick vectors: the index $\bm{i}\in\mathbb{N}^{\npar}$ of its lowest corner and its size $\bm{s}\in\mathbb{N}^{\npar}$, so that in direction $j$ it spans the ticks $i_j,\dots,i_j+s_j$.
@@ -268,7 +277,7 @@ A rejected n-cube is not refined; the piece of $\sol$ lost in this way is recove
 
 The n-cube is accepted if $\norm{\vxistar}_p \le 1+\tol$.
 For $p\to\infty$ the accepted region is the n-cube scaled by $1+\tol$; for finite $p$ it is the inscribed superellipsoid, which reaches $(1+\tol)$ on the coordinate axes and $(1+\tol)\,\npar^{-1/p}$ per coordinate along the diagonals.
-The implementation uses $p=20$ and $\tol=0.5$ as defaults, with a strict inequality.
+The implementation uses $p=20$ and, since version 1.0.0, the tolerance $\tol=\max\bigl(0.5,\ \tfrac12\npar^{1/p}(\sqrt{\npar}+1)-1\bigr)$ as defaults, with a strict inequality; earlier versions used $\tol=0.5$ for any $\npar$.
 
 For one equation the required tolerance follows in closed form.
 The model $\fbar+\vg^{\T}\vxi$ takes the values $\fbar\pm\norm{\vg}_1$ at its extremal corners, so $\man$ intersects the n-cube if and only if
@@ -291,6 +300,12 @@ Consequently, for $\neqn=1$ every n-cube that is cut by its own fitted hyperplan
 and neither tolerance can be lowered without losing this property, since the bounds~\eqref{eq:accept_bound2} and~\eqref{eq:accept_boundinf} are attained.
 For $\neqn>1$ the Euclidean limit remains a sufficient choice, because the closest point of $\man$ to the centre is not farther than any point of $\man$ in the n-cube, and the latter is within $\sqrt{\npar}$.
 The region $\norm{\vxistar}_2\le\sqrt{\npar}$ is the ball through the corners of the n-cube.
+The bound~\eqref{eq:accept_boundinf} also holds for any $\neqn$: if $\man$ passes through a point $\bm{q}$ of the n-cube, the closest point of $\man$ to the centre is the foot of the perpendicular from the centre, so it lies on the sphere whose diameter is the segment from the centre to $\bm{q}$, and $\abs{\xi^*_j}\le\tfrac12\abs{q_j}+\tfrac12\norm{\bm{q}}_2\le\tfrac12(1+\sqrt{\npar})$.
+Since $\norm{\vxi}_p\le\npar^{1/p}\norm{\vxi}_\infty$, the tolerance $\tol=\tfrac12\npar^{1/p}(\sqrt{\npar}+1)-1$ is sufficient for a finite $p$; this is the default quoted above (0.61, 0.75 and 0.89 for $\npar=4,5,6$ with $p=20$).
+In a test with hyperplanes of the direction $(1,t,\dots,t)$ and of random directions (script \texttt{paper/benchmarks/review1.jl}, part \texttt{limits}) the tolerance 0.5 lost 392 of the 10\,958 n-cubes that the plane cuts for $\npar=5$ and 866 of 14\,053 for $\npar=6$; none was lost for $\npar=3,4$, and none with the default.
+
+\paragraph{Closest point in the maximum norm}
+Measuring the distance of the point from the centre in the maximum norm would correspond to the shape of the n-cube better than the Euclidean distance, but that point has a closed form for one equation only, $-\fbar\,\sgn(\vg)/\norm{\vg}_1$, and needs a linear program for several equations; the Euclidean distance is used.
 
 \paragraph{Cost of a generous limit}
 With $\tol>0$ the acceptance regions of neighbouring n-cubes overlap.
@@ -303,7 +318,16 @@ There are two ways to set the limit: the smallest one that loses no cut n-cube, 
 \label{sec:x_order2}
 \extends{Section~3.4 (Order 2: quadratic fit on a halo stencil)}
 
-This section records the discussion written before the order-2 interpolation was implemented; it is superseded by the measured results once they are in the paper.
+The measured results are in Section~3.4 of the paper; the formulas of the implemented fit are as follows.
+With $\langle\cdot\rangle$ for the mean over the $4^{\npar}$ points $\vxi\in\{-3,-1,1,3\}^{\npar}$ of the halo stencil, the functions $1$, $\xi_j$, $\xi_j^2-5$ and $\xi_j\xi_l$ ($j<l$) are orthogonal on the stencil, and the coefficients of the model
+\begin{equation}
+  f(\vxi)\approx a+\sum_j b_j\xi_j+\sum_j q_{jj}\left(\xi_j^2-5\right)+\sum_{j<l}q_{jl}\,\xi_j\xi_l
+  \label{eq:quadratic}
+\end{equation}
+are $a=\langle f\rangle$, $b_j=\langle\xi_jf\rangle/5$, $q_{jj}=\langle(\xi_j^2-5)f\rangle/16$ and $q_{jl}=\langle\xi_j\xi_lf\rangle/25$.
+The order-1 point is moved onto the zero set of the model by a few Newton steps of minimum length, each of the form~\eqref{eq:xistar} with the gradients of the model at the current point.
+An n-cube whose stencil leaves $\dom$ or is not equidistant (next to an initial tick with another spacing), or whose correction is larger than half a half size, keeps its order-1 point.
+The rest of this section is the discussion written before the implementation.
 
 A quadratic model of one component,
 \begin{equation}
@@ -386,7 +410,7 @@ This rule is superseded by the general treatment of constraints (closest feasibl
 An n-cube in which a constraint changes sign needs the later constraints at all of its corners, so nothing is skipped along the boundaries; what is saved are the evaluations of the later constraints in the n-cubes that an earlier one rules out entirely.
 With the adaptive refinement these are essentially the cells of the initial mesh outside the earlier constraints, because the refined n-cubes follow the feasible set.
 Cutting the evaluation short inside one user function, with a substitute negative value for the constraint that was not computed, is not equivalent: in an n-cube where the first constraint changes sign the substitute values create a boundary of the second one that does not exist.
-In the example of Appendix~A of the paper (delayed oscillator) the initial mesh is coarse, and the ordering saves 52 of the 1\,471 evaluations of the stability constraint.
+In the example of Section~\ref{P-sec:regions_sidedata} of the paper (delayed oscillator), in an earlier state of that example, the initial mesh is coarse, and the ordering saved 52 of the 1\,471 evaluations of the stability constraint.
 
 \paragraph{Constraint-only problems}
 The feasible n-cubes are kept with the centre as their point ($\tilde{\mG}$ is empty and $\vxistar=\vzero$).
@@ -428,7 +452,7 @@ Only edges and triangles are implemented in the package.
 \end{itemize}
 
 \paragraph{Neighbour graph on n-cubes of mixed size}
-On the adaptive mesh of the curve with a peak of Section~6.3 of the paper, $y=0.3\sin3x+0.8\,\mathrm{e}^{-40(x-0.31)^2}$ on $[-2,2]^2$ with the initial step 0.5 (936 n-cubes for $\eta_{\mathrm{abs}}=10^{-4}$), the three ways of drawing lines compare as in Table~\ref{tab:graphstats} and Fig.~\ref{fig:neighbourgraph}.
+On the adaptive mesh of the curve with a peak of Section~\ref{P-sec:adaptive_results} of the paper, $y=0.3\sin3x+0.8\,\mathrm{e}^{-40(x-0.31)^2}$ on $[-2,2]^2$ with the initial step 0.5 (936 n-cubes for $\eta_{\mathrm{abs}}=10^{-4}$ when this was measured, before the first revision; 993 with version 1.0.0), the three ways of drawing lines compare as in Table~\ref{tab:graphstats} and Fig.~\ref{fig:neighbourgraph}.
 The neighbour graph across sign-change faces gives one polyline through 715 n-cubes and leaves the 221 n-cubes without a sign-change face (kept by the acceptance tolerance only) unconnected; across all touching faces it connects every n-cube, but 385 points get more than two edges; the reconstruction inside the n-cubes has 1\,430 segments, two ends and no point with more than two segments.
 For the sphere after 5 uniform steps (23\,048 n-cubes) the reconstruction takes 0.18\,s and the edges and triangles of the neighbour graph 0.036\,s (single runs, one thread).
 
@@ -458,7 +482,7 @@ For the sphere after 5 uniform steps (23\,048 n-cubes) the reconstruction takes 
 %==============================================================================
 \section{Curved rendering by quadratic B\'ezier simplices}
 \label{sec:x_bezier}
-\extends{Section~7.4 (Smooth rendering), which uses the cubic construction instead}
+\extends{Section~\ref{P-sec:recon_smooth} (Curved form and corrected points), which uses the cubic construction instead}
 
 The fitted gradients are not used by the straight simplices.
 They determine the tangent space at every point, which is sufficient for a quadratic patch over each simplex \cite{Farin1986}.
@@ -514,6 +538,22 @@ The tangent of the edge curve at $\vp_a$ is
 which follows from~\eqref{eq:edge_tangent} and~\eqref{eq:control_points} with $\vv_b(a)=-\mP_b(\vp_b-\vp_a)$.
 Its component normal to the manifold at $a$ is $(\mI-\mP_a)(\mI-\tfrac12\mP_b)(\vp_b-\vp_a)$.
 For a smooth manifold the normal component of the chord and the difference of the two projectors applied to the chord are both of second order in the chord length, so the patch is tangent to the fitted tangent space at each vertex up to a term of second order, not exactly.
+
+\paragraph{Completed interpolant of the corrected points (cubic form of the paper)}
+This paragraph was moved here from Section~7.4 of the paper in the first revision.
+The points of the reconstruction are roots of linear interpolants; their error is of second order in the cube size $h$ and changes from point to point: it is zero at a corner of an n-cube and largest at the middle of an edge.
+A smooth surface through such points is wavy, and its points are as far from the solution as the vertices; on a sphere with $h=0.25$ neighbouring cubic pieces meet at angles of up to $15^\circ$, and still up to $12^\circ$ if the exact gradients are used at the points, so the gradients are not the cause.
+Along an edge with the end values $f_0$ and $f_1$, the values $f_{-1}$ and $f_2$ one cube size further out are stored wherever the neighbouring n-cubes were examined, and the second difference $d=(f_{-1}-f_0-f_1+f_2)/2$ is the term that the multilinear interpolant $f_{\mathrm{ml}}$ of the corner values of the n-cube lacks:
+\begin{equation}
+  \tilde f(\vx) = f_{\mathrm{ml}}(\vx) - \sum_{j=1}^{\npar}\tfrac12\,d_j\,t_j\left(1-t_j\right) ,
+  \label{eq:completed}
+\end{equation}
+where $t_j\in[0,1]$ is the position in the n-cube along axis $j$ and $d_j$ is interpolated between the edges parallel to that axis.
+The completed model is exact for a quadratic function.
+Every point is moved onto its zero set with the shortest Newton step, and the gradients of $\tilde\vf$ at the corrected points are used for the control points; the tangent space at a point $\vp_a$ is given by the projector $\mP_a = \mI-\mG_a(\mG_a^{\T}\mG_a)^{-1}\mG_a^{\T}$, where the columns of $\mG_a$ are the gradients at $\vp_a$ in physical units.
+The curved form is continuous but not tangent-continuous across the edges (the last two statements were moved here from Section~7.4 of the paper in the second revision).
+For a torus on meshes with $h=0.25$, $0.125$ and $0.0625$ the mean distance of the points from the surface becomes 60, 160 and 450 times smaller by the correction.
+For the sphere written as a quadratic function the corrected points are exact; the error of the cubic patches, $3.5\cdot10^{-5}$ at $h=0.25$, decreases with the fourth power of $h$, and the largest angle between neighbouring pieces drops to $1.7^\circ$.
 
 %==============================================================================
 \section{Adaptive refinement: derivations and secondary results}
@@ -591,7 +631,7 @@ In the neighbour check with mixed sizes a candidate whose ancestor is a current 
 \extends{Section~6.3}
 
 Over the n-cubes that have a parent the ratio of the true error to the indicator is at most 1.3 and 0.44 in the median for $\eta_{\mathrm{abs}}=10^{-4}$ on the curve with a peak.
-Figure~\ref{fig:adaptive} shows the adaptive mesh of this run and the cost--error curves behind Table~2 of the paper.
+Figure~\ref{fig:adaptive} shows the adaptive mesh of this run and the cost--error curves behind Table~\ref{P-tab:adaptive} of the paper; both were made before the first revision, and the work--precision figure of the paper replaces the lower one.
 
 \begin{figure}[!htbp]
   \centering
@@ -601,10 +641,17 @@ Figure~\ref{fig:adaptive} shows the adaptive mesh of this run and the cost--erro
   \label{fig:adaptive}
 \end{figure}
 
-\subsection{Predictive refinement: measurements}
-\extends{Section~6.2, paragraph on predictive refinement}
+\subsection{Predictive refinement}
+\extends{Section~6.2; the description was moved here from the paper in the first revision}
 
-Table~\ref{tab:predictive} lists the runs behind the ranges quoted in the paper.
+The refinement evaluates the corners of all $2^{\npar}$ children of a bracketing n-cube, although the solution passes through only some of them.
+As an option, only those children are evaluated for which the fitted solution set of the parent passes within $1+\tol_{\mathrm{p}}$ half sizes of the child's centre; the others are not marked as examined, so the neighbour check still finds them if the solution does go there.
+With $\tol_{\mathrm{p}}=1$ the number of evaluations decreased by 13--20\,\% in six tests with one equation, by 38\,\% for a curve of two equations in three parameters and by 50\,\% for a curve of three equations in four parameters; with $\tol_{\mathrm{p}}=0.5$ by 26--32\,\%, 56\,\% and 69\,\%.
+Adaptive runs need the neighbour check after every step, otherwise wrongly skipped children come back without a parent and are not refined to the tolerance.
+The option relies on the neighbour check to repair wrong predictions, so a skipped part that is isolated from everything found so far stays lost; this was not provoked in the tests, and the option is off by default.
+
+Table~\ref{tab:predictive} lists the runs behind these ranges.
+They were measured before the first revision (acceptance tolerance 0.5 for any $\npar$, no continuation of an adaptive run after the last neighbour check) and were not repeated; with the present defaults the standard count of the last row is 3\,547.
 In the uniform cases the reconstruction is identical, segment for segment; the n-cubes that differ are only those kept by the acceptance tolerance, which carry no part of the solution.
 With $\tol_{\mathrm{p}}=0.25$ parts of the solution are lost (e.g.\ 472 n-cubes on the circle).
 
@@ -635,7 +682,7 @@ With $\tol_{\mathrm{p}}=0.25$ parts of the solution are lost (e.g.\ 472 n-cubes 
 \extends{Section~7 (Reconstruction: line segments and triangles inside the n-cubes)}
 
 \subsection{Surface from n-cubes of three levels}
-\extends{Section~7.2 and Table~3}
+\extends{Section~\ref{P-sec:recon_shared} and Table~\ref{P-tab:recon}}
 
 Figure~\ref{fig:mixedrecon} shows the reconstruction of the needle $x^2+16y^2+16z^2=1$ on the adaptive mesh with $\eta_{\mathrm{abs}}=3\cdot10^{-3}$: 3\,976 n-cubes of three levels, 27\,248 triangles.
 No triangle edge belongs to one triangle only, and the Euler number is 2, with and without level balancing.
@@ -654,7 +701,7 @@ Figure~\ref{fig:branch}a shows the zero set of $xy\,(x^2+y^2-0.49)=0$, two lines
 The points with more than two segments are the branch points; they result from the chains of faces without special treatment.
 Figure~\ref{fig:branch}b shows a closed curve defined by two equations in three parameters, the intersection of the unit sphere with the plane $z=0.3x$.
 The points on the faces of the n-cubes are roots of the bilinear interpolant of both equations; with independent linear fits of the faces the curve had two gaps.
-Both examples have grid nodes exactly on the solution; without the convention for exact zeros the curve of Fig.~\ref{fig:branch}b had 40 points with too many segments, and the sphere of Table~2 of the paper the Euler number 8.
+Both examples have grid nodes exactly on the solution; without the convention for exact zeros the curve of Fig.~\ref{fig:branch}b had 40 points with too many segments, and the sphere of Table~\ref{P-tab:recon} of the paper the Euler number 8.
 
 \begin{figure}[!htbp]
   \centering
@@ -664,7 +711,7 @@ Both examples have grid nodes exactly on the solution; without the convention fo
 \end{figure}
 
 \subsection{Constraint-only disc before the interior n-cubes were left unrefined}
-\extends{Table~3}
+\extends{Table~\ref{P-tab:recon}}
 
 The following row belonged to an earlier state of the implementation, in which the interior n-cubes of a constraint-only region were refined and the simplices were not yet cut at the constraint boundary; it was removed from Table~2 of the paper because it no longer describes the current mesh (596 n-cubes, area 3.1399 with the cut).
 Disc $1-x^2-y^2\ge0$, constraint only, adaptive: 2\,372 n-cubes, 9\,849 points, 19\,264 simplices, 432 boundary facets, Euler number 1; the area of the triangles without the cut was 3.32 ($\pi=3.1416$).
@@ -684,6 +731,34 @@ For the sphere the fixed factor $2^{\npar-\neqn}$ is 6--17\,\% low in the first 
   \label{fig:implementation}
 \end{figure}
 
+\subsection{Storage: hash map against a sorted vector and a tree}
+\extends{Section~9, paragraph on storage; moved here from the paper in the first revision}
+
+The hash map was compared with two alternatives, a sorted vector with binary search and a $2^{\npar}$-tree (quadtree, octree), on the point sets and the meshes of the test problems.
+A look-up takes 24--36\,ns in the hash map, 55--70\,ns in the sorted vector and 31--67\,ns in the tree.
+The neighbour query on a mesh of mixed sizes takes 91--127\,ns with the hash map and the walk over the ancestors, and 60--65\,ns by descending the tree.
+The tree is thus the better structure for the neighbour queries alone, but both times are negligible against a function evaluation, and the look-ups of the corner values ($2^{\npar}$ per n-cube) dominate; the hash maps are kept.
+These times were measured before the first revision and were not repeated.
+
+\subsection{Box-counting dimension of a Julia set and the prediction of the next step}
+\extends{Section~9, paragraph on the prediction; moved here from the paper in the first revision}
+
+Let $N_r$ be the number of bracketing n-cubes after the uniform refinement step $r$ and $t_r$ the run time of step $r$ alone.
+The running estimate of the box-counting dimension and the prediction of the next step under the assumption that the estimate persists are
+\begin{equation}
+  \Dhat_r = \log_2\frac{N_r}{N_{r-1}} , \qquad
+  N_{r+1} \approx N_r\,2^{\Dhat_r} = \frac{N_r^{2}}{N_{r-1}} , \qquad
+  t_{r+1} \approx t_r\,2^{\Dhat_r} ;
+  \label{eq:prediction}
+\end{equation}
+the number of new evaluations of the next step is predicted in the same way.
+A step is announced if it is predicted to take more than 5\,s.
+
+The accuracy of the estimate was tested on the Julia set of $z\mapsto z^2-1$ with the reference value 1.2683 of the dimension, as quoted in \cite{Bachrathy2012}: order~0, 15 uniform steps from the mesh size 0.5 to $h=1.5\cdot10^{-5}$, 7.7 million n-cubes and 21 million evaluations of up to 1000 iterations each (about 40\,s on 8 threads).
+The dimension fitted over the last six steps is 1.2680, and the single-step values of the last three steps are 1.2676, 1.2670 and 1.2674.
+The neighbour check after every step is essential for this result: without it the estimate settles at 1.168, because a part of the set that gives no sign change on a coarse level is dropped with all its finer structure.
+In these runs and in a similar one for the boundary of the Mandelbrot set, for steps that take 3--24\,s, the number of evaluations of the next step is predicted within 1\,\% and its run time within 2--20\,\%, with a tendency to underestimate.
+
 A complete call of the package (from the README of the repository):
 {\small
 \begin{verbatim}
@@ -702,18 +777,274 @@ curve = MDBM.reconstruct(problem)              # segments, cut at the constraint
 }
 
 %==============================================================================
+\section{Figures, tables and listings moved from the paper in the revisions}
+\label{sec:x_moved}
+\extends{Sections~3--9 and Appendix~B}
+
+The following figures and tables were part of the paper before the first revision, and the parts marked so before the second one; they were regenerated or re-measured with version 1.0.0 of the package unless stated otherwise.
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig_balancing.pdf}
+  \caption{Level grading on the flank of the peak (peak problem, tolerance $10^{-4}$, indicator (c) without the inherited error). (a) No grading: a large n-cube stays next to small ones. (b) Neighbours differ by at most two levels. (c) By at most one level (2:1 grading, default).}
+  \label{fig:balancing}
+\end{figure}
+
+In Fig.~\ref{fig:balancing} the evaluations rise from 2\,988 (no grading) to 3\,019 and 3\,040, and the largest error falls from $9.2\cdot10^{-4}$ to $4.6\cdot10^{-4}$ and $1.3\cdot10^{-4}$.
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig_bezier.png}
+  \caption{Unit sphere after two uniform refinements of a mesh of size 1 ($h=0.25$). (a) Flat triangles of the reconstruction. (b) Every triangle replaced by a cubic B\'ezier patch through the reconstructed points, drawn with five parts per edge: the surface is wavy. (c) The same after the correction of the points with the second differences of the stored values. (d) One triangle of a coarse mesh (black), the gradients at its vertices (green), the control points of its edges (open circles) and its patch (orange).}
+  \label{fig:bezier}
+\end{figure}
+
+Fig.~\ref{fig:bezier} belongs to the completed interpolant of Section~\ref{sec:x_bezier}.
+
+\subsection{Convergence of the interpolation orders}
+\extends{Section~3.4}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig_orders.png}
+  \caption{Largest error of the points of the n-cubes for the interpolation orders 0, 1 and 2 under uniform refinement, against the cube size $h$ (top) and against the number of function evaluations (bottom). Problems of Table~\ref{P-tab:problems}; the ring with the plane $z-0.3x+0.013=0$. Dotted: slopes 1, 2 and 3.}
+  \label{fig:orders}
+\end{figure}
+
+Fig.~\ref{fig:orders} compares the three orders on four problems with 2--9 uniform refinement steps ($h=2^{-2}\dots2^{-9}$).
+The measured orders of the largest point error in the cube size are 0.93--1.0, 2.0 and 2.95--3.04.
+Order~2 needs 29--57\,\% more evaluations than order~1 at the same cube size; for a prescribed accuracy of the points it is cheaper than further refinement (on the skew curve an error of $1.7\cdot10^{-6}$ takes 3\,603 evaluations with order~2 and about 22\,000 with order~1).
+
+\subsection{Neighbour check: when to run it}
+\extends{Section~4}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig_neighbourschedule.pdf}
+  \caption{A disc with a thin arm, initial mesh size 1, six uniform refinements; dots: evaluated points, red: result. (a) Without neighbour check only the root of the arm is found; the rest gives no sign change on the coarse mesh. (b) Check after the last refinement. (c) Check after every refinement.}
+  \label{fig:neighbourschedule}
+\end{figure}
+
+Run once at the end, the check recovers a lost piece of length $\ell$ in about $\ell/h$ sweeps, each of which tests only the few n-cubes at the tips of the front: a serial march in small batches.
+Run after every refinement, a piece that is lost on a coarse level is recovered on that level, where it is only a few n-cubes long, and it takes part in the large batches of the later refinements; the price is one sweep per refinement in which nothing new is found.
+In the example of Fig.~\ref{fig:neighbourschedule} the three variants need 2\,098, 2\,622 and 3\,026 evaluations.
+The check after every step is required where the number of the n-cubes is itself the result (the box-counting dimension of a fractal set, Section~\ref{sec:x_impl}) and for the predictive refinement.
+
+\subsection{Constraints in two to six parameters}
+\extends{Section~5.1}
+
+\begin{table}[!htbp]
+  \centering
+  \linespread{1}\footnotesize
+  \caption{Constraints in $\npar$ parameters with $\neqn$ equations and $\ncon$ constraints: number of n-cubes, smallest constraint value at the points of the n-cubes, and the error of the length, area or volume of the reconstruction where a reference is known. All quantities are dimensionless.}
+  \label{tab:constraints_nd}
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabular}{@{}cccllrrl@{}}
+    \toprule
+    $\npar$ & $\neqn$ & $\ncon$ & Solution set & & n-cubes & $\min c$ & Error \\
+    \midrule
+    2 & 1 & 3 & curve    & arcs of a circle inside a triangle & 344     & $0$                 & $+0.00\,\%$ \\
+    3 & 1 & 3 & surface  & patch of a sphere             & 1\,208  & $-7\cdot10^{-18}$   & $-0.08\,\%$ \\
+    3 & 2 & 1 & curve    & arc of a circle               & 619     & $0$                 & $-0.00\,\%$ \\
+    3 & 0 & 2 & volume   & half ball                     & 1\,196  & $0$                 & $-1.17\,\%$ \\
+    4 & 2 & 1 & surface  & cap of a sphere in a hyperplane & 1\,288  & $-4\cdot10^{-17}$   & $-0.69\,\%$ \\
+    4 & 1 & 1 & volume   & cap of the 3-sphere           & 8\,976  & $0$                 & $-1.21\,\%$ \\
+    4 & 0 & 2 & region   & half 4-ball                   & 16\,008 & $-1\cdot10^{-17}$   & $-2.08\,\%$ \\
+    5 & 3 & 2 & surface  & part of a sphere in a 3D subspace & 714     & $-6\cdot10^{-17}$   & -- \\
+    6 & 5 & 2 & curve    & arc of a circle               & 344     & $-6\cdot10^{-17}$   & -- \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:constraints_nd} lists tests in two to six parameters.
+The equations are a sphere $\norm{\vx}_2=1$ (radius 2 in the first row), cut by one to four hyperplanes in the rows with $\neqn\ge2$; the constraints are linear, except for the ball $1-\norm{\vx}_2^2\ge0$ of the two regions.
+The problems with equations are refined uniformly from a mesh of size 1 (0.6 in six parameters) in 6 steps for $\npar=2$, 4 or 6 steps for $\npar=3$, 3 steps for $\npar=4$ and 2 steps for $\npar=5,6$; the regions without an equation adaptively to the tolerance $\eta_{\mathrm{abs}}=2\cdot10^{-2}$ ($2.5\cdot10^{-2}$ in four parameters; Section~\ref{P-sec:adaptive}).
+The rows with $\npar\ge4$ were computed with the acceptance tolerance~\eqref{P-eq:tol}.
+A constraint that excludes the whole solution leaves no n-cube.
+For the curved boundary of the two regions the zero of the interpolated constraint is at a distance of the discretization error from the true boundary, $1.2\cdot10^{-2}$ for the half ball at the tolerance above; the error of the volume of the half 4-ball is $-8.3\,\%$ at $\eta_{\mathrm{abs}}=0.1$ and $-2.1\,\%$ at $0.025$ (these sentences were moved here from Section~5.1 of the paper in the second revision).
+
+\subsection{Safeguards of the error indicator: the four combinations}
+\extends{Section~6.1, paragraph on the safeguards}
+
+\begin{table}[!htbp]
+  \centering
+  \linespread{1}\footnotesize
+  \caption{Effect of the two safeguards: function evaluations and largest error (in brackets, as a multiple of the tolerance $\eta_{\mathrm{abs}}$) of the adaptive refinement with indicator (c), $\rho=\tfrac12$, selection by count.}
+  \label{tab:ablation}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}llrrrr@{}}
+    \toprule
+    Problem & $\eta_{\mathrm{abs}}$ & none & grading only & inherited only & both (default) \\
+    \midrule
+    peak     & $10^{-3}$ & 938 (4.0)     & 970 (2.7)     & 1\,293 (0.92)  & 1\,297 (0.92) \\
+             & $10^{-4}$ & 2\,988 (9.2)  & 3\,040 (1.3)  & 3\,547 (0.82)  & 3\,547 (0.82) \\
+             & $10^{-5}$ & 10\,683 (1.2) & 10\,687 (1.2) & 13\,406 (0.98) & 13\,406 (0.98) \\
+    needle   & $3\cdot10^{-3}$ & 10\,845 (0.96) & 10\,845 (0.96) & 13\,465 (0.84) & 13\,465 (0.84) \\
+             & $10^{-3}$ & 26\,397 (0.95) & 26\,397 (0.95) & 30\,853 (0.95) & 30\,853 (0.95) \\
+    D-curves & $10^{-3}$ & 21\,837 (1.6) & 21\,837 (1.6) & 23\,784 (1.3) & 23\,784 (1.3) \\
+             & $10^{-4}$ & 53\,233 (1.9) & 53\,233 (1.9) & 54\,919 (1.9) & 54\,919 (1.9) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Without safeguards the largest error on the peak problem is 4.0 and 9.2 times the tolerance at $\eta_{\mathrm{abs}}=10^{-3}$ and $10^{-4}$ (Table~\ref{tab:ablation}).
+The grading alone repairs most of it at up to 3\,\% more evaluations, but the error still exceeds the tolerance by up to a factor of 2.7.
+The inherited error keeps the error below the tolerance in all runs with one equation; it costs 19--38\,\% more evaluations on the peak, 17--24\,\% on the needle and 3--9\,\% on the D-curves, also where it brings no gain (needle, $10^{-3}$).
+With the inherited error the grading changed at most four evaluations in these tests.
+These sentences were moved here from Section~6.1 of the paper in the second revision.
+
+\subsection{Constraint boundary of the reconstruction: cutting and moving}
+\extends{Section~7.3}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig_region_cut_snap.pdf}
+  \caption{The disc $1-x^2-y^2\ge0$ as a region bounded by a constraint, adaptive refinement with the tolerance $2\cdot10^{-2}$ (red: exact boundary; exact area $\pi=3.1416$). (a) Triangles of the n-cubes as they are. (b) Points with a negative constraint moved onto the boundary. (c) Triangles cut at the zero of the interpolated constraint (default).}
+  \label{fig:cutsnap}
+\end{figure}
+
+Moving leaves the number of points unchanged and distorts the triangles along the boundary, some of them into slivers (Fig.~\ref{fig:cutsnap}b); cutting creates new points on the boundary and keeps the shape of the remaining triangles (Fig.~\ref{fig:cutsnap}c).
+
+\subsection{Semi-discretization error in the stability chart}
+\extends{Appendix~B}
+
+With the step $\Delta t=\tau/(r+\tfrac12)$ and $r$ steps per delay, the boundary of the stable region computed at $b=0.5$ is off from the exact points $\delta=1.42941$ ($\omega=0.96896$) and $\delta=1.92767$ ($\omega=1.55017$) by $-5.5\cdot10^{-3}$ and $+1.8\cdot10^{-2}$ for $r=12$, $-1.5\cdot10^{-3}$ and $+4.6\cdot10^{-3}$ for $r=24$, $-3.7\cdot10^{-4}$ and $+1.2\cdot10^{-3}$ for $r=48$, $-9.4\cdot10^{-5}$ and $+3.0\cdot10^{-4}$ for $r=96$, and $-2.4\cdot10^{-5}$ and $+7.4\cdot10^{-5}$ for $r=192$: it is divided by four when $r$ is doubled.
+The boundary of the region was computed adaptively with the tolerance $2\cdot10^{-3}$ (728 n-cubes and 1\,152 boundary points off the gain limit for $r=24$; 719 n-cubes and 1\,129 points for $r=48$).
+The boundary points lie at a distance of at most $9.9\cdot10^{-3}$ (mean $2.3\cdot10^{-3}$) from the D-curves and the line $\delta=b$ for $r=24$, and at most $3.8\cdot10^{-3}$, $3.5\cdot10^{-3}$ and $3.5\cdot10^{-3}$ (mean $8.7\cdot10^{-4}$, $4.8\cdot10^{-4}$, $4.0\cdot10^{-4}$) for $r=48$, 96 and 192.
+The D-curve run of Appendix~B has 11 to 535 points per branch, and six uniform steps reach the error $4.3\cdot10^{-5}$ with 102\,121 evaluations.
+
+\subsection{Settings}
+\extends{Section~9}
+
+\begin{table}[!htbp]
+  \centering
+  \linespread{1}\footnotesize
+  \caption{Settings: default of the package and alternatives.}
+  \label{tab:settings}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.15\linewidth}>{\raggedright\arraybackslash}p{0.31\linewidth}>{\raggedright\arraybackslash}p{0.48\linewidth}@{}}
+    \toprule
+    Choice & Default & Alternative and when to use it \\
+    \midrule
+    Interpolation & order 1, $p=20$, $\tol=\max(0.5,\ \tfrac12\npar^{1/p}(\sqrt{\npar}+1)-1)$ & order 0 for non-smooth functions and for thin parts on a coarse initial mesh (more evaluations); order 2 where accurate points are needed; order 1 with a required sign change against extrapolated n-cubes \\
+    Initial mesh & given by the user; must resolve every component & finer where small closed components or close branches must not be missed (Section~2.4 of the paper) \\
+    Neighbour check & after the last step, behind faces with a sign change & after every step for long thin parts, for counting n-cubes and with predictive refinement; all neighbours where the solution may leave through an edge or a corner \\
+    Refinement & uniform, the given number of steps & with a tolerance: adaptive, indicator (c), inherited error $\tfrac14$, 2:1 grading, threshold $\rho\,\eta_{\min}+(1-\rho)\,\eta_{\max}$ with $\rho=1$; by count with $\rho=\tfrac12$ for smaller steps (used in this paper) \\
+    Tolerance & one number (a distance) & one tolerance per parameter where the units or scales differ \\
+    Predictive refinement & off & expensive functions, several equations; not where an isolated part could be skipped \\
+    Constraints & separate functions, cheap ones first & one vector-valued function if they are computed together \\
+    Reconstruction & inside the n-cubes, cut at the constraints & points moved onto the constraints: fewer points; curved form with corrected points for plots \\
+    Side data & stored, no influence on the mesh & refinement where the side data varies \\
+    Budget & none & time or evaluation limit where the dimension of the solution is not known in advance \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Number types}
+On the sphere with 148\,345 evaluations the run takes 3.9\,$\mu$s per evaluation in double and 3.1\,$\mu$s in single precision, with 22\,\% less memory and the same point error ($2.6\cdot10^{-4}$); single precision is limited to about 15--18 halvings.
+The price of another type is the compilation at the first call: 1.3\,s for double precision, which is precompiled, 6.9\,s for single, 14\,s for an extended-precision type (moved here from Section~9 of the paper in the second revision).
+
+The options of \texttt{solve!} with their defaults: \texttt{interpolationorder=1} (0, 1, 2), \texttt{neighbourcheck=:end} (\texttt{:every}, \texttt{:never}), \texttt{neighbourmode=:signchange} (\texttt{:facing}, \texttt{:all}), \texttt{selection=:minmax} (\texttt{:count}, \texttt{:meanmax}), \texttt{refinementratio=1.0}, \texttt{maxleveldiff=1}, \texttt{inheritederror=0.25}, \texttt{predictive=false}, \texttt{timelimit=Inf}, \texttt{evaluationlimit=Inf}.
+
+\subsection{Further listings}
+\extends{Appendix~A; moved here from the paper in the second revision}
+
+The listing continues the session of Appendix~A of the paper (after \texttt{import MultiDimensionalBisectionMethod as MDBM}); it runs as printed with version 1.0.0 of the package.
+The number of equations and constraints is taken from what the functions return, and nothing else changes with the number of parameters.
+
+{\linespread{1}\footnotesize
+\begin{verbatim}
+# a curve from two equations in three parameters
+g(x, y, z) = (x^2 + y^2 + z^2 - 1, z - 0.3x)
+ring = MDBM.MDBMProblem(g, (-2:1.0:2, -2:1.0:2, -2:1.0:2))
+MDBM.solve!(ring, 4)
+
+# a periodic parameter: the closed curve is followed across the seam
+phi = MDBM.GridAxis(range(-pi, pi; length=9), :phi; periodic=true)
+closed = MDBM.MDBMProblem((phi, r) -> r - 1.5 - 0.3cos(phi),
+                          (phi, :r => 0:0.5:3))
+MDBM.solve!(closed, 4)
+
+# a region: no equation, ordered constraints, stored side data
+c1(x, y) = 1.5 - abs(x)                         # cheap: evaluated first
+c2(x, y) = 1 - x^2 - y^2                        # only where c1 can hold
+s(x, y)  = exp(-x^2 - 4y^2)                     # only where c1, c2 >= 0
+region = MDBM.MDBMProblem(nothing, (-2:0.5:2, -2:0.5:2);
+                          constraint=(c1, c2), sidedata=s)
+MDBM.solve!(region, 40; abstol=1e-2)
+R = MDBM.reconstruct(region; constraints=:cut)  # or :snap, :none
+v = MDBM.interpolatesidedata(region, R)         # side data at the points
+
+# parameters of different units: one tolerance per parameter;
+# single precision: the ticks keep their type, the values are stored so
+lobes = MDBM.MDBMProblem((n, w) -> w - 2 - sin(n / 500f0),
+                         (:n => 1000f0:500f0:6000f0, :w => 0f0:1f0:4f0);
+                         valuetype=Float32)
+MDBM.solve!(lobes, 40; abstol=(10, 0.01))       # 10 in n, 0.01 in w
+\end{verbatim}
+}
+
+\subsection{Cost against the evaluation on the full grid}
+\label{sec:x_cost}
+\extends{Section~9; the two tables were Appendix~C of the paper before the first revision}
+
+\begin{table}[!htbp]
+  \centering
+  \linespread{1}\footnotesize
+  \caption{The method against the evaluation on the full grid with the same finest cube size $h$ (one thread, smallest of five runs for the method and of three for the grid). Full grid: time of the function evaluations and, in two parameters, of the marching-squares contour routine of the package Contour.jl in addition; no surface or curve is extracted from the grid in three parameters, which favours the full grid. Break-even: cost of one function evaluation above which the method is faster than the evaluation of the full grid, i.e.\ the bookkeeping time of the method divided by the number of evaluations it saves, $(t_{\mathrm{MDBM}}-n_{\mathrm{MDBM}}t_f)/(n_{\mathrm{grid}}-n_{\mathrm{MDBM}})$ with the measured cost $t_f$ of the test function; the contour time is not counted.}
+  \label{tab:bruteforce}
+  \setlength{\tabcolsep}{2.5pt}
+  \begin{tabular}{@{}llrrrrr@{}}
+    \toprule
+    Problem & $h$ & \multicolumn{2}{c}{MDBM} & \multicolumn{2}{c}{full grid} & break- \\
+            &     & evaluations & ms & evaluations & ms & even, ns \\
+    \midrule
+    circle, uniform, 6 steps & $1.6\cdot10^{-2}$ & 2\,581   & 2.3  & 66\,049      & $0.2+0.4$  & 36 \\
+    circle, uniform, 9 steps & $2.0\cdot10^{-3}$ & 20\,565  & 18   & 4\,198\,401  & $15+33$    & 4.2 \\
+    peak, adaptive, $10^{-4}$ & $2.0\cdot10^{-3}$ & 3\,547   & 10   & 4\,198\,401  & $68+32$    & 2.4 \\
+    peak, adaptive, $10^{-5}$ & $4.9\cdot10^{-4}$ & 13\,406  & 39   & 67\,125\,249 & $1091+646$ & 0.6 \\
+    sphere, uniform, 4 steps & $6.3\cdot10^{-2}$ & 16\,581  & 20   & 274\,625     & 1.1        & 78 \\
+    sphere, uniform, 6 steps & $1.6\cdot10^{-2}$ & 289\,633 & 414  & 16\,974\,593 & 62         & 25 \\
+    ring, uniform, 6 steps   & $1.6\cdot10^{-2}$ & 12\,279  & 13   & 16\,974\,593 & 63         & 0.7 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[!htbp]
+  \centering
+  \linespread{1}\footnotesize
+  \caption{Speed-up with the number of threads against one thread, for functions of different cost per call: the method / the evaluation of the full grid with the same threaded loop. The cost is artificial: a loop of sine evaluations is added to the test function. Processor with 6 cores and 12 hardware threads. Sphere: 4 uniform steps, 16\,581 evaluations against 274\,625 on the full grid; peak: adaptive, $10^{-4}$, 3\,547 against 4\,198\,401. A dash: not run. Last column: time of the full grid divided by the time of the method on 12 threads.}
+  \label{tab:threads}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}llrrrrr@{}}
+    \toprule
+    Cost of a call & Problem & 2 threads & 4 threads & 6 threads & 12 threads & grid / method \\
+    \midrule
+    0.02\,$\mu$s & sphere & 1.0 / 1.9 & 1.0 / 3.7 & 1.0 / 5.2 & 1.0 / 6.5 & 0.04 \\
+    0.9\,$\mu$s  & sphere & 1.3 / 2.0 & 1.4 / 3.9 & 1.5 / 5.9 & 1.5 / 7.2 & 1.5 \\
+    8.6\,$\mu$s  & sphere & 1.8 / 2.0 & 2.8 / 3.8 & 3.4 / 5.3 & 3.9 / 7.1 & 8.0 \\
+    89\,$\mu$s   & sphere & 2.0 / --  & 3.7 / --  & 5.2 / --  & 6.6 / --  & 16 \\
+    0.9\,$\mu$s  & peak   & 1.1 / 2.0 & 1.1 / 3.6 & 1.1 / 5.5 & 1.1 / 7.3 & 43 \\
+    8.6\,$\mu$s  & peak   & 1.5 / --  & 2.1 / --  & 2.3 / --  & 2.4 / --  & 307 \\
+    91\,$\mu$s   & peak   & 1.9 / --  & 3.5 / --  & 4.5 / --  & 5.6 / --  & -- \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:bruteforce} gives the single-thread comparison of Section~9 of the paper and Table~\ref{tab:threads} the scaling with the number of threads.
+For the adaptive runs $h$ is the size of the smallest n-cubes; the uniform refinement reaches the error of the adaptive run at $10^{-4}$ with a cube size between $3.9\cdot10^{-3}$ and $2.0\cdot10^{-3}$ (Table~\ref{P-tab:adaptive} of the paper), so the full grid of that row is up to four times larger than an equally accurate one.
+
+%==============================================================================
 \section{Open points and planned work}
 \label{sec:x_plans}
 \extends{Sections~3--9; none of this is in the paper}
 
 \begin{itemize}
-  \item \emph{Comparison of the interpolation orders.} A one-dimensional sketch of a bracketing interval with its neighbours (order-0 estimate, linear estimate, quadratic estimate from the halo points) and the measured error-versus-cube-size slopes of orders 0, 1 and 2 on a test problem with known solution.
+  \item \emph{Convergence analysis.} The error indicator, the stopping rule and the safeguards are heuristics tested on examples; for two equations the largest error was up to 1.9 times the tolerance, and the cause was not isolated.
   \item \emph{Indicator (d), neighbour consistency.} The distance of the point of an n-cube from the fitted manifolds of its neighbours, or the angle between the fitted normals for one equation; it needs a neighbourhood whose extent is proportional to the cube size, and isolated n-cubes and ends of the manifold have no neighbour. Not implemented.
-  \item \emph{Indicator (e), curvature from the halo stencil.} An estimate of $\bm{Q}$ from the $4^{\npar}$ stencil would predict the error of the linear model directly; the stencil is in general not completely evaluated around an n-cube, so the estimate is under-determined unless extra points are computed.
-  \item \emph{Selection rules.} Histograms of the error indicator after successive refinement steps under the three rules.
-  \item \emph{Reconstruction.} A part of the solution set that lies inside one n-cube and crosses none of its lowest faces is not represented. The cut at the constraint boundaries is tested in two dimensions only. An argument why the parts of a facet that no finer n-cube has registered carry no part of the solution set is missing.
-  \item \emph{Measurements with an expensive function} (delay characteristic equation): evaluations and run time of uniform against adaptive refinement, thread scaling, and the time prediction.
-  \item \emph{Cheap functions.} The statement that the method usually still needs less time than a brute-force evaluation on the full grid for cheap functions was removed from the scope of the paper until a benchmark supports it.
-  \item \emph{Examples planned for an appendix:} several constraints as a scalar minimum and as a vector; a stability chart with two delays with the stable region as a constraint-only problem with islands; a degenerate function whose zero set consists of points, curves and surfaces; a sharp corner ($\abs{x}-y$) and a lemniscate; a panel with a fractal boundary, a noisy function, an eigenvalue-based function and a function with a pole and a jump; the box continuation from a single n-cube; a closed curve across the seam of a periodic parameter.
-  \item \emph{Figures that were planned and not made:} the delay stability chart as a curve in $(p_1,p_2,\omega)$ with its projection; the hyperplane fit in a square and in a cube; the acceptance region with three positions of the fitted line; the neighbourhoods on a tentacle-shaped set; the classic connection with the loop artefact and the B\'ezier rendering; the face hierarchy in a square, a cube and a tesseract.
+  \item \emph{Indicator (e), curvature from the halo stencil.} An estimate of the second derivatives from the $4^{\npar}$ stencil would predict the error of the linear model directly; the stencil is in general not completely evaluated around an n-cube, so the estimate is under-determined unless extra points are computed. Not implemented.
+  \item \emph{Reconstruction.} A part of the solution set that lies inside one n-cube and crosses none of its lowest faces is not represented. For two equations a curve that passes exactly through an edge of the grid gives coincident points (Section~\ref{P-sec:recon_artefacts} of the paper); they are merged after the construction. The construction for mixed sizes was tested up to four parameters, and an argument why the parts of a face that no finer n-cube has registered carry no part of the solution set is missing.
+  \item \emph{Adaptive runs after the last neighbour check.} The n-cubes that the final neighbour check adds have no parent and are refined until they meet the tolerance, which costs a few evaluations more than needed (sphere at $10^{-3}$: 70\,965 instead of 70\,623).
+  \item \emph{Measurements with an expensive function:} a time-periodic delay system, uniform against adaptive refinement in run time, and the thread scaling beyond 90\,$\mu$s per call.
+  \item \emph{Baselines.} Only the evaluation on the full grid was measured; continuation and interval codes were not run on problems where they apply.
+  \item \emph{Not repeated in the first revision:} the storage comparison, the table of the predictive refinement, the Julia-set runs, the statistics of the neighbour graph and the per-n-cube sharpness of the indicator were measured with an earlier state of the code (acceptance tolerance 0.5 for any $\npar$, no continuation of an adaptive run after the last neighbour check).
 \end{itemize}

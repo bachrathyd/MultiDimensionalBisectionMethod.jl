@@ -276,3 +276,11 @@ Not done
 - Documentation built without warning; package state: results R32.
 - Tests: 352 passing. Precompilation 36 s.
 - Left in place, to be decided by the author: `examples/depdin_FRFs.mat`, `examples/escooter_steering_hierarchical 2`, `examples/test.ipynb`, `.vscode/settings.json`; the `paper/` folder (about 15 MB) is part of the package download as long as it is in the same repository.
+
+## 2026-12-09 — Gemini reviews, merging of coincident points
+
+- Gemini review of the package from the user's side (7.5 / 10): `reviews/gemini_package_review.md`; changes in results R34 (README figures in `assets/`, `constraints` alias, docstrings, FAQ export snippet and glossary, CI on `v1`). Not changed, author's decision: `contour_level_f` / `contour_level_c` keep their underscores; 32 exported names.
+- `reconstruct` merges coincident points and removes collapsed simplices (results R34); found by the manuscript revision on the D-curves.
+- Installation from GitHub checked in a clean environment: 56 s including precompilation, first `solve!` 0.29 s. The installed package is 21 MB, of which `paper/` 15 MB and `examples/depdin_FRFs.mat` 4.8 MB.
+- Tests: 357 passing. Branch `v1` pushed (commit e8f63fe for the package; the manuscript revision follows).
+- Open for the registration (author): repository name on GitHub, where `paper/` lives, merge of `v1` into the default branch, `DOCUMENTER_KEY`, tag v1.0.0 through Registrator.

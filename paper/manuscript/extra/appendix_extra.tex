@@ -909,9 +909,9 @@ Moving leaves the number of points unchanged and distorts the triangles along th
 \extends{Appendix~B}
 
 With the step $\Delta t=\tau/(r+\tfrac12)$ and $r$ steps per delay, the boundary of the stable region computed at $b=0.5$ is off from the exact points $\delta=1.42941$ ($\omega=0.96896$) and $\delta=1.92767$ ($\omega=1.55017$) by $-5.5\cdot10^{-3}$ and $+1.8\cdot10^{-2}$ for $r=12$, $-1.5\cdot10^{-3}$ and $+4.6\cdot10^{-3}$ for $r=24$, $-3.7\cdot10^{-4}$ and $+1.2\cdot10^{-3}$ for $r=48$, $-9.4\cdot10^{-5}$ and $+3.0\cdot10^{-4}$ for $r=96$, and $-2.4\cdot10^{-5}$ and $+7.4\cdot10^{-5}$ for $r=192$: it is divided by four when $r$ is doubled.
-The boundary of the region was computed adaptively with the tolerance $2\cdot10^{-3}$ (728 n-cubes and 1\,152 boundary points off the gain limit for $r=24$; 719 n-cubes and 1\,129 points for $r=48$).
-The boundary points lie at a distance of at most $9.9\cdot10^{-3}$ (mean $2.3\cdot10^{-3}$) from the D-curves and the line $\delta=b$ for $r=24$, and at most $3.8\cdot10^{-3}$, $3.5\cdot10^{-3}$ and $3.5\cdot10^{-3}$ (mean $8.7\cdot10^{-4}$, $4.8\cdot10^{-4}$, $4.0\cdot10^{-4}$) for $r=48$, 96 and 192.
-The D-curve run of Appendix~B has 11 to 535 points per branch, and six uniform steps reach the error $4.3\cdot10^{-5}$ with 102\,121 evaluations.
+The boundary of the region was computed adaptively with the tolerance $2\cdot10^{-3}$ (728 n-cubes and 1\,111 boundary points off the gain limit for $r=24$; 719 n-cubes and 1\,099 points for $r=48$).
+The boundary points lie at a distance of at most $9.7\cdot10^{-3}$ (mean $2.3\cdot10^{-3}$) from the computed Hopf and fold curves of Appendix~B for $r=24$, and at most $4.0\cdot10^{-3}$, $3.5\cdot10^{-3}$ and $3.5\cdot10^{-3}$ (mean $8.8\cdot10^{-4}$, $5.0\cdot10^{-4}$, $4.1\cdot10^{-4}$) for $r=48$, 96 and 192.
+The D-curve benchmark ($\omega\in[0.0625,2.5625]$) has 11 to 535 points per branch, and six uniform steps reach the error $4.3\cdot10^{-5}$ with 102\,121 evaluations.
 
 \subsection{Settings}
 \extends{Section~9}

@@ -535,42 +535,81 @@ function fig_dcurves()
     reD(δ, b, ω) = δ - ω^2 - b * cos(τ * ω)
     imD(δ, b, ω) = 2ζ * ω + b * sin(τ * ω)
     D(δ, b, ω) = (reD(δ, b, ω), imD(δ, b, ω))
-    axes = (:δ => -1.0:0.5:5.0, :b => -1.5:0.5:1.5, :ω => 0.0625:0.125:2.5625)
+    # ω = 0 is inside the box, at 0.4 of a cell: never a grid plane, at any level. There the second
+    # equation holds identically and the first gives the fold line δ = b (real root λ = 0).
+    w0 = -0.05
+    axes = (:δ => -1.0:0.5:5.0, :b => -1.5:0.5:1.5, :ω => w0:0.125:2.575)
     m = MDBM.solve!(MDBM.MDBMProblem(D, axes), 40; verbosity=0, refinementratio=0.5, abstol=1e-3, selection=:count)
     R = MDBM.reconstruct(m)
     P = [Point3f(p) for p in R.points]
     resid = maximum(p -> hypot(D(p...)...), R.points)
-    # stable region as a constraint-only problem (two ordered constraints), as in the section on side data;
-    # repeated with finer semi-discretization to see the discretization error of the stability constraint
-    segs = [(collect(R.points[s[1]])[1:2], collect(R.points[s[2]])[1:2]) for s in R.simplices]
+    deg = zeros(Int, length(R.points))
+    for sm in R.simplices, i in sm
+        deg[i] += 1
+    end
+    # first-order distance of a point from the solution set, with the exact Jacobian
+    function fodist(p)
+        δ, b, ω = p
+        J = [1 -cos(τ * ω) (-2ω + b * τ * sin(τ * ω)); 0 sin(τ * ω) (2ζ + b * τ * cos(τ * ω))]
+        norm(J' * ((J * J') \ collect(D(p...))))
+    end
+    x = MDBM.getinterpolatedsolution(m)
+    ecube = [fodist((x[1][i], x[2][i], x[3][i])) for i in eachindex(x[1])]
+    bt = -ζ / π                                     # crossing of the fold line and the Hopf curve: double root λ = 0
+    nearbt = [hypot(x[1][i] - bt, x[2][i] - bt, x[3][i]) < 0.1 for i in eachindex(x[1])]
+    # segments: fold (ω = 0), mirror image (ω < 0) and Hopf (ω > 0)
+    kind(sm) = all(i -> abs(R.points[i][3]) < 1e-3, sm) ? :fold : any(i -> R.points[i][3] < -1e-6, sm) ? :mirror : :hopf
+    kinds = map(kind, R.simplices)
+    pl = MDBM.polylines(R)
+    fold0 = unique([i for (sm, k) in zip(R.simplices, kinds) if k === :fold for i in sm])
+    println("dcurves: n-cubes=", length(m.ncubes), " levels=", extrema(c -> maximum(c.level), m.ncubes), " evaluations=", length(m.fcache),
+        " points=", length(R.points), " segments=", length(R.simplices), " (fold ", count(==(:fold), kinds), ", ω<0 ", count(==(:mirror), kinds),
+        ") polylines=", length(pl), " point degrees ", [(k, count(==(k), deg)) for k in 1:maximum(deg)], " largest |D| at the points=", resid)
+    println("dcurves: error of the n-cube points max ", maximum(ecube), " (", count(>(1e-3), ecube), " above 1e-3; away from the crossing ",
+        maximum(ecube[.!nearbt]), "), of the reconstructed points ", maximum(fodist, R.points),
+        "; fold points: max |δ - b| ", maximum(i -> abs(R.points[i][1] - R.points[i][2]), fold0), ", max |ω| ", maximum(i -> abs(R.points[i][3]), fold0))
+    segs = [(collect(R.points[sm[1]])[1:2], collect(R.points[sm[2]])[1:2]) for (sm, k) in zip(R.simplices, kinds) if k !== :mirror]
+    foldsegs = [(collect(R.points[sm[1]])[1:2], collect(R.points[sm[2]])[1:2]) for (sm, k) in zip(R.simplices, kinds) if k === :fold]
     function dseg(q, a, b)
         t = dot(b - a, b - a) == 0 ? 0.0 : clamp(dot(q - a, b - a) / dot(b - a, b - a), 0, 1)
         norm(q - (a + t * (b - a)))
     end
-    println("dcurves: n-cubes=", length(m.ncubes), " evaluations=", length(m.fcache), " segments=", length(R.simplices), " largest |D| at the points=", resid)
     Rs = nothing
     for r in (24, 48, 96, 192)
         ms = MDBM.solve!(MDBM.MDBMProblem(nothing, (:δ => -1.0:0.25:5.0, :b => -1.5:0.25:1.5); constraint=(gain_limit, (δ, b) -> 1 - spectral_radius(δ, b; r=r))), 40;
             verbosity=0, refinementratio=0.5, abstol=2e-3, selection=:count)
         Rr = MDBM.reconstruct(ms)
         r == 24 && (Rs = Rr)
-        # distance of the boundary points of the stable region from the projected D-curves and from the line δ = b (ω = 0)
+        # distance of the boundary points of the stable region from the computed curves (Hopf and fold)
         bpts = unique([collect(Rr.points[i]) for e in MDBM.boundaryfacets(Rr) for i in e])
         inner = [q for q in bpts if abs(q[2]) < b_max - 1e-6 && -1 + 1e-6 < q[1] < 5 - 1e-6]
-        d = [min(minimum(sg -> dseg(q, sg[1], sg[2]), segs), abs(q[1] - q[2]) / sqrt(2)) for q in inner]
+        d = [minimum(sg -> dseg(q, sg[1], sg[2]), segs) for q in inner]
+        # the points whose nearest computed curve is the fold line
+        dfold = [minimum(sg -> dseg(q, sg[1], sg[2]), foldsegs) for q in inner]
+        sel = [dfold[i] <= d[i] + 1e-12 for i in eachindex(inner)]
+        onfold = inner[sel]
+        df = dfold[sel]
         println("dcurves: r=$r stable region n-cubes=", length(ms.ncubes), ", boundary points off the gain limit: ", length(inner),
-            ", distance from the D-curves: max ", maximum(d), " mean ", sum(d) / length(d))
+            ", distance from the computed curves: max ", maximum(d), " mean ", sum(d) / length(d),
+            "; ", length(onfold), " of them along δ = b (b ", round.(extrema(q -> q[2], onfold); digits=3), "), distance from the computed fold line: max ", maximum(df))
     end
+    hopf = [i for (sm, k) in zip(R.simplices, kinds) if k === :hopf for i in sm]
+    fold = [i for (sm, k) in zip(R.simplices, kinds) if k === :fold for i in sm]
+    mirror = [i for (sm, k) in zip(R.simplices, kinds) if k === :mirror for i in sm]
     fig = Figure(size=(1100, 520))
     ax3 = Axis3(fig[1, 1]; xlabel="δ [–]", ylabel="b [–]", zlabel="ω [–]", azimuth=-0.9, elevation=0.35, title="(a) solution curves in (δ, b, ω)",
         xspinesvisible=true, yspinesvisible=true, zspinesvisible=true, protrusions=(40, 70, 40, 20))
-    linesegments!(ax3, [P[i] for s in R.simplices for i in s]; color=[P[i][3] for s in R.simplices for i in s], colormap=:viridis, linewidth=2.5)
-    linesegments!(ax3, [Point3f(P[i][1], P[i][2], 0.0625) for s in R.simplices for i in s]; color=(:gray30, 0.8), linewidth=1.3)
+    linesegments!(ax3, [Point3f(P[i][1], P[i][2], w0) for i in vcat(hopf, fold)]; color=(:gray30, 0.6), linewidth=1.3)
+    linesegments!(ax3, P[hopf]; color=[P[i][3] for i in hopf], colormap=:viridis, colorrange=(0, 2.575), linewidth=2.5)
+    linesegments!(ax3, P[mirror]; color=(:gray50, 0.8), linewidth=2.0)
+    linesegments!(ax3, P[fold]; color=:black, linewidth=2.5)
     ax = Axis(fig[1, 2]; xlabel="δ [–]", ylabel="b [–]", title="(b) projection and the stable region")
     MDBM.mdbmplot!(ax, Rs; color=(:seagreen, 0.35))
-    lines!(ax, [-1.0, 1.5], [-1.0, 1.5]; color=:black, linestyle=:dash, linewidth=1.5, label="δ = b (ω = 0)")
-    plt = linesegments!(ax, [Point2f(P[i][1], P[i][2]) for s in R.simplices for i in s]; color=[P[i][3] for s in R.simplices for i in s], colormap=:viridis, linewidth=2.5)
+    plt = linesegments!(ax, [Point2f(P[i][1], P[i][2]) for i in hopf]; color=[P[i][3] for i in hopf], colormap=:viridis, colorrange=(0, 2.575), linewidth=2.5)
+    linesegments!(ax, [Point2f(P[i][1], P[i][2]) for i in fold]; color=:black, linewidth=2.0)
     hlines!(ax, [-b_max, b_max]; color=:gray, linestyle=:dot)
+    axislegend(ax, [LineElement(color=cgrad(:viridis)[0.45], linewidth=3), LineElement(color=:black, linewidth=3)],
+        ["Hopf (ω > 0)", "fold (ω = 0)"]; position=:rb, framevisible=true, labelsize=18)
     Colorbar(fig[1, 3], plt; label="ω [–]")
     limits!(ax, -1, 5, -1.5, 1.5)
     colgap!(fig.layout, 1, 50)

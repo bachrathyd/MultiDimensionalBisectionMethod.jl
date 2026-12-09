@@ -46,32 +46,38 @@ On the stability boundary $\lambda=\mathrm{i}\omega$, and the real and imaginary
 zeta, tau = 0.05, 2pi
 D(d, b, w) = (d - w^2 - b*cos(tau*w), 2zeta*w + b*sin(tau*w))
 chart = MDBM.MDBMProblem(D, (:d => -1:0.5:5, :b => -1.5:0.5:1.5,
-                             :w => 0.0625:0.125:2.5625))
+                             :w => -0.05:0.125:2.575))
 MDBM.solve!(chart, 40; abstol=1e-3, refinementratio=0.5, selection=:count)
-curves = MDBM.polylines(MDBM.reconstruct(chart))        # six branches
+curves = MDBM.polylines(MDBM.reconstruct(chart))        # Hopf and fold
 \end{verbatim}
 }
 
-The box is $\delta\in[-1,5]$, $b\in[-1.5,1.5]$, $\omega\in[0.0625,2.5625]$ with the initial mesh size 0.5 in $\delta$ and $b$ and 0.125 in $\omega$.
-The ticks of $\omega$ are shifted by half a cell on purpose.
-At $\omega=0$ the second equation of~\eqref{eq:dcurves} holds identically and the first gives the straight line $\delta=b$ (a real characteristic root at zero); with the ticks $0,0.125,\dots$ this plane is a face of the box on which one equation vanishes at every grid point, which is the degenerate case of Section~\ref{sec:recon_artefacts}: without the merging step the curves that end there were returned in 15 pieces, with it in 5 polylines with at most two segments at every point (tolerance $10^{-3}$). The shifted ticks keep the grid points off this plane.
-With the shifted ticks the line $\delta=b$ lies outside the range of $\omega$ and is drawn separately.
+The box is $\delta\in[-1,5]$, $b\in[-1.5,1.5]$, $\omega\in[-0.05,2.575]$ with the initial mesh size 0.5 in $\delta$ and $b$ and 0.125 in $\omega$.
+At $\omega=0$ the second equation of~\eqref{eq:dcurves} holds identically and the first gives the straight line $\delta=b$: the fold line of a real characteristic root $\lambda=0$.
+The box therefore includes a small negative $\omega$, and its ticks are chosen so that the plane $\omega=0$ lies at $0.4$ of a cell, which is not a grid plane at any level of refinement.
+Across this plane the second equation changes sign, so the fold line is found like any other curve; on a grid plane at $\omega=0$ one equation would vanish at every grid point, the degenerate case of Section~\ref{sec:recon_artefacts}.
+Since~\eqref{eq:dcurves} is symmetric in $\omega$, the part with $\omega<0$ only mirrors a short piece of the Hopf curve that starts on the fold line; it is drawn in grey in Fig.~\ref{fig:dcurves}a and left out of the projection.
 
-The result (Fig.~\ref{fig:dcurves}a) consists of six separate curves (the sixth only touches a corner of the box), found without any starting point, each ending on the boundary of the box: 2\,036 n-cubes on the levels 3--5, 23\,784 function evaluations, 2\,090 points and 2\,084 segments.
-The largest error of the points of the n-cubes is $1.3\cdot10^{-3}$ and that of the reconstructed points $5.2\cdot10^{-4}$ (first-order distance with the exact Jacobian; Fig.~\ref{fig:workprecision}f).
-The tolerance is a Euclidean distance in $(\delta,b,\omega)$, which is meaningful here because the three parameters are dimensionless and of similar range; with one tolerance per parameter, \texttt{abstol=(2e-3, 2e-3, 5e-4)}, the same call gives 1\,180 n-cubes with 14\,492 evaluations.
-The projection of the curves to the plane $(\delta,b)$ is the set of the D-curves, and the frequency $\omega$ of the critical vibration is known along them.
+The result (Fig.~\ref{fig:dcurves}) is found without any starting point: the fold line ($\omega=0$, black) and six Hopf curves ($\omega>0$), each ending on the boundary of the box (the last one only touches a corner of it).
+The run has 2\,436 n-cubes on the levels 3--9, 28\,465 function evaluations, 2\,438 points and 2\,432 segments in nine polylines: the six Hopf curves, the fold line in two pieces, and the mirrored piece.
+Every point has at most two segments except one with four: the crossing of the fold line and the first Hopf curve at $\delta=b=-\zeta/\pi=-0.0159$, where $\lambda=0$ is a double root (computed: $-0.0166$).
+At this crossing the two equations become dependent, and the n-cubes around it are refined to level 9.
+The largest error of the points of the n-cubes is $3.0\cdot10^{-3}$, within $0.1$ of the crossing, and $1.6\cdot10^{-3}$ elsewhere; that of the reconstructed points is $7.5\cdot10^{-4}$, and the points of the fold line are within $8\cdot10^{-4}$ of $\delta=b$ and $10^{-3}$ of $\omega=0$ (first-order distance with the exact Jacobian).
+The benchmark of Tables~\ref{tab:problems}--\ref{tab:recon} and Fig.~\ref{fig:workprecision}f is the same problem on $\omega\in[0.0625,2.5625]$, without the fold line and its crossing; at the tolerance $10^{-3}$ it needs 2\,036 n-cubes and 23\,784 evaluations, with the error $1.3\cdot10^{-3}$ of the n-cube points and $5.2\cdot10^{-4}$ of the reconstructed points.
+The tolerance is a Euclidean distance in $(\delta,b,\omega)$, which is meaningful here because the three parameters are dimensionless and of similar range; with one tolerance per parameter, \texttt{abstol=(2e-3, 2e-3, 5e-4)}, the same call gives 1\,661 n-cubes with 18\,993 evaluations.
+The projection of the curves with $\omega\ge0$ to the plane $(\delta,b)$ is the set of the D-curves, and the frequency $\omega$ of the critical vibration is known along them.
 The D-curves do not tell which side is stable; the stable region of Section~\ref{sec:regions_sidedata}, computed by semi-discretization, is drawn over them in Fig.~\ref{fig:dcurves}b.
 
 \begin{figure}[tb]
   \centering
   \includegraphics[width=\linewidth]{../figures/out/fig_dcurves.pdf}
-  \caption{Delayed oscillator~\eqref{eq:delayosc}; all quantities are dimensionless. (a) Solution of the two equations~\eqref{eq:dcurves} in the three parameters $(\delta,b,\omega)$; grey: projection. (b) The projected curves (colour: $\omega$), the line $\delta=b$ of the root $\omega=0$ (dashed), and the stable region of Fig.~\ref{fig:sidedata}a (green), computed by semi-discretization with 24 steps per delay within the gain limit (dotted).}
+  \caption{Delayed oscillator~\eqref{eq:delayosc}; all quantities are dimensionless. (a) Solution of the two equations~\eqref{eq:dcurves} in the three parameters $(\delta,b,\omega)$, $\omega\in[-0.05,2.575]$: Hopf curves (colour: $\omega$), the fold line $\delta=b$ at $\omega=0$ (black), the mirrored piece with $\omega<0$ (grey, short) and the projection of the curves with $\omega\ge0$ (grey, on the floor). (b) The projected Hopf and fold curves and the stable region of Fig.~\ref{fig:sidedata}a (green), computed by semi-discretization with 24 steps per delay within the gain limit (dotted).}
   \label{fig:dcurves}
 \end{figure}
 
 The two computations are independent, and their difference contains the discretization error of the stability constraint and the errors of the two bisection results.
 At $b=0.5$ the boundary computed with the step $\Delta t=\tau/(r+\tfrac12)$ is off from the exact points $\delta=1.42941$ and $\delta=1.92767$ by $-1.5\cdot10^{-3}$ and $+4.6\cdot10^{-3}$ for $r=24$ steps per delay, and the error is divided by four when $r$ is doubled ($r=12,\dots,192$).
-The boundary points of the stable region that are not on the gain limit lie at a distance of at most $9.9\cdot10^{-3}$ (mean $2.3\cdot10^{-3}$) from the D-curves and the line $\delta=b$ for $r=24$, and at most $3.5$--$3.8\cdot10^{-3}$ (mean $4.0$--$8.7\cdot10^{-4}$) for $r=48$, 96 and 192.
+The boundary points of the stable region that are not on the gain limit lie at a distance of at most $9.7\cdot10^{-3}$ (mean $2.3\cdot10^{-3}$) from the computed Hopf and fold curves for $r=24$, and at most $3.5$--$4.0\cdot10^{-3}$ (mean $4.1$--$8.8\cdot10^{-4}$) for $r=48$, 96 and 192.
+Along the fold line, which bounds the stable region for $-0.016\le b\le0.156$, the distance is at most $2.6\cdot10^{-3}$ ($2.9\cdot10^{-3}$ for $r=96$) and does not depend on $r$: the semi-discretization keeps the multiplier 1 exactly at $\delta=b$, so only the tolerances of the two bisections remain.
 For $r=24$ the model error and the tolerance of the bisection ($2\cdot10^{-3}$ for the region, $10^{-3}$ for the curves) are thus of the same size; from $r=48$ on the distance no longer decreases, because the tolerance of the bisection dominates.
 The two should be balanced: a finer tolerance is wasted on a coarse model, and a finer model on a coarse tolerance (one call of the stability constraint costs 0.11\,ms for $r=24$ and 0.4\,ms for $r=48$).

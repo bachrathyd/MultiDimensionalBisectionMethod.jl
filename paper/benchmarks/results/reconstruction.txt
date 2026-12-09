@@ -1,16 +1,13 @@
-Precompiling packages...
-  23793.1 ms  ✓ MultiDimensionalBisectionMethod
-  1 dependency successfully precompiled in 24 seconds. 8 already precompiled.
-circle uniform 6             cubes=   700 points=  1016(used   1016) simplices=   1016 boundary=    0  t_rec=0.0015s t_connect+tri=0.0003s
+circle uniform 6             cubes=   700 points=  1016(used   1016) simplices=   1016 boundary=    0  t_rec=0.0007s t_connect+tri=0.0003s
    max |r-1| over points: 3.0739281230096616e-5
-sphere uniform 3             cubes=  1352 points=  4634(used   4634) simplices=   9264 boundary=    0  Euler=2  t_rec=0.0197s t_connect+tri=0.0018s
-sphere uniform 5             cubes= 23048 points= 76922(used  76922) simplices= 153840 boundary=    0  Euler=2  t_rec=0.4238s t_connect+tri=0.0334s
-curve 3D codim2              cubes=   540 points=   572(used    572) simplices=    572 boundary=    0  t_rec=0.0034s t_connect+tri=0.0005s
-bump adaptive 1e-4           cubes=   936 points=  1431(used   1431) simplices=   1430 boundary=    2  t_rec=0.0023s t_connect+tri=0.0004s
+sphere uniform 3             cubes=  1352 points=  4634(used   4634) simplices=   9264 boundary=    0  Euler=2  t_rec=0.0078s t_connect+tri=0.0017s
+sphere uniform 5             cubes= 23048 points= 76922(used  76922) simplices= 153840 boundary=    0  Euler=2  t_rec=0.1845s t_connect+tri=0.0360s
+curve 3D codim2              cubes=   540 points=   572(used    572) simplices=    572 boundary=    0  t_rec=0.0020s t_connect+tri=0.0005s
+bump adaptive 1e-4           cubes=   936 points=  1431(used   1431) simplices=   1430 boundary=    2  t_rec=0.0013s t_connect+tri=0.0004s
    max |f| over points: 0.0002902993986196867   boundary: [(2.0, -0.08382464945967771), (-2.0, 0.08382464945967794)]
-needle uniform 4             cubes=  4416 points= 14106(used  14106) simplices=  28208 boundary=    0  Euler=2  t_rec=0.0609s t_connect+tri=0.0939s
-needle adaptive bal=1        cubes=  3976 points= 13626(used  13626) simplices=  27248 boundary=    0  Euler=2  t_rec=0.0566s t_connect+tri=0.0051s
-needle adaptive bal=0        cubes=  3976 points= 13626(used  13626) simplices=  27248 boundary=    0  Euler=2  t_rec=0.0570s t_connect+tri=0.0048s
-branch x*y                   cubes=   133 points=   257(used    257) simplices=    256 boundary=    4  t_rec=0.0003s t_connect+tri=0.0001s
-disc constraint-only         cubes=  2372 points=  9849(used   9849) simplices=  19264 boundary=  432  Euler=1  t_rec=0.0080s t_connect+tri=0.0020s
-   area = 3.32421875  (pi = π)
+needle uniform 4             cubes=  4416 points= 14106(used  14106) simplices=  28208 boundary=    0  Euler=2  t_rec=0.0251s t_connect+tri=0.0049s
+needle adaptive bal=1        cubes=  3976 points= 13626(used  13626) simplices=  27248 boundary=    0  Euler=2  t_rec=0.0459s t_connect+tri=0.0046s
+needle adaptive bal=0        cubes=  3976 points= 13626(used  13626) simplices=  27248 boundary=    0  Euler=2  t_rec=0.0347s t_connect+tri=0.0059s
+branch x*y                   cubes=   133 points=   257(used    257) simplices=    256 boundary=    4  t_rec=0.0001s t_connect+tri=0.0001s
+disc constraint-only         cubes=   596 points=  3541(used   2881) simplices=   5008 boundary=  752  Euler=1  t_rec=0.0053s t_connect+tri=0.0006s
+   area = 3.1398588595859502  (pi = π)

@@ -277,6 +277,9 @@ function fitcube(m::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N
     if ind !== :residual && isfinite(seed.perr)
         err = max(err, FT(opt.inheritederror) * seed.perr)
     end
+    # nothing is fitted in an n-cube without an equation and without a pinned constraint (the
+    # interior of the feasible region of a constraint-only problem): there is nothing to refine
+    nactive == 0 && (err = zero(FT))
     p = opt.interpolationorder == 0 ? zero(SVector{N,FT}) : ξ
     return true, CubeData{N,Nfc,FT,NL}(p, fbar, G, mask, parent, seed.pfbar, seed.pg, seed.perr, err)
 end

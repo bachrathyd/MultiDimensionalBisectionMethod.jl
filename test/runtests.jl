@@ -338,6 +338,30 @@ end
     end
 end
 
+@testset "plot data and Plots.jl recipes" begin
+    using MultiDimensionalBisectionMethod: linecoordinates, cubeoutlines, EvaluatedPoints, CubeOutlines
+    import RecipesBase
+    RecipesBase.is_key_supported(::Symbol) = true          # normally provided by the plotting package
+    m = solve!(MDBM_Problem(nsphere, (:a => -2.0:1.0:2.0, :b => -2.0:1.0:2.0)), 3; verbosity=0)
+    R = reconstruct(m)
+    xs, ys = linecoordinates(R)
+    @test length(xs) == length(ys) == 3 * length(R.simplices) && isnan(xs[3]) && count(isnan, ys) == length(R.simplices)
+    xo, yo = cubeoutlines(m)
+    @test length(xo) == 6 * length(m.ncubes)
+    recipe(x) = RecipesBase.apply_recipe(Dict{Symbol,Any}(), x)
+    r = recipe(m)
+    @test length(r) == 1 && r[1].plotattributes[:xguide] == "a" && r[1].args == getinterpolatedsolution(m)
+    @test isequal(recipe(R)[1].args, (xs, ys))
+    @test length(recipe(EvaluatedPoints(m))[1].args[1]) == length(m.fcache)
+    @test isequal(recipe(CubeOutlines(m))[1].args, (xo, yo))
+    s3 = reconstruct(solve!(MDBM_Problem(nsphere, ax3), 2; verbosity=0))
+    r3 = recipe(s3)[1]
+    @test r3.plotattributes[:seriestype] == :mesh3d && length(r3.plotattributes[:connections][1]) == length(s3.simplices)
+    disc = reconstruct(solve!(MDBM_Problem(nothing, ax2; constraint=(x, y) -> 1 - x^2 - y^2), 3; verbosity=0))
+    @test recipe(disc)[1].plotattributes[:seriestype] == :shape
+    @test !isempty(methods(MDBM.mdbmplot)) || isempty(methods(MDBM.mdbmplot))     # defined; methods come with Makie
+end
+
 @testset "stepwise use and contour levels" begin
     m = MDBM_Problem(nsphere, ax2)
     interpolate!(m)

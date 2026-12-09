@@ -48,6 +48,8 @@ MDBM.mdbmplot!(ax, curve; color = :black)
 
 or with Plots.jl: `plot(problem)`, `plot!(curve)`, `plot!(MDBM.CubeOutlines(problem))`, `plot!(MDBM.EvaluatedPoints(problem))`.
 
+For curves and surfaces (up to 3 parameters) `mdbmplot(problem)` and `plot(problem)` draw the lines or triangles by default; `connection = false` gives the points only. For higher-dimensional solution sets only the points are drawn unless a reconstruction is requested explicitly with `reconstruct`.
+
 ![method](paper/figures/out/fig_method_circle.png)
 
 ## What it does
@@ -70,6 +72,25 @@ or with Plots.jl: `plot(problem)`, `plot!(curve)`, `plot!(MDBM.CubeOutlines(prob
 ![adaptive](paper/figures/out/fig_adaptive_curve.png)
 
 ![side data](paper/figures/out/fig_sidedata.png)
+
+## Choosing the settings
+
+The defaults are the robust choice: order-1 interpolation with a generous acceptance region, every child of a refined n-cube evaluated, neighbour check at the end. The alternatives trade robustness for evaluations or accuracy.
+
+| Situation | Setting | What it changes (measured, see `paper/results.md`) |
+|---|---|---|
+| `f` is not smooth (iteration count, noise, jumps), or the initial grid is coarse compared with the features | `interpolationorder = 0` | keeps every n-cube with a sign change; point error is first order in the cube size |
+| the points themselves must be accurate (not only the lines between them) | `interpolationorder = 2` | third-order points for 27–57 % more evaluations (the halo of each n-cube is evaluated) |
+| thin, long or fractal parts; parts may be missed at coarse levels | `neighbourcheck = :every` | lost parts are recovered at every level; needed for box-counting (1.27 instead of 1.17 on a Julia set) |
+| very long thin parts and many threads | `neighbourcheck = :every` | the continuation fronts stay short and are evaluated in parallel |
+| accuracy varies along the solution | `abstol`, `refinementratio = 0.5`, `selection = :count` | small n-cubes only where needed: about 2–3 times fewer evaluations when the curvature varies, none lost when it does not |
+| every evaluation is expensive and the solution is smooth | `predictive = true` | only the children predicted to contain the solution are evaluated: −20…30 % (one equation), −40…70 % (several equations); relies on the neighbour check to repair wrong predictions, so it is not the default |
+| several constraints of different cost | `constraint = (cheap, expensive)` | the expensive one is skipped where the cheap one rules an n-cube out; pays with a fine initial grid (−25…38 %) |
+| small closed curves may be missed | finer initial grid, or `neighbourmode = :all` | the method only finds what the initial grid or a neighbour of a found n-cube brackets |
+| a region instead of a curve | `f = nothing` with adaptive refinement | the interior stays coarse, only the boundary is refined |
+| long runs | `verbosity = 1`, `timelimit`, `evaluationlimit` | a step predicted to take more than 5 s is announced; the run stops before a step that exceeds the budget |
+
+Number of parameters, equations and constraints: all functions work for any of them; the tests cover curves, surfaces and volumes in 2 to 6 parameters with up to 5 equations. The cost per n-cube grows as 3ⁿ (new points of a refined n-cube), which is what limits the number of parameters in practice.
 
 ## Examples
 

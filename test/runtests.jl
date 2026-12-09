@@ -484,8 +484,10 @@ end
     xo, yo = cubeoutlines(m)
     @test length(xo) == 6 * length(m.ncubes)
     recipe(x) = RecipesBase.apply_recipe(Dict{Symbol,Any}(), x)
-    r = recipe(m)
+    r = RecipesBase.apply_recipe(Dict{Symbol,Any}(:connection => false), m)
     @test length(r) == 1 && r[1].plotattributes[:xguide] == "a" && r[1].args == getinterpolatedsolution(m)
+    @test recipe(m)[1].args[1] isa MDBM.Reconstruction{2}          # by default a curve is drawn as its reconstruction
+    @test MDBM.autoconnection(m) && !MDBM.autoconnection(MDBM_Problem((x, y) -> (x, y), ax2))
     @test isequal(recipe(R)[1].args, (xs, ys))
     @test length(recipe(EvaluatedPoints(m))[1].args[1]) == length(m.fcache)
     @test isequal(recipe(CubeOutlines(m))[1].args, (xo, yo))

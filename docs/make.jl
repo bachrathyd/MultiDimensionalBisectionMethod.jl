@@ -1,19 +1,11 @@
-using MDBM
+using MultiDimensionalBisectionMethod
 using Documenter
 
 makedocs(;
-    modules=[MDBM],
+    modules=[MultiDimensionalBisectionMethod],
     authors="Daniel Bachrathy",
-    repo="https://github.com/bachrathyd/MDBM.jl/blob/{commit}{path}#L{line}",
-    format      = Documenter.HTML(),
-    sitename="MDBM.jl",
-    format=Documenter.HTML(;
-        prettyurls=get(ENV, "CI", "false") == "true",
-        assets=String[],
-    ),
-    pages=[
-        "Home" => "index.md",
-        "Reference"  => "reference.md",
-        "Tutorials"  => "tutorials/index.md",
-    ],
+    sitename="MultiDimensionalBisectionMethod.jl",
+    format=Documenter.HTML(; prettyurls=get(ENV, "CI", "false") == "true"),
+    pages=["Home" => "index.md", "Choosing the settings" => "settings.md", "Reference" => "reference.md"],
+    checkdocs=:none,
 )

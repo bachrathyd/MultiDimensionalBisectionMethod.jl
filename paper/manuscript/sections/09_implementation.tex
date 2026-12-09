@@ -1,79 +1,58 @@
 \section{Implementation}
 \label{sec:implementation}
 
-% STATUS: skeleton. The package is written in Julia \cite{Bezanson2017}; version, name and repository are fixed
-% at release (plan, phase P9). No timing is stated before the benchmarks exist.
+The method is implemented in the Julia language \cite{Bezanson2017} as the open-source package \texttt{MultiDimensionalBisectionMethod}, available with the scripts of the examples at \url{https://github.com/bachrathyd/MDBM.jl}.
 
-The method is implemented in the Julia language \cite{Bezanson2017}.
-% PLAN (section lead): package name and version, repository, licence, supported Julia versions; one sentence each on
-%   range extension, stepwise continuation of the iterations, contour levels and periodic axes (software-only
-%   features, cf. plan Section 2, items 19-20).
-
-\subsection{Memoization and storage}
+\paragraph{Storage and evaluation}
 \label{sec:impl_storage}
+Every grid point is a corner of up to $2^{\npar}$ n-cubes, so the values of $\vf$ and of $\vc$ are stored in two hash maps keyed by the integer coordinate of the point; an n-cube is identified by its integer lower corner and its level on a fixed virtual grid, so that halving changes neither the other n-cubes nor any stored value.
+In every stage (initial grid, refinement, neighbour sweep) the constraints are evaluated first, the entirely infeasible n-cubes are dropped, and $\vf$ is evaluated at the missing corners of the rest.
+The missing points of a stage are evaluated as one batch, either in a threaded loop over the user function, which must then be thread-safe, or by one call of a user-supplied vectorized function.
+% SLOT: storage comparison hash map / sorted vector / tree -- timing of look-up, batch insert and neighbour query; two or three sentences or a small table.
 
-% PLAN: every grid point is a corner of up to 2^n n-cubes, so function values are stored and looked up by the
-%   integer grid coordinate; f and c in separate caches; f is requested at the corners of every n-cube that is not
-%   entirely infeasible, missing points are queued and evaluated as one batch.
-% PLAN: three back-ends behind one interface: sorted vector (binary search, merge on batch insert), hash map,
-%   linear 2^n-tree with Morton keys and level. The same structure answers the n-cube queries of Sections 4, 6-8
-%   (duplicate test, neighbours, face cache).
-% PLAN: timing table: lookup, batch insert, neighbour query for 10^4 ... 10^7 points.
-% TODO(measure): the table; decide whether the tree is kept.
-
-\subsection{Batched and threaded evaluation}
-\label{sec:impl_batch}
-
-% PLAN: each stage (initial grid, refinement, neighbour sweep) collects its new points and evaluates them
-%   (i) in a threaded loop over the user function, which must then be thread-safe, or (ii) by one call of a
-%   user-supplied vectorized function (e.g. one GPU kernel launch per stage).
-% PLAN: consequence for the neighbour check schedule (Section 4.2): batch size per sweep.
-% TODO(measure): scaling with the number of threads for an expensive f.
-
-\subsection{Running box-counting dimension and time prediction}
+\paragraph{Prediction of the next step}
 \label{sec:impl_prediction}
-
-% PLAN: lead-in: the user needs to know before starting a refinement step whether it will finish in acceptable
-%   time and memory.
-
-Let $N_r$ be the number of bracketing n-cubes (or of evaluated points) after refinement step $r$.
-In \cite{Bachrathy2012} the box-counting dimension of the solution set and of the evaluated points is defined by the limit of $\log N_r/\log 2^{r}$.
-Its running estimate from two consecutive steps of a uniform refinement is
+Let $N_r$ be the number of bracketing n-cubes after refinement step $r$ and $t_r$ the run time of step $r$ alone.
+The running estimate of the box-counting dimension of \cite{Bachrathy2012}, the limit of $\log N_r/\log 2^{r}$, from two consecutive steps of a uniform refinement, and the prediction of the next step under the assumption that the estimate persists, are
 \begin{equation}
-  \Dhat_r = \log_2\frac{N_r}{N_{r-1}} ,
-  \label{eq:Dhat}
-\end{equation}
-and the next step is predicted by assuming that the estimate persists,
-\begin{equation}
+  \Dhat_r = \log_2\frac{N_r}{N_{r-1}} , \qquad
   N_{r+1} \approx N_r\,2^{\Dhat_r} = \frac{N_r^{2}}{N_{r-1}} , \qquad
-  t_{r+1} \approx t_r\,2^{\Dhat_r} ,
+  t_{r+1} \approx t_r\,2^{\Dhat_r} ;
   \label{eq:prediction}
 \end{equation}
-where $t_r$ is the run time of step $r$.
-For the bracketing n-cubes of a smooth manifold the box-counting dimension is $\ddim=\npar-\neqn$, and~\eqref{eq:prediction} tends to the fixed factor $2^{\npar-\neqn}$ per step.
-For a fractal solution set the box-counting dimension exceeds the topological dimension \cite{Bachrathy2012}, and the fixed factor underestimates the cost.
-Here $t_r$ is the time of step $r$ alone and $N_r$ the number of bracketing n-cubes; the number of new evaluations of the next step is predicted in the same way from that of step $r$.
+the number of new evaluations of the next step is predicted in the same way from that of step $r$.
+For a smooth manifold the box-counting dimension is $\ddim=\npar-\neqn$, and~\eqref{eq:prediction} tends to the fixed factor $2^{\npar-\neqn}$ per step; for a fractal solution set the box-counting dimension exceeds the topological dimension \cite{Bachrathy2012}, and the fixed factor underestimates the cost.
 A time or evaluation budget can be given to the solver, which then stops before the first step whose prediction exceeds what is left of the budget.
 
-Figure~\ref{fig:implementation} compares the two predictions.
-For the circle and the sphere the running dimension tends to 1 and 2, and from the fourth step on the predicted number of evaluations is within 2\,\% of the actual one; the fixed factor is 6--17\,\% low for the sphere in the first steps, where the number of n-cubes still grows faster than $h^{-2}$.
-For the boundary of the Mandelbrot set the running dimension rises from 1.07 to 1.20 between steps 3 and 9; the prediction stays within 3\,\%, while the fixed factor, which assumes the dimension 1, is 12\,\% low at step 9 and loses more with every step.
+In uniform refinements of the unit circle and the unit sphere the running dimension tends to 1 and 2, and from the fourth step on the predicted number of evaluations is within 2\,\% of the actual one; the fixed factor is 6--17\,\% low for the sphere in the first steps.
+For the boundary of the Mandelbrot set (order 0, 400 iterations per point) the running dimension rises from 1.07 to 1.20 between steps 3 and 9; the prediction stays within 3\,\%, while the fixed factor, which assumes the dimension 1, is 12\,\% low at step 9 and loses more with every step.
 The run times of these steps are milliseconds and scatter with the memory management; the time prediction was not tested with an expensive function.
-% SOURCE: paper/benchmarks/prediction.jl; paper/results.md R12.
-% TODO(measure): time prediction with an expensive f; storage back-ends (not implemented beyond the hash map).
+% SLOT: box-counting dimension of a known fractal (Julia set) compared with its known value, and the time prediction for long runs with an expensive function.
 
-\begin{figure}[t]
-  \centering
-  % SOURCE: paper/figures/src/results_figures.jl
-  \includegraphics[width=0.95\linewidth]{../figures/out/fig_prediction.png}
-  \caption{Prediction of the next refinement step. Top: predicted over actual number of new function evaluations with the running box-counting dimension~\eqref{eq:prediction} and with the fixed factor $2^{\npar-\neqn}$. Bottom: running dimension~\eqref{eq:Dhat}. Uniform refinement of the unit circle, the unit sphere and the boundary of the Mandelbrot set (order 0, 400 iterations per point).}
-  \label{fig:implementation}
-\end{figure}
-
-\subsection{Type-stable design and user interface}
+\paragraph{User interface and settings}
 \label{sec:impl_api}
+A problem (\texttt{MDBM\_Problem}) is defined by the function, the ticks of the parameters and, optionally, the constraints and the side-data function.
+The solver (\texttt{solve!}) takes the number of refinement steps and, for the adaptive refinement, $\eta_{\mathrm{abs}}$ and $\rho$; its steps can also be called one by one, and the range of a parameter can be extended afterwards without losing the stored values.
+The points, the gradients, the side data and the simplices (\texttt{reconstruct}) are read from the solved problem.
+Table~\ref{tab:settings} collects the settings used in the tests and the conditions under which the alternatives are preferable.
 
-% PLAN: dimensions n, m, k as type parameters, static arrays for the 2^n-corner operations, the pseudoinverse
-%   T^T/2^n generated once per n; options struct instead of keyword lists.
-% PLAN: user interface in about ten lines of code (problem definition, solve, points, simplices, plot).
-% TODO: listing after the interface of the new package is frozen.
+\begin{table}[tb]
+  \centering
+  \linespread{1}\footnotesize
+  \caption{Recommended settings.}
+  \label{tab:settings}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.15\linewidth}>{\raggedright\arraybackslash}p{0.29\linewidth}>{\raggedright\arraybackslash}p{0.5\linewidth}@{}}
+    \toprule
+    Choice & Robust default & Alternative and when to use it \\
+    \midrule
+    Interpolation & order 1, $p=20$, $\tol=0.5$ & order 0 for non-smooth functions and for thin parts on a coarse initial mesh; more evaluations \\
+    Initial mesh & resolves every component & fine where small closed components must not be missed \\
+    Neighbour check & after the last step & after every step for long thin parts and parallel evaluation; required for adaptive with predictive refinement \\
+    Refinement & adaptive: indicator (c), both safeguards, by count with $\rho=\tfrac12$ & uniform: the same mesh where the curvature is uniform; constraint-only regions need the adaptive one \\
+    Predictive refinement & off & expensive functions, several equations; $\tol_{\mathrm{p}}=1$ or $0.5$; not where an isolated part could be skipped \\
+    Constraints & vector, cheap ones first & the ordering pays for a fine initial mesh \\
+    Connection & reconstruction in the n-cubes & neighbour graph across sign-change faces: faster, for curves \\
+    Budget & none & time or evaluation limit where the box-counting dimension is not known in advance \\
+    \bottomrule
+  \end{tabular}
+\end{table}

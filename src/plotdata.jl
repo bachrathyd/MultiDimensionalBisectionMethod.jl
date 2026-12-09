@@ -57,20 +57,28 @@ end
 
 # --- Plots.jl ------------------------------------------------------------------------------
 
-# plot(mdbm): the interpolated points
-@recipe function f(m::MDBM_Problem; dims=nothing)
-    sol = getinterpolatedsolution(m)
-    d = _dims(length(sol), dims)
-    seriestype --> :scatter
-    markersize --> 2
-    markerstrokewidth --> 0
-    label --> ""
-    xguide --> string(m.axes[d[1]].name)
-    yguide --> string(m.axes[d[2]].name)
-    if length(d) == 3
-        zguide --> string(m.axes[d[3]].name)
+"Lines or surfaces are drawn by default for solution sets of dimension 1 or 2 in at most 3 plotted parameters."
+autoconnection(m::MDBM_Problem{N,Nf}) where {N,Nf} = 1 <= N - Nf <= 2 && N <= 3
+
+# plot(mdbm): the reconstruction (lines, surface) if `connection` is true, otherwise the interpolated points.
+# `connection = :auto`: lines and surfaces for curves and surfaces in at most 3 parameters.
+@recipe function f(m::MDBM_Problem; dims=nothing, connection=:auto)
+    if connection === true || (connection === :auto && autoconnection(m))
+        (reconstruct(m),)
+    else
+        sol = getinterpolatedsolution(m)
+        d = _dims(length(sol), dims)
+        seriestype --> :scatter
+        markersize --> 2
+        markerstrokewidth --> 0
+        label --> ""
+        xguide --> string(m.axes[d[1]].name)
+        yguide --> string(m.axes[d[2]].name)
+        if length(d) == 3
+            zguide --> string(m.axes[d[3]].name)
+        end
+        ntuple(k -> sol[d[k]], length(d))
     end
-    ntuple(k -> sol[d[k]], length(d))
 end
 
 @recipe function f(e::EvaluatedPoints; dims=nothing)
@@ -138,10 +146,19 @@ end
     mdbmplot(x; kwargs...) -> figure, axis, plot
     mdbmplot!(axis, x; kwargs...)
 
-Makie plot of an `MDBM_Problem` (interpolated points; with `evaluated = true` also the
-evaluated points and with `cubes = true` the outlines of the n-cubes, in 2D) or of a
-`Reconstruction` (segments or triangles; `color` may be `:level`, `:facedim` or any Makie
-colour). Load a Makie backend (`using GLMakie` or `using CairoMakie`) to make them available.
+Makie plot of an `MDBM_Problem` or of a `Reconstruction`. Load a Makie backend
+(`using GLMakie` or `using CairoMakie`) to make the methods available.
+
+For a problem: `connection = :auto` (default) draws the reconstruction — line segments for a
+curve, triangles for a surface or a planar region — when the solution set has dimension 1 or 2
+in at most 3 parameters, and the interpolated points otherwise; `connection = false` draws the
+points only, `connection = true` forces the reconstruction. `points = true` adds the points of
+the n-cubes, `evaluated = true` the evaluated points, `cubes = true` the outlines of the
+n-cubes (2D).
+
+For a reconstruction: segments, triangles, or, for a 3-dimensional set, the triangles of its
+boundary. Points on the two sides of the seam of a periodic parameter are separate points, so
+nothing is drawn across the range.
 """
 function mdbmplot end
 function mdbmplot! end

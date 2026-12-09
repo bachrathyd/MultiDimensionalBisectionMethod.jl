@@ -263,3 +263,86 @@ Evaluations, and whether the cubes that carry the reconstruction are the same as
 - It is off by default. It relies on the neighbour check to repair wrong predictions, so a part of the solution that is isolated from everything found so far and is skipped stays lost; this was not provoked in the tests above and remains the risk to examine.
 
 Code: `predictedchildren` in [src/stage.jl](../src/stage.jl), switch in `solve!` ([src/solve.jl](../src/solve.jl)). Test: "predictive refinement". Benchmark: [benchmarks/predictive.jl](benchmarks/predictive.jl) → [results/predictive.csv](benchmarks/results/predictive.csv). Not in the manuscript yet.
+
+---
+
+## R18. Fractal dimension of a known set; time prediction on long runs
+
+Julia set of z → z² − 1, known dimension **1.2683** (the value used in the 2012 paper). Order 0, uniform refinement from a mesh size of 0.5 down to h = 1.5e-5 (15 steps, 7.7 million n-cubes, 21 million evaluations with up to 1000 iterations each, about 40 s on 8 threads). D̂ = log₂ of the ratio of the numbers of n-cubes of consecutive steps.
+
+| Step | h | n-cubes | D̂ of the step | D̂ fitted over the last 6 steps |
+|---|---|---|---|---|
+| 11 | 2.4e-4 | 230 052 | 1.2657 | 1.2558 |
+| 12 | 1.2e-4 | 554 664 | 1.2697 | 1.2627 |
+| 13 | 6.1e-5 | 1 335 396 | 1.2676 | 1.2674 |
+| 14 | 3.1e-5 | 3 213 744 | 1.2670 | 1.2681 |
+| 15 | 1.5e-5 | 7 736 428 | 1.2674 | **1.2680** |
+
+- **Accuracy: 1.2680 against 1.2683**, an error of 0.02 %; the single-step values of the last three steps are within 0.1 %. (The 2012 paper reported 1.2753 from an extrapolation over 12 steps.)
+- **The neighbour check after every step is essential for this.** Without it the estimate settles at 1.168 (−8 %) and stays there down to h = 7.6e-6: a part of the set that lies in an n-cube without a sign change at a coarse level is dropped with all its finer structure and never comes back. This is the systematic error of any box count by bisection alone.
+- Boundary of the Mandelbrot set (Hausdorff dimension 2): the single-step estimate rises steadily, 1.21 → 1.35 → 1.55 → 1.73 at steps 8, 10, 12, 14 (h = 3e-5), and has not converged. With 1000 iterations per point the classification of points very close to the boundary is itself approximate at that scale, so this run shows the trend towards 2 but does not determine the value.
+
+Prediction of the next step on these runs (steps of 3 s and longer):
+
+| Run | Step | Evaluations: predicted / actual | Time: predicted → actual |
+|---|---|---|---|
+| Julia set | 13 | 1.003 | 3.1 s → 3.6 s (−13 %) |
+| | 14 | 1.001 | 8.7 s → 7.9 s (+10 %) |
+| | 15 | 0.999 | 19.1 s → 21.0 s (−9 %) |
+| Julia set, no neighbour check | 15 | 1.000 | 8.4 s → 8.6 s (−2 %) |
+| | 16 | 1.000 | 19.3 s → 24.1 s (−20 %) |
+| Mandelbrot boundary | 13 | 1.004 | 2.8 s → 3.3 s (−16 %) |
+| | 14 | 1.010 | 10.4 s → 12.0 s (−13 %) |
+
+- Evaluations are predicted within 1 %; the time within 2–20 %, with a tendency to underestimate the last step of a run (memory growth) and whenever the growth factor is still rising (Mandelbrot).
+- As requested, `solve!` now announces a step only if it is predicted to take at least 5 s (`predictionthreshold`); shorter steps are not reported.
+
+Benchmark: [benchmarks/fractal_dimension.jl](benchmarks/fractal_dimension.jl) → [results/fractal_dimension.csv](benchmarks/results/fractal_dimension.csv).
+
+---
+
+## R19. Data structures: hash map, sorted vector, tree
+
+**What the package uses.** Every grid point and every n-cube is identified by integers on a fixed virtual grid (an initial cell is 2⁴⁰ integer steps wide, so 40 halvings are possible and nothing is renumbered when the mesh is refined; refined axis values are computed on demand, not stored).
+
+- Function values: hash map `point → value` (`Dict`), one for f, one for the constraints, one for the side data.
+- n-cubes: a vector, plus a hash set of every n-cube ever examined.
+- Neighbours: the neighbour of an n-cube across a face has the same integer corner shifted by the cube size, so it is found by one hash lookup; a *coarser* neighbour is found by looking up the ancestors of that position (corner rounded down to the coarser grid), one lookup per level; a candidate that *contains* finer n-cubes is recognised through a set of all ancestors of the current n-cubes.
+- Reconstruction: hash map `face → point`, with a face key that is the same from every n-cube that contains the face.
+
+**What was not done before, and is measured now.** The sorted vector and the 2ⁿ-tree (quadtree / octree and its analogue in more dimensions) had only been planned. They are now implemented stand-alone in the benchmark and compared on the point sets and access patterns of real runs; they are not built into the solver.
+
+Point store (time per item, single thread):
+
+| Point set | Structure | Build, ns per point | Lookup, ns | Memory, MiB |
+|---|---|---|---|---|
+| Circle 2D, 12 steps, 163 069 points | hash map, tuple key (used) | 54 | 36 | 6.3 |
+| | hash map, one integer key | 49 | 15 | 4.3 |
+| | sorted vector, binary search | 13 | 70 | 3.7 |
+| | 2ⁿ-tree | 88 | 67 | 4.0 |
+| Sphere 3D, 6 steps, 289 579 points | hash map, tuple key (used) | 76 | 29 | 16.5 |
+| | hash map, one integer key | 36 | 18 | 8.5 |
+| | sorted vector, binary search | 13 | 63 | 8.8 |
+| | 2ⁿ-tree | 62 | 42 | 5.7 |
+| 3-sphere 4D, 3 steps, 56 513 points | hash map, tuple key (used) | 64 | 24 | 5.1 |
+| | hash map, one integer key | 35 | 12 | 2.1 |
+| | sorted vector, binary search | 10 | 55 | 2.2 |
+| | 2ⁿ-tree | 168 | 31 | 1.7 |
+
+Neighbour query on meshes of mixed cube sizes (find the n-cube across every face, same size or coarser):
+
+| Mesh | Structure | Build, ns per n-cube | Query, ns |
+|---|---|---|---|
+| Peak curve 2D, adaptive 1e-6, 10 680 n-cubes | hash map + ancestors (used) | 35 | 127 |
+| | sorted vector + binary search | 74 | 171 |
+| | 2ⁿ-tree descent | 74 | 65 |
+| Needle 3D, adaptive 1e-3, 9 624 n-cubes | hash map + ancestors (used) | 36 | 91 |
+| | sorted vector + binary search | 117 | 160 |
+| | 2ⁿ-tree descent | 60 | 60 |
+
+- Lookups dominate (2ⁿ per n-cube): the hash map is 2–3 times faster than the sorted vector and 1.3–2 times faster than the tree. The sorted vector builds fastest (one merge per step) but its lookups are the slowest.
+- A tree answers neighbour queries on mixed sizes 1.5–2 times faster than the hash map with the ancestor walk, as expected. But a query costs 0.06–0.13 µs either way, i.e. a few milliseconds for a whole mesh of 10⁴ n-cubes; it matters only if one function evaluation costs well under a microsecond.
+- A possible gain that stays within hashing: a key that hashes as one integer halves the lookup time (15 instead of 36 ns). It is not implemented; the virtual coordinates of several axes do not fit into one 64-bit integer, so it needs a dedicated key type.
+- Conclusion for the present: hash maps are kept. The tree is the candidate if neighbour queries ever dominate, which they do not in any of the runs measured here.
+
+Benchmark: [benchmarks/storage.jl](benchmarks/storage.jl) → [results/storage.csv](benchmarks/results/storage.csv).

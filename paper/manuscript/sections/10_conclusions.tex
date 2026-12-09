@@ -1,9 +1,7 @@
 \section{Conclusions}
 \label{sec:conclusions}
 
-% STATUS: placeholder; written after Sections 7-9.
-% PLAN: (1) what is now fully specified: closed-form fit, acceptance limits, neighbour strategies, constraints,
-%   connection and Bezier rendering; (2) the measured effect of the adaptive refinement and which indicator and
-%   selection rule are recommended; (3) the in-cube reconstruction and its behaviour on mixed sizes;
-%   (4) limits of the method as in the scope of Section 1; (5) availability of the package.
-% TODO(measure): no quantitative statement before the experiments.
+The parts of the multi-dimensional bisection method that were so far described in words only are now specified: the closed-form linear fit on the corners of an n-cube, the solution point closest to the cube centre, the acceptance region with its tolerance limits, the neighbour check, and inequality constraints with points pinned to the constraint boundary.
+For the adaptive refinement the corner residual of the linear fit is not a sufficient indicator, because it is blind to curvature aligned with the parameter axes.
+The comparison of the linear model of an n-cube with that of its parent, safeguarded by the inherited error and by level balancing, reached the same largest error as the uniform refinement with 2.9--3.0 and 1.8 times fewer function evaluations on the two test problems with non-uniform curvature, and reproduced the uniform refinement where the curvature is uniform.
+The reconstruction from the faces of the n-cubes gave closed curves and surfaces without open edges for uniform and for mixed cube sizes, and it is cut at the constraint boundaries.

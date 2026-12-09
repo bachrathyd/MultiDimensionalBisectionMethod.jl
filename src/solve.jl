@@ -13,14 +13,15 @@ Keywords
 - budget: `timelimit` (seconds) and `evaluationlimit` for this call. Before a step the cost
   of the step is predicted from the previous ones (see [`predictstep`](@ref)); the
   refinement stops if the prediction exceeds what is left of the budget;
-- `verbosity`: `0` silent, `1` one summary line, `2` one line per step with the prediction
-  for the next step, `3` one line per stage.
+- `verbosity`: `0` silent, `1` one summary line, `2` one line per step, `3` one line per
+  stage. From `verbosity = 1` on, a step that is predicted to take at least
+  `predictionthreshold` seconds (default 5) is announced before it starts.
 """
 function solve!(m::MDBM_Problem{N}, iteration::Integer;
     directions=1:N, refinementratio::Real=1.0, abstol::Real=0.0, selection::Symbol=:minmax,
     maxleveldiff::Integer=1, globalleveldiff::Integer=0,
     neighbourcheck::Symbol=:end, neighbourmode::Symbol=:signchange, maxneighbouriteration::Integer=0,
-    timelimit::Real=Inf, evaluationlimit::Real=Inf,
+    timelimit::Real=Inf, evaluationlimit::Real=Inf, predictionthreshold::Real=5.0,
     verbosity::Integer=1, kwargs...) where {N}
     neighbourcheck in (:end, :every, :never) || throw(ArgumentError("unknown neighbourcheck $neighbourcheck"))
     opt = FitOptions(; kwargs...)
@@ -47,6 +48,10 @@ function solve!(m::MDBM_Problem{N}, iteration::Integer;
             elseif length(m.fcache) + length(m.ccache) - evals0 + p.evaluations > evaluationlimit
                 verbosity >= 1 && println("  stopped before step $k: predicted ", p.evaluations, " evaluations exceed the evaluation limit")
                 break
+            end
+            if verbosity >= 1 && p.seconds >= predictionthreshold
+                println("  step $k is predicted to take about ", round(p.seconds; sigdigits=2), " s (", p.evaluations, " evaluations, ",
+                    p.ncubes, " n-cubes; growth ", round(p.growth; digits=2), " per step)")
             end
         end
         logk = length(m.log)
@@ -111,9 +116,6 @@ function report(m::MDBM_Core, verbosity::Integer, step::Integer, from::Int)
     label = step == 0 ? "initial grid" : step < 0 ? "neighbour check" : "step $step"
     println("  ", rpad(label, 16), "cubes: ", lpad(length(m.ncubes), 8), "   new f: ", lpad(sum(s -> s.new_f, new; init=0), 8),
         "   new c: ", lpad(sum(s -> s.new_c, new; init=0), 8), "   ", round(sum(s -> s.seconds, new; init=0.0); digits=4), " s")
-    p = step >= 1 ? predictstep(m) : nothing
-    p === nothing || println("  ", " "^16, "next step predicted: ", p.ncubes, " cubes, ", p.evaluations, " evaluations, ",
-        round(p.seconds; sigdigits=3), " s  (growth ", round(p.growth; digits=2), ", dimension ", round(p.dimension; digits=2), ")")
     if verbosity >= 3
         for s in new
             println("      ", rpad(s.kind, 12), "candidates ", s.candidates, " → accepted ", s.accepted,

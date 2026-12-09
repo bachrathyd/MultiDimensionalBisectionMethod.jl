@@ -31,7 +31,7 @@ function report(io, name, m, cons, exact; kw...)
 end
 
 open(joinpath(@__DIR__, "results", "constraints_nd.csv"), "w") do io
-    println(io, "case,ncubes,f_evaluations,c_evaluations,simplices,min_c_cube_points,min_c_reconstruction,max_abs_c_on_boundary,measure,exact,error_percent,t_reconstruct")
+    println(io, "case;ncubes;f_evaluations;c_evaluations;simplices;min_c_cube_points;min_c_reconstruction;max_abs_c_on_boundary;measure;exact;error_percent;t_reconstruct")
     S = MDBM.solve!
     P = MDBM.MDBM_Problem
     # --- 2 parameters

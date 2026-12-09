@@ -1,7 +1,7 @@
 import MultiDimensionalBisectionMethod as MDBM
 using MultiDimensionalBisectionMethod: MDBM_Problem, GridAxis, solve!, interpolate!, refine!, checkneighbour!,
     connect, triangulation, getinterpolatedsolution, getinterpolatedgradient, getevaluatedpoints,
-    getevaluatedfunctionvalues, getcubeerror, getcubelevel, getsidedata, recreate, reconstruct, boundaryfacets
+    getevaluatedfunctionvalues, getcubeerror, getcubelevel, getsidedata, recreate, reconstruct, boundaryfacets, axesextend!
 using Test, LinearAlgebra, StaticArrays
 
 nsphere(x...) = norm(x) - 1.0
@@ -360,6 +360,45 @@ end
     disc = reconstruct(solve!(MDBM_Problem(nothing, ax2; constraint=(x, y) -> 1 - x^2 - y^2), 3; verbosity=0))
     @test recipe(disc)[1].plotattributes[:seriestype] == :shape
     @test !isempty(methods(MDBM.mdbmplot)) || isempty(methods(MDBM.mdbmplot))     # defined; methods come with Makie
+end
+
+@testset "step prediction and budget" begin
+    m = solve!(MDBM_Problem(nsphere, ax3), 4; verbosity=0)
+    @test [s.step for s in m.steps] == 0:4
+    @test m.steps[end].new_f > 0 && sum(s -> s.new_f, m.steps) <= length(m.fcache)
+    p = MDBM.predictstep(m)
+    @test 1.9 < p.dimension < 2.2                     # a surface: box-counting dimension 2 (2.10 between steps 3 and 4)
+    m5 = solve!(MDBM_Problem(nsphere, ax3), 5; verbosity=0, neighbourcheck=:never)
+    @test 0.9 < p.ncubes / length(m5.ncubes) < 1.1    # predicted number of n-cubes of step 5
+    @test 0.8 < p.evaluations / m5.steps[end].new_f < 1.2
+    c = solve!(MDBM_Problem(nsphere, ax2), 6; verbosity=0)
+    @test 0.95 < MDBM.predictstep(c).dimension < 1.05 # a curve
+    lim = solve!(MDBM_Problem(nsphere, ax3), 10; verbosity=0, evaluationlimit=5000)
+    @test length(lim.steps) < 11 && length(lim.fcache) <= 5000 + 400      # stopped before the step that would exceed it
+    @test length(solve!(MDBM_Problem(nsphere, ax3), 10; verbosity=0, timelimit=0.0).steps) == 2   # no prediction before two steps exist
+    # continuing a solved problem adds steps and does not re-evaluate the initial grid
+    n = length(m.fcache)
+    solve!(m, 1; verbosity=0)
+    @test length(m.steps) == 6 && length(m.fcache) > n
+end
+
+@testset "extending the range of an axis" begin
+    f(x, y) = x^2 + y^2 - 2.0^2
+    small = solve!(MDBM_Problem(f, (:x => -1.0:1.0:1.0, :y => -1.0:1.0:3.0)), 3; verbosity=0)
+    x, _ = getinterpolatedsolution(small)
+    @test maximum(x) < 1.2 && minimum(x) > -1.2       # only the part inside the range
+    nold = length(small.fcache)
+    axesextend!(small, :x; prepend=[-3.0, -2.0], append=[2.0, 3.0])
+    @test small.axes[1].ticks == -3.0:1.0:3.0
+    @test all(k -> small.fcache[k][1] == f(MDBM.coordinates(small.core, k)...), keys(small.fcache))   # values moved with their points
+    solve!(small, 3; verbosity=0)
+    full = solve!(MDBM_Problem(f, (:x => -3.0:1.0:3.0, :y => -1.0:1.0:3.0)), 6; verbosity=0)
+    x, y = getinterpolatedsolution(small)
+    @test minimum(x) < -1.9 && maximum(x) > 1.9
+    @test maximum(abs.(hypot.(x, y) .- 2)) < 2e-3
+    @test isempty(setdiff(Set(nc for nc in small.ncubes if maximum(nc.level) == 6), Set(full.ncubes)))
+    @test_throws ArgumentError axesextend!(small, :x; append=[0.5])
+    @test_throws ArgumentError axesextend!(small, :z; append=[9.0])
 end
 
 @testset "stepwise use and contour levels" begin

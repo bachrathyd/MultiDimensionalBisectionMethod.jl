@@ -31,6 +31,15 @@ function blankdata(::Val{N}, ::Val{Nfc}, ::Type{FT}) where {N,Nfc,FT}
     CubeData{N,Nfc,FT,N * Nfc}(zero(SVector{N,FT}), nanf, z, zero(SVector{Nfc,Bool}), nanv, nanf, z, FT(NaN), FT(NaN))
 end
 
+"Summary of one refinement step of `solve!` (step 0: the initial grid)."
+struct StepSummary
+    step::Int
+    ncubes::Int
+    new_f::Int
+    new_c::Int
+    seconds::Float64
+end
+
 struct StepLog
     kind::Symbol
     candidates::Int
@@ -57,6 +66,7 @@ struct MDBM_Core{N,Nf,Nc,Nfc,NL,FT,AX}
     flevel::SVector{Nf,FT}
     clevel::SVector{Nc,FT}
     log::Vector{StepLog}
+    steps::Vector{StepSummary}
 end
 
 blankdata(::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}) where {N,Nf,Nc,Nfc,NL,FT} = blankdata(Val(N), Val(Nfc), FT)
@@ -133,7 +143,7 @@ function MDBM_Core(::Val{N}, ::Val{nf}, ::Val{nc}, ::Type{FT}, ax, level_f, leve
     cl = level_c === nothing ? zero(SVector{nc,FT}) : tosv(Val(nc), FT, level_c)
     MDBM_Core{N,nf,nc,nfc,N * nfc,FT,typeof(ax)}(ax,
         Dict{PointKey{N},SVector{nf,FT}}(), Dict{PointKey{N},SVector{nc,FT}}(),
-        initial, fill(blank, length(initial)), fill(false, length(initial)), Set{NCube{N}}(), fl, cl, StepLog[])
+        initial, fill(blank, length(initial)), fill(false, length(initial)), Set{NCube{N}}(), fl, cl, StepLog[], StepSummary[])
 end
 
 """
@@ -145,7 +155,7 @@ e.g. to compute another contour level without re-evaluating known points.
 function recreate(m::MDBM_Problem{N,Nf,Nc,Nfc,NL,FT}; contour_level_f=nothing, contour_level_c=nothing) where {N,Nf,Nc,Nfc,NL,FT}
     fresh = MDBM_Core(Val(N), Val(Nf), Val(Nc), FT, m.axes, contour_level_f, contour_level_c)
     core = typeof(m.core)(m.axes, m.fcache, m.ccache, fresh.ncubes, fresh.data, fresh.fitted,
-        fresh.visited, fresh.flevel, fresh.clevel, StepLog[])
+        fresh.visited, fresh.flevel, fresh.clevel, StepLog[], StepSummary[])
     return MDBM_Problem(m.f, m.c, m.fvec, m.cgroups, m.sidedata, m.sidecache, core)
 end
 
@@ -160,4 +170,62 @@ function Base.show(io::IO, m::MDBM_Problem{N,Nf,Nc}) where {N,Nf,Nc}
     print(io, "  bracketing n-cubes: ", length(m.ncubes))
     isempty(m.ncubes) || print(io, " (levels ", minimum(c -> minimum(c.level), m.ncubes), "…", maximum(c -> maximum(c.level), m.ncubes), ")")
     print(io, "\n  evaluations: f ", length(m.fcache), ", c ", length(m.ccache))
+end
+
+"""
+    axesextend!(mdbm, axis; prepend = [], append = [])
+
+Extend the examined range along the parameter `axis` (index or name) by new grid ticks before
+and/or after the present ones. Everything computed so far is kept; the new initial n-cubes
+are added unevaluated, so continue with `solve!` or `interpolate!` / `checkneighbour!`.
+"""
+function axesextend!(m::MDBM_Problem{N}, axis; prepend=(), append=()) where {N}
+    core = m.core
+    d = axis isa Integer ? Int(axis) : findfirst(a -> a.name == Symbol(axis), core.axes)
+    (d !== nothing && 1 <= d <= N) || throw(ArgumentError("no axis $axis"))
+    ax = core.axes[d]
+    T = eltype(ax.ticks)
+    pre = T[x for x in prepend]
+    post = T[x for x in append]
+    new = vcat(pre, ax.ticks, post)
+    if T <: Real
+        (issorted(new) && allunique(new)) || (issorted(new; rev=true) && allunique(new)) ||
+            throw(ArgumentError("the extended axis must be strictly monotonic"))
+    end
+    oldcells = ncells(ax)
+    np = length(pre)
+    if np > 0
+        shift = Int64(np) << MAXLEVEL
+        sh(key) = Base.setindex(key, key[d] + shift, d)
+        rekey!(core.fcache, sh)
+        rekey!(core.ccache, sh)
+        rekey!(m.sidecache, sh)
+        for i in eachindex(core.ncubes)
+            core.ncubes[i] = NCube{N}(sh(core.ncubes[i].corner), core.ncubes[i].level)
+        end
+        old = collect(core.visited)
+        empty!(core.visited)
+        for nc in old
+            push!(core.visited, NCube{N}(sh(nc.corner), nc.level))
+        end
+    end
+    empty!(ax.ticks)
+    append!(ax.ticks, new)
+    blank = blankdata(core)
+    newcells = vcat(collect(0:np-1), collect(np+oldcells:ncells(ax)-1))
+    ranges = ntuple(k -> k == d ? newcells : collect(0:ncells(core.axes[k])-1), N)
+    for I in Iterators.product(ranges...)
+        push!(core.ncubes, NCube{N}(ntuple(k -> Int64(I[k]) << MAXLEVEL, N), ntuple(_ -> Int8(0), N)))
+        push!(core.data, blank)
+        push!(core.fitted, false)
+    end
+    return m
+end
+function rekey!(cache::Dict, sh)
+    items = collect(cache)
+    empty!(cache)
+    for (k, v) in items
+        cache[sh(k)] = v
+    end
+    return cache
 end

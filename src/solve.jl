@@ -5,25 +5,44 @@ Run `iteration` refinement steps and the neighbour check.
 
 Keywords
 - interpolation: `interpolationorder`, `normp`, `ncubetolerance`, `requiresignchange`,
-  `constraintpinning`, `errorindicator` (see [`FitOptions`](@ref));
+  `constraintpinning`, `errorindicator`, `inheritederror` (see [`FitOptions`](@ref));
 - refinement: `directions`, `refinementratio`, `abstol`, `selection`, `maxleveldiff`,
   `globalleveldiff` (see [`refine!`](@ref));
 - neighbours: `neighbourcheck` = `:end` (once after the last step), `:every` (after every
   step) or `:never`; `neighbourmode`, `maxneighbouriteration` (see [`checkneighbour!`](@ref));
-- `verbosity`: `0` silent, `1` one summary line, `2` one line per step, `3` one line per stage.
+- budget: `timelimit` (seconds) and `evaluationlimit` for this call. Before a step the cost
+  of the step is predicted from the previous ones (see [`predictstep`](@ref)); the
+  refinement stops if the prediction exceeds what is left of the budget;
+- `verbosity`: `0` silent, `1` one summary line, `2` one line per step with the prediction
+  for the next step, `3` one line per stage.
 """
 function solve!(m::MDBM_Problem{N}, iteration::Integer;
     directions=1:N, refinementratio::Real=1.0, abstol::Real=0.0, selection::Symbol=:minmax,
     maxleveldiff::Integer=1, globalleveldiff::Integer=0,
     neighbourcheck::Symbol=:end, neighbourmode::Symbol=:signchange, maxneighbouriteration::Integer=0,
+    timelimit::Real=Inf, evaluationlimit::Real=Inf,
     verbosity::Integer=1, kwargs...) where {N}
     neighbourcheck in (:end, :every, :never) || throw(ArgumentError("unknown neighbourcheck $neighbourcheck"))
     opt = FitOptions(; kwargs...)
     t0 = time()
+    evals0 = length(m.fcache) + length(m.ccache)
     log0 = length(m.log)
-    interpolate!(m, opt)
-    report(m, verbosity, 0, log0)
+    if !all(m.fitted)
+        interpolate!(m, opt)
+        summarize!(m.core, log0)
+        report(m, verbosity, 0, log0)
+    end
     for k in 1:iteration
+        p = predictstep(m)
+        if p !== nothing
+            if time() - t0 + p.seconds >= timelimit
+                verbosity >= 1 && println("  stopped before step $k: predicted ", round(p.seconds; sigdigits=3), " s exceeds the time limit")
+                break
+            elseif length(m.fcache) + length(m.ccache) - evals0 + p.evaluations > evaluationlimit
+                verbosity >= 1 && println("  stopped before step $k: predicted ", p.evaluations, " evaluations exceed the evaluation limit")
+                break
+            end
+        end
         logk = length(m.log)
         nsplit = refine!(m.core; directions=directions, refinementratio=refinementratio, abstol=abstol, selection=selection,
             maxleveldiff=maxleveldiff, globalleveldiff=globalleveldiff)
@@ -33,6 +52,7 @@ function solve!(m::MDBM_Problem{N}, iteration::Integer;
         end
         interpolate!(m, opt; kind=:refine)
         neighbourcheck === :every && checkneighbour!(m, opt; neighbourmode=neighbourmode, maxiteration=maxneighbouriteration)
+        summarize!(m.core, logk)
         report(m, verbosity, k, logk)
     end
     if neighbourcheck === :end
@@ -47,6 +67,37 @@ function solve!(m::MDBM_Problem{N}, iteration::Integer;
     return m
 end
 
+function summarize!(core::MDBM_Core, from::Int)
+    new = @view core.log[from+1:end]
+    push!(core.steps, StepSummary(length(core.steps), length(core.ncubes), sum(s -> s.new_f, new; init=0),
+        sum(s -> s.new_c, new; init=0), sum(s -> s.seconds, new; init=0.0)))
+    return core
+end
+
+"""
+    predictstep(mdbm) -> (growth, dimension, ncubes, evaluations, seconds) or `nothing`
+
+Prediction for the next refinement step from the last two steps of `solve!`.
+
+`growth` is the ratio of the numbers of bracketing n-cubes of the last two steps and
+`dimension = log2(growth)`. With uniform refinement this is the running box-counting
+dimension of the solution set: the number of n-cubes of size `h` behaves as `h^(-D)`. It
+equals `N - Nf` for a smooth solution set that is resolved by the mesh and is larger for a
+fractal one or while new parts are still being found. The number of new evaluations and the
+time of the last step are multiplied by `growth` to predict the next step. With adaptive
+refinement `growth` is only the observed growth factor.
+"""
+predictstep(m::MDBM_Problem) = predictstep(m.core)
+function predictstep(core::MDBM_Core)
+    s = core.steps
+    length(s) >= 2 || return nothing
+    a, b = s[end-1], s[end]
+    (a.ncubes > 0 && b.ncubes > 0) || return nothing
+    g = b.ncubes / a.ncubes
+    return (growth=g, dimension=log2(g), ncubes=round(Int, b.ncubes * g), evaluations=round(Int, (b.new_f + b.new_c) * g),
+        seconds=b.seconds * g)
+end
+
 report(m::MDBM_Problem, args...) = report(m.core, args...)
 function report(m::MDBM_Core, verbosity::Integer, step::Integer, from::Int)
     verbosity >= 2 || return
@@ -54,6 +105,9 @@ function report(m::MDBM_Core, verbosity::Integer, step::Integer, from::Int)
     label = step == 0 ? "initial grid" : step < 0 ? "neighbour check" : "step $step"
     println("  ", rpad(label, 16), "cubes: ", lpad(length(m.ncubes), 8), "   new f: ", lpad(sum(s -> s.new_f, new; init=0), 8),
         "   new c: ", lpad(sum(s -> s.new_c, new; init=0), 8), "   ", round(sum(s -> s.seconds, new; init=0.0); digits=4), " s")
+    p = step >= 1 ? predictstep(m) : nothing
+    p === nothing || println("  ", " "^16, "next step predicted: ", p.ncubes, " cubes, ", p.evaluations, " evaluations, ",
+        round(p.seconds; sigdigits=3), " s  (growth ", round(p.growth; digits=2), ", dimension ", round(p.dimension; digits=2), ")")
     if verbosity >= 3
         for s in new
             println("      ", rpad(s.kind, 12), "candidates ", s.candidates, " → accepted ", s.accepted,

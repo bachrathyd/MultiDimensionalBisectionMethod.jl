@@ -239,7 +239,27 @@ function fig_neighbourgraph()
     return stats
 end
 
-const ALL = (; fig_method_circle, fig_adaptive_curve, fig_cost_error, fig_indicators, fig_surface, fig_constraints, fig_sidedata, fig_branch_codim2, fig_neighbourgraph)
+# ---------------------------------------------------------------------------------------------
+function fig_prediction()
+    raw = readdlm(joinpath(RES, "prediction.csv"), ','; skipstart=1)
+    fig = Figure(size=(1000, 430))
+    for (k, (name, title)) in enumerate((("circle", "circle (curve in 2D)"), ("sphere", "sphere (surface in 3D)"), ("mandelbrot", "Mandelbrot set boundary (2D)")))
+        rows = [i for i in axes(raw, 1) if raw[i, 1] == name && raw[i, 2] >= 3]
+        st = Int.(raw[rows, 2])
+        ax = Axis(fig[1, k]; xlabel="refinement step", ylabel=k == 1 ? "predicted / actual new evaluations [-]" : "", title=title, xticks=st)
+        hlines!(ax, [1.0]; color=:gray, linestyle=:dash)
+        scatterlines!(ax, st, Float64.(raw[rows, 8]) ./ Float64.(raw[rows, 4]); color=:crimson, marker=:circle, label="running box-counting dimension")
+        scatterlines!(ax, st, Float64.(raw[rows, 11]) ./ Float64.(raw[rows, 4]); color=:black, marker=:utriangle, label="topological, 2^(n−m)")
+        ylims!(ax, 0.8, 1.2)
+        ax2 = Axis(fig[2, k]; xlabel="refinement step", ylabel=k == 1 ? "running dimension [-]" : "", xticks=st)
+        scatterlines!(ax2, st, Float64.(raw[rows, 6]); color=:crimson)
+        k == 1 && axislegend(ax; position=:rt, framevisible=false, labelsize=10)
+    end
+    rowsize!(fig.layout, 2, Relative(0.35))
+    savefig("fig_prediction", fig)
+end
+
+const ALL = (; fig_method_circle, fig_adaptive_curve, fig_cost_error, fig_indicators, fig_surface, fig_constraints, fig_sidedata, fig_branch_codim2, fig_neighbourgraph, fig_prediction)
 for name in (isempty(ARGS) ? keys(ALL) : Symbol.(ARGS))
     r = ALL[name]()
     r === nothing || r isa Bool || println(name, " => ", r)

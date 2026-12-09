@@ -291,7 +291,7 @@ batch, fit and select. Returns the accepted cubes and their data.
 """
 function stage!(m::MDBM_Problem{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, parents::Vector{CubeData{N,Nfc,FT,NL}},
     opt::FitOptions, kind::Symbol) where {N,Nf,Nc,Nfc,NL,FT}
-    t0 = time()
+    t0 = time_ns()
     core = m.core
     ncand = length(cands)
     union!(core.visited, cands)
@@ -309,7 +309,7 @@ function stage!(m::MDBM_Problem{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, par
     end
     outc, outd = fitstage(core, cands, parents, opt)
     m.sidedata === nothing || evaluate_side!(m, outc)
-    push!(core.log, StepLog(kind, ncand, length(outc), newf, newc, time() - t0))
+    push!(core.log, StepLog(kind, ncand, length(outc), newf, newc, (time_ns() - t0) / 1e9))
     return outc, outd
 end
 

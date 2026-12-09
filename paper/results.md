@@ -24,6 +24,8 @@ Where to look for more: log of the package work in [progress_julia_mdbm.md](prog
 | R9 | Old neighbour graph on mixed cube sizes | `fig_neighbourgraph` |
 | R10 | Speed and first-call time | tables |
 | R11 | Open points | — |
+| R12 | Prediction of the next step (box-counting dimension), budgets | `fig_prediction` |
+| R13 | Extending the range of an axis | — |
 
 ---
 
@@ -197,6 +199,39 @@ Same results as MDBM.jl v0.2.2 (cubes, evaluations, errors, edges identical in e
 - Cut of the reconstruction at constraints: implemented and tested in 2D; not yet tested on a surface in 3D with a constraint.
 - Corner notch where two constraints meet (R7).
 - A part of the solution that crosses no edge of its cube (a small closed curve inside one cube) is found by the cube points but not drawn by the reconstruction.
-- Not implemented yet: order-2 interpolation, time prediction from the box-counting dimension, dense start / automatic strategy for cheap functions, predictive refinement, Bézier rendering, `axesextend!`, neighbour-consistency indicator.
+- Not implemented yet: order-2 interpolation, dense start / automatic strategy for cheap functions, predictive refinement, Bézier rendering, neighbour-consistency indicator, a non-memoized mode.
 - Plotting: Plots.jl recipes and the Makie extension exist ([src/plotdata.jl](../src/plotdata.jl), [ext/MDBMMakieExt.jl](../ext/MDBMMakieExt.jl)); all figures here use the Makie extension with CairoMakie. GLMakie was not run in this session (no display), and Plots.jl recipes are tested only through `RecipesBase`, not by rendering.
 - `examples/` still contains the old-API scripts except the new side-data example.
+
+---
+
+## R12. Prediction of the next step (box-counting dimension), budgets
+
+![prediction](figures/out/fig_prediction.png)
+
+After every refinement step `solve!` stores the number of cubes, the new evaluations and the time of the step (`mdbm.steps`). `MDBM.predictstep(mdbm)` uses the last two steps:
+
+- growth g = N_k / N_{k−1}, running box-counting dimension D̂ = log₂ g (uniform refinement);
+- next step: N_k·g cubes, (new evaluations of step k)·g evaluations, (time of step k)·g seconds.
+
+`solve!(mdbm, n; timelimit = …, evaluationlimit = …)` stops before a step whose prediction exceeds what is left of the budget; `verbosity = 2` prints the prediction after every step.
+
+Measured (uniform refinement, no neighbour check; top row: predicted / actual number of new evaluations):
+
+- Circle and sphere: the running dimension tends to 1 and 2. From step 4 on the prediction of the evaluations is within 2 % for both; the topological rule 2^(n−m) is 6–17 % low on the sphere in the first steps, because the number of cubes still grows faster than h⁻².
+- Mandelbrot boundary (order 0, 400 iterations per point): the running dimension rises from 1.07 to 1.20 over steps 3–9. The prediction stays within 3 %; the topological rule is 12 % low at step 9 and gets worse with every step (it assumes dimension 1).
+- Time: with these cheap functions a step takes milliseconds and the measured times scatter (garbage collection), e.g. the sphere step 5 was predicted 0.46 s and took 0.05 s after a slow step 4. The time prediction is only as good as the time of the last step is representative; it was not tested with an expensive function yet.
+
+The MATLAB version predicts with 2^(n−m) and the cumulative time (`timelength_check.m`); the fractal-aware version did not exist before.
+
+Code: `predictstep`, `summarize!`, budget check in `solve!` in [src/solve.jl](../src/solve.jl). Test: "step prediction and budget". Benchmark: [benchmarks/prediction.jl](benchmarks/prediction.jl) → [results/prediction.csv](benchmarks/results/prediction.csv). Manuscript: §9.3 (formula written, results not yet).
+
+---
+
+## R13. Extending the range of an axis
+
+`MDBM.axesextend!(mdbm, :x; prepend = [-3.0, -2.0], append = [2.0, 3.0])` adds grid ticks before and/or after the present ones. All computed values are kept (the integer coordinates are shifted when ticks are prepended), the new initial cubes are added unevaluated, and `solve!` continues.
+
+Test "extending the range of an axis": a circle of radius 2 computed on x ∈ [−1, 1], then extended to [−3, 3] and continued, gives the full part of the circle with the same error bound (2e-3 at 6 steps) and only cubes that the direct computation on the wide range also has.
+
+Code: `axesextend!` in [src/problem.jl](../src/problem.jl).

@@ -402,31 +402,56 @@ function fig_bezier()
     sphere(x, y, z) = sqrt(x^2 + y^2 + z^2) - 1.0
     m = MDBM.solve!(MDBM.MDBM_Problem(sphere, ntuple(_ -> -2.0:1.0:2.0, 3)), 2; verbosity=0)
     R = MDBM.reconstruct(m)
+    S0 = MDBM.smooth(R, m; subdivisions=5, correct=false)
     S = MDBM.smooth(R, m; subdivisions=5)
-    fig = Figure(size=(1100, 470))
-    for (k, (X, title)) in enumerate(((R, "(a) flat triangles: $(length(R.simplices))"), (S, "(b) cubic patches,
-every edge in 5 parts")))
-        ax3 = Axis3(fig[1, k]; title=title, aspect=:data, azimuth=0.9, elevation=0.35); hidedecorations!(ax3)
+    err(X) = maximum(p -> abs(norm(p) - 1), X.points)
+    @printf("fig_bezier: %d triangles, largest distance from the sphere: flat %.2e, patches on the reconstructed points %.2e, on the corrected points %.2e\n",
+        length(R.simplices), err(R), err(S0), err(S))
+    fig = Figure(size=(1500, 460))
+    for (k, (X, title)) in enumerate(((R, "(a) flat triangles: $(length(R.simplices))"), (S0, "(b) cubic patches through\nthe reconstructed points"),
+        (S, "(c) cubic patches through\nthe corrected points")))
+        Label(fig[1, k], title; font=:bold, tellwidth=false)
+        ax3 = Axis3(fig[2, k]; aspect=:data, azimuth=0.9, elevation=0.35, protrusions=0); hidedecorations!(ax3)
         MDBM.mdbmplot!(ax3, X; color=:lightsteelblue, wireframe=(k == 1))
     end
-    # (c) one triangle: vertices, fitted gradients, the patch over the flat triangle
-    area(t) = norm(cross(collect(R.points[t[2]]) .- collect(R.points[t[1]]), collect(R.points[t[3]]) .- collect(R.points[t[1]])))
-    cand = [j for (j, t) in enumerate(R.simplices) if all(i -> R.points[i][1] > 0.3 && R.points[i][2] > 0.3 && R.points[i][3] > 0.3, t)]
-    j = cand[argmax([area(R.simplices[q]) for q in cand])]
-    s = R.simplices[j]
-    one = MDBM.Reconstruction{3,eltype(R.points),eltype(R.grid)}(R.points, R.facedim, [s], [R.cube[j]], R.names, R.twin, R.grid)
-    So = MDBM.smooth(one, m; subdivisions=5)
-    P = [Point3f(R.points[i]) for i in s]
+    # (d) one large triangle of a coarse solution: vertices, gradients, control points, the patch over the flat triangle
+    mc = MDBM.solve!(MDBM.MDBM_Problem(sphere, ntuple(_ -> range(-1.6, 1.6; length=5), 3)), 0; verbosity=0)
+    Rc = MDBM.reconstruct(mc)
+    grid = MDBM.correctedgrid(Rc, mc.core)
+    A = MDBM.pointmodels(grid, Rc, mc.core)[2]
+    pt(i) = Point3f(ntuple(d -> MDBM.axisvalue(mc.core.axes[d], grid[i][d]), 3))
+    area(t) = norm(cross(pt(t[2]) - pt(t[1]), pt(t[3]) - pt(t[1])))
+    cand = [j for (j, t) in enumerate(Rc.simplices) if all(i -> all(>(-1e-6), pt(i)), t)]
+    j = cand[argmax([area(Rc.simplices[q]) for q in cand])]
+    s = Rc.simplices[j]
+    one = MDBM.Reconstruction{3,eltype(Rc.points),eltype(Rc.grid)}(Rc.points, Rc.facedim, [s], [Rc.cube[j]], Rc.names, Rc.twin, grid)
+    So = MDBM.smoothpatches(one, mc.core, A, 8)
+    P = [pt(i) for i in s]
+    nrm = [Point3f(normalize(Vector(A[i][:, 1]))) for i in s]
     c = sum(P) / 3
-    ax3 = Axis3(fig[1, 3]; title="(c) one triangle (black), its patch,
-gradients at the vertices", aspect=:data, azimuth=atan(c[2], c[1]) + 1.2, elevation=0.15); hidedecorations!(ax3)
+    Label(fig[1, 4], "(d) one triangle (black), gradients (green),
+control points (open), cubic patch (orange)"; font=:bold, tellwidth=false)
+    ax3 = Axis3(fig[2, 4]; aspect=:data, azimuth=atan(c[2], c[1]) + 1.25, elevation=0.12, protrusions=0); hidedecorations!(ax3)
+    mesh!(ax3, P, [1 2 3]; color=(:gray, 0.25), shading=NoShading)
     lines!(ax3, [P[1], P[2], P[3], P[1]]; color=:black, linewidth=2.5)
+    used = sort!(unique!([i for t in So.simplices for i in t]))
+    renum = Dict(i => k for (k, i) in enumerate(used))
+    mesh!(ax3, [Point3f(So.points[i]) for i in used], reduce(vcat, [[renum[t[1]] renum[t[2]] renum[t[3]]] for t in So.simplices]); color=(:darkorange, 0.45), shading=NoShading)
     seg = [Point3f(So.points[t[k]]) for t in So.simplices for k in (1, 2, 2, 3, 3, 1)]
-    linesegments!(ax3, seg; color=:darkorange, linewidth=1.2)
-    for p in P                                         # gradient of the sphere: radial
-        lines!(ax3, [p, p .+ 0.08f0 .* p ./ norm(p)]; color=:forestgreen, linewidth=3)
+    linesegments!(ax3, seg; color=(:darkorange, 0.9), linewidth=0.6)
+    for (a, b) in ((1, 2), (2, 3), (3, 1))                              # the edges: cubic curves with their control polygons
+        ca = P[a] + ((P[b] - P[a]) - dot(P[b] - P[a], nrm[a]) * nrm[a]) / 3
+        cb = P[b] + ((P[a] - P[b]) - dot(P[a] - P[b], nrm[b]) * nrm[b]) / 3
+        ts = range(0, 1; length=40)
+        lines!(ax3, [(1 - t)^3 * P[a] + 3 * (1 - t)^2 * t * ca + 3 * (1 - t) * t^2 * cb + t^3 * P[b] for t in ts]; color=:orangered, linewidth=3.5)
+        lines!(ax3, [P[a], ca, cb, P[b]]; color=:gray30, linewidth=1, linestyle=:dash)
+        scatter!(ax3, [ca, cb]; color=:white, strokecolor=:black, strokewidth=1.5, markersize=10)
     end
-    scatter!(ax3, P; color=:crimson, markersize=14)
+    for (p, n) in zip(P, nrm)
+        lines!(ax3, [p, p + 0.3f0 * n]; color=:forestgreen, linewidth=4)
+        scatter!(ax3, [p + 0.3f0 * n]; color=:forestgreen, markersize=9, marker=:circle)
+    end
+    scatter!(ax3, P; color=:crimson, markersize=15)
     savefig("fig_bezier", fig)
 end
 

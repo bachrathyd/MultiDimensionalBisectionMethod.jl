@@ -5,7 +5,7 @@ Environment: Julia 1.12.6; package at v0.2.2 + unreleased vectorized evaluation 
 
 ## Phase status (updated 2026-12-09)
 
-All work is on branch `v1` (pushed), package `MultiDimensionalBisectionMethod`, 268 tests passing. "Results" refers to sections of [results.md](results.md).
+All work is on branch `v1` (pushed), package `MultiDimensionalBisectionMethod`, 292 tests passing. "Results" refers to sections of [results.md](results.md).
 
 | Phase | Content | State | Results |
 |---|---|---|---|
@@ -20,13 +20,15 @@ All work is on branch `v1` (pushed), package `MultiDimensionalBisectionMethod`, 
 | P6 | Step log, prediction from the running box-counting dimension, time and evaluation budget, 5 s announcement threshold | done | R12, R18 |
 | P6b | Dense start / automatic strategy for cheap functions, non-memoized mode | **not done** | – |
 | P7 | Reconstruction inside the n-cubes: any dimension, mixed sizes, periodic seam, constraints by `:cut` or `:snap`, oriented surfaces | done | R1, R5, R6, R8, R15, R17, R20, R22 |
-| P8 | Plots.jl recipes, Makie extension, automatic lines/surfaces, `smooth` (cubic Bézier) | done; GLMakie not run in this environment, Plots recipes not rendered | R17, R22 |
+| P8 | Plots.jl recipes, Makie extension, automatic lines/surfaces, `smooth` (cubic Bézier, with correction of the points from the stored second differences) | done; GLMakie not run in this environment, Plots recipes not rendered | R17, R22, R27 |
 | P9 | README, settings guide, Documenter pages, examples | README, guide, 9 examples done; docs not built; registration and repository rename **not done** | – |
 | P10 | Live plotting during long runs | **not done** | – |
 | P11 | Swept-domain wrapper (separate publication) | **not done** | – |
 | P12 | Port of the remaining MATLAB / old Julia examples | 9 new examples; 35 old scripts in `examples/legacy_v0.2/` **not ported** | – |
 | – | `axesextend!`, ordered constraints, side data, contour levels (`recreate`), vectorized evaluation | done | R7, R13 |
 | – | Overhead and comparison with the brute force (benchmark) | done: 0.8–2.2 µs per evaluation | R24 |
+| – | Scaling with threads (benchmark) | measured: only the function calls are parallel; speed-up 4.9 on 6 cores at 90 µs per call, none below 1 µs. Threading of the bookkeeping **not done** | R28 |
+| – | Robustness to the return type of the user's function | done: conversion with clear messages, Bool as ±1, note on NaN | R29 |
 
 ## Found in the code survey (2026-12-08) — nothing measured yet
 
@@ -256,3 +258,11 @@ Not done
 - Found while making the figures: an n-cube with the corner pattern (+, −, −, +) has a zero fitted gradient and is dropped by order 1 (kept by order 0); it is recovered at the next level by the neighbour check. Stated in the manuscript §3.2 and §7.1.
 - Appendix example (R25): D-curves of the delayed oscillator as 2 equations in 3 parameters, 13 927 evaluations; shows that the semi-discretized stability boundary with 24 steps per delay is off by up to 0.11 (first order in the step).
 - Unchanged open items: P6b, P10, P11, P12, docs build, registration / repository rename, single-integer hash key, precompile time at the 40 s limit.
+
+**2026-12-09 — after the author's review: accuracy of the smoothed points, threads, return types**
+- `smooth`: measured by evaluating the distance at every generated point (R27). The patches through the reconstructed points are as inaccurate as the points (second order), also with exact gradients, and wavy: this was the reason of the visible edges. New: `pointmodels` / `correctedgrid` complete the multilinear interpolant of an n-cube with the second differences of the values stored one cube size further out, and move the points onto its zero set (no evaluation). Third-order points (torus: mean error 60–450 times smaller), fourth-order patches for a quadratic function, crease angle on the sphere 12° → 1.7°. `smooth(R, mdbm; correct = true)` is the default; `correct = false` is the old behaviour. `reconstruct` is unchanged.
+- Threads (R28): only the calls of the user's function are threaded. T ≈ n_ev·(s + c/p) with s = 1.2–2.3 µs. Good scaling needs a function of about 0.1 ms or more; the break-even against the full grid rises from 0.1 µs (1 thread) to about 0.5 µs (12 threads). Profile of the bookkeeping: missing points 22 %, fits 17 %, refinement 28 %, neighbour check 16 %.
+- Return types (R29): Int / Union / non-inferable results work and cost at most 0.3 µs per call. Changed: `Bool` is taken as ±1 with a warning (before: `false` was an exact zero and the whole region was kept, 700 000 n-cubes; a Bool constraint was satisfied everywhere); clear `ArgumentError` / `DimensionMismatch` messages for complex values, non-numbers and a changing number of values; `solve!` prints a note if the function was NaN or Inf at evaluated points.
+- Tests: 292 passing. Precompilation 42 s (limit about 40 s).
+- Repository name decided by the author: `MultiDimensionalBisectionMethod` (URL in the manuscript: `…/MultiDimensionalBisectionMethod.jl`); the rename on GitHub and the registration are still to be done.
+- Possible next step found here (not done): use the completed model in `reconstruct` itself, or as a third-order point of the n-cubes without the additional evaluations of interpolation order 2.

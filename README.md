@@ -88,6 +88,7 @@ The defaults are the robust choice: order-1 interpolation with a generous accept
 | several constraints of different cost | `constraint = (cheap, expensive)` | the expensive one is skipped where the cheap one rules an n-cube out; pays with a fine initial grid (−25…38 %) |
 | small closed curves may be missed | finer initial grid, or `neighbourmode = :all` | the method only finds what the initial grid or a neighbour of a found n-cube brackets |
 | a region instead of a curve | `f = nothing` with adaptive refinement | the interior stays coarse, only the boundary is refined |
+| a smooth picture, or more accurate points, from a coarse result | `MDBM.smooth(reconstruct(p), p)` | the points are corrected with the second differences of the stored values (third order instead of second, no evaluation) and joined by cubic Bézier pieces |
 | long runs | `verbosity = 1`, `timelimit`, `evaluationlimit` | a step predicted to take more than 5 s is announced; the run stops before a step that exceeds the budget |
 
 Number of parameters, equations and constraints: all functions work for any of them; the tests cover curves, surfaces and volumes in 2 to 6 parameters with up to 5 equations. The cost per n-cube grows as 3ⁿ (new points of a refined n-cube), which is what limits the number of parameters in practice.
@@ -126,6 +127,10 @@ axesextend!, recreate                            # extend the range; new contour
 Every function has a docstring (`?MDBM.solve!`).
 
 Thread safety: without `vectorized`, `f`, the constraints and the side-data function are called from several threads when Julia runs with more than one thread; they must not share work arrays.
+
+Threads: only the calls of your functions run in parallel; the bookkeeping (1–2 µs per evaluation) is serial. The speed-up is close to the number of cores when one call costs 0.1 ms or more (4.9 on 6 cores at 90 µs), about 3.4 at 9 µs, and there is none below 1 µs.
+
+Return values: `f` and the constraints may return a number, a tuple, an `SVector` or a vector, of any real type; they need not be type-stable (at most 0.3 µs per call is lost). A `Bool` is taken as ±1, with a warning. Return `NaN` where the function is not defined: the n-cubes with such a corner are dropped and `solve!` prints a note. The number of returned values must be the same at every point.
 
 ## Changes from MDBM.jl v0.2
 

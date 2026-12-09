@@ -15,6 +15,7 @@
 \journal{Advances in Engineering Software}
 \bibliographystyle{elsarticle-num}
 
+\usepackage{placeins}
 \begin{document}
 
 \begin{frontmatter}
@@ -52,8 +53,21 @@ multi-dimensional bisection method \sep nonlinear equations \sep black-box funct
 \input{sections/09_implementation}
 \input{sections/10_conclusions}
 
+\section*{CRediT authorship contribution statement}
+\textbf{Daniel Bachrathy:} Conceptualization, Methodology, Software, Validation, Investigation, Visualization, Writing -- original draft, Writing -- review and editing, Funding acquisition.
+
+\section*{Declaration of competing interest}
+The author declares no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
+
+\section*{Data availability}
+The software, the scripts of all examples, benchmarks and figures, and the numerical results are available at \url{https://github.com/bachrathyd/MultiDimensionalBisectionMethod.jl}.
+
 \section*{Acknowledgement}
 This research was supported by the Hungarian Scientific Research Fund (NKFIH-AG-152125).
+
+% Required by the journal if generative AI was used in the preparation of the manuscript; the wording is to be checked by the author.
+\section*{Declaration of generative AI and AI-assisted technologies in the manuscript preparation process}
+During the preparation of this work the author used Claude (Anthropic) to draft and edit the text and to write parts of the software, the benchmark scripts and the figure scripts. After using this tool, the author reviewed and edited the content as needed and takes full responsibility for the content of the published article.
 
 \appendix
 \input{sections/appendix}

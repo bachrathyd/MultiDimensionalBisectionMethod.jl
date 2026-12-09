@@ -81,6 +81,8 @@ function solve!(m::MDBM_Problem{N}, iteration::Integer;
     if verbosity >= 1
         println("MDBM: ", length(m.ncubes), " n-cubes, ", length(m.fcache), " f and ", length(m.ccache),
             " c evaluations, ", round(time() - t0; digits=3), " s")
+        nbad = count(v -> !all(isfinite, v), values(m.fcache))
+        nbad > 0 && println("  note: the function is NaN or Inf at ", nbad, " of the evaluated points; n-cubes with such a corner are not kept")
     end
     return m
 end

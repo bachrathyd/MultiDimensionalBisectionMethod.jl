@@ -78,26 +78,47 @@ A fixed order of the edges makes neighbouring simplices cut their common side in
 At the coarse tolerance of Fig.~\ref{fig:cutsnap} the areas are 4.250 (not treated), 3.092 (moved) and 3.080 (cut); at the tolerance $10^{-3}$ the cut region has the area 3.1399.
 Cutting is the default, because it changes nothing inside the region; moving gives fewer points.
 
-\subsection{Smooth rendering}
+\subsection{Curved form and corrected points}
 \label{sec:recon_smooth}
 
 \begin{figure}[tb]
   \centering
   \includegraphics[width=\linewidth]{../figures/out/fig_bezier.png}
-  \caption{Unit sphere after two uniform refinements of a mesh of size 1. (a) Flat triangles of the reconstruction. (b) Every triangle replaced by a cubic B\'ezier patch, drawn with five parts per edge. (c) One triangle (black), its patch (orange) and the fitted gradients at its vertices (green).}
+  \caption{Unit sphere after two uniform refinements of a mesh of size 1 (cube size 0.25). (a) Flat triangles of the reconstruction. (b) Every triangle replaced by a cubic B\'ezier patch through the reconstructed points, drawn with five parts per edge: the surface is wavy. (c) The same after the correction of the points with the second differences of the stored values. (d) One triangle of a coarse mesh (black), the gradients at its vertices (green), the control points of its edges (open circles) and its patch (orange).}
   \label{fig:bezier}
 \end{figure}
 
-The gradients fitted in the n-cubes give the tangent of the solution at every point, which is enough to draw a curved segment or triangle instead of a flat one (Fig.~\ref{fig:bezier}).
-Each edge from $\vp_a$ to $\vp_b$ becomes a cubic B\'ezier curve that passes through both points and is tangent to the fitted solution set at both; its control point next to $\vp_a$ is
+The gradients at the points give the tangent of the solution, which is enough to draw a curved segment or triangle instead of a flat one (Fig.~\ref{fig:bezier}d).
+Each edge from $\vp_a$ to $\vp_b$ becomes a cubic B\'ezier curve that passes through both points and is tangent to the solution set at both; its control point next to $\vp_a$ is
 \begin{equation}
   \vb_{ab} = \vp_a + \tfrac13\,\mP_a\left(\vp_b-\vp_a\right) , \qquad \mP_a = \mI-\mA_a^{\T}\bigl(\mA_a\mA_a^{\T}\bigr)^{-1}\mA_a ,
   \label{eq:bezier}
 \end{equation}
-where the rows of $\mA_a$ are the fitted gradients at $\vp_a$, so that $\mP_a$ projects onto the tangent space.
+where the rows of $\mA_a$ are the gradients at $\vp_a$, so that $\mP_a$ projects onto the tangent space.
 A triangle becomes a cubic B\'ezier triangle \cite{Farin1986} with these edge control points and the centre point of the PN triangles \cite{Vlachos2001}; with the projector in place of a normal vector the construction holds for any number of equations.
+
+The accuracy of the result was checked by evaluating the distance from the exact solution at every generated point.
+The patches alone do not help (Fig.~\ref{fig:bezier}b).
+The points of the reconstruction are roots of linear interpolants; their error is of second order in the cube size $h$ and changes from point to point: it is zero at a corner of an n-cube and largest at the middle of an edge.
+A smooth surface through such points is wavy, and its points are as far from the solution as the vertices; on a sphere with $h=0.25$ neighbouring pieces meet at angles of up to $15^\circ$, and still up to $12^\circ$ if the exact gradients are used at the points, so the gradients are not the cause.
+
+The missing information is in the stored values.
+Along an edge with the end values $f_0$ and $f_1$, the values $f_{-1}$ and $f_2$ one cube size further out are stored wherever the neighbouring n-cubes were examined, and the second difference $d=(f_{-1}-f_0-f_1+f_2)/2$ is the term that the multilinear interpolant $f_{\mathrm{ml}}$ of the corner values of the n-cube (the left-hand side of~\eqref{eq:multilinear} with all axes free) lacks:
+\begin{equation}
+  \tilde f(\vx) = f_{\mathrm{ml}}(\vx) - \sum_{j=1}^{\npar}\tfrac12\,d_j\,t_j\left(1-t_j\right) ,
+  \label{eq:completed}
+\end{equation}
+where $t_j\in[0,1]$ is the position in the n-cube along axis $j$ and $d_j$ is interpolated between the edges parallel to that axis.
+The completed model is exact for a quadratic function.
+Every point is moved onto its zero set with the shortest Newton step, $\vp\leftarrow\vp-\mA^{\T}(\mA\mA^{\T})^{-1}\tilde\vf(\vp)$, and the gradients of $\tilde\vf$ at the corrected points are used in~\eqref{eq:bezier}.
 No function is evaluated.
-The picture becomes smooth with far fewer n-cubes, but the points are not more accurate than before, small dimples remain where the fitted gradients are inaccurate (Fig.~\ref{fig:bezier}b), and a kink of the solution is rounded off wrongly; the curved form is meant for plotting.
+
+The corrected points are of third order.
+For a torus (not a quadratic function) on meshes with $h=0.25$, $0.125$ and $0.0625$ the largest distance of the points from the surface falls from $3.6\cdot10^{-2}$, $9.1\cdot10^{-3}$ and $2.3\cdot10^{-3}$ to $4.2\cdot10^{-3}$, $2.9\cdot10^{-4}$ and $3.6\cdot10^{-5}$, and the mean distance becomes 60, 160 and 450 times smaller.
+For the sphere written as a quadratic function the corrected points are exact and only the error of the cubic patches is left, $3.5\cdot10^{-5}$ at $h=0.25$ against $2.3\cdot10^{-2}$ for the flat triangles; it decreases with the fourth power of $h$, and the largest angle between neighbouring pieces drops to $1.7^\circ$ (Fig.~\ref{fig:bezier}c).
+The correction needs the outer values: where an n-cube has no examined neighbour, at the boundary of the range and next to much coarser n-cubes, a point keeps its second-order error.
+Points on a constraint boundary are not moved, and a kink of the solution is rounded off wrongly.
+The correction and the curved form are a separate step after the reconstruction, which itself is not changed.
 
 \subsection{Results}
 \label{sec:recon_artefacts}

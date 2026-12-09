@@ -15,14 +15,15 @@ Manuscript: `manuscript/main.tex`, 48 pages in the double-spaced review layout (
 | §4 Neighbour check | written | |
 | §5 Constraints in any dimension | written | Table 1 from R15 |
 | §6 Adaptive refinement (main result) | written | indicator sketch, grading figure |
-| §7 Reconstruction | written | cut / move, smooth rendering, periodic seam |
+| §7 Reconstruction | written | cut / move, curved form with corrected points (§7.4 rewritten from R27), periodic seam |
 | §8 Regions and side data | written | moved behind the adaptive section; refinement by side data |
-| §9 Implementation and cost | written | data structures, brute-force comparison, Julia-set dimension |
+| §9 Implementation and cost | written | data structures, break-even statement (table moved to Appendix C), thread scaling, return types, Julia-set dimension |
 | §10 Conclusions | written | |
-| Appendix A (listings), B (D-curves example) | written | listings were run as printed |
+| Appendix A (listings), B (D-curves example), C (cost tables: full grid, threads) | written | listings were run as printed |
 | Figures | 16, all computed by scripts in `figures/src` | 11 vector PDF; `fig_method_circle`, `fig_orders`, `fig_indicators`, `fig_bezier`, `fig_sidedata` are PNG |
 | References | 14 cited of 27 in the `.bib` | DOIs of the others unverified, see `notes/unverified_references.md` |
-| Open | page count (48 against the earlier target of 30); title; e-mail address; package version and repository name at release; D1 status of the journal | author's decisions |
+| Journal requirements (checked in the guide for authors, 2026-12-09) | no page or word limit; abstract ≤ 250 words (244 now); 1–7 keywords (6); highlights file (3–5 bullets of ≤ 85 characters) **not written**; CRediT, competing-interest, data-availability and generative-AI declarations added to `main.tex`; figures also as separate files at submission | AI declaration wording to be checked by the author |
+| Open | page count now 52 (author: the length may stay); title; e-mail address; package version; D1 status of the journal; highlights | author's decisions |
 
 ## Findings log
 
@@ -79,3 +80,9 @@ Manuscript: `manuscript/main.tex`, 48 pages in the double-spaced review layout (
 - Slots S1–S5 filled (order 2, n-D constraints, periodic seam, data structures, Julia set).
 - New measurements for the paper: brute-force comparison (R24), D-curve example with the error of the semi-discretization (R25).
 - Not done: shortening to 30 review pages. The figures and the new parts asked for add about 18 pages; candidates to move to Appendix-Extra are listed in the report to the author.
+
+**2026-12-09 — after the author's review**
+- §7.4 rewritten as "Curved form and corrected points": accuracy checked by evaluation; why the patches alone are wavy; the completed model with second differences (new Eq. for f̃), third-order points; Fig. 14 redrawn with four panels (flat, patches on reconstructed points, patches on corrected points, one coarse triangle with distinct gradients, control points and curved edges).
+- §9: break-even statement kept in the text (emphasised), Table of the comparison moved to the new Appendix C; new paragraph on thread scaling with Table C.2; two sentences on return types. Conclusions: one sentence each on the correction and on threads.
+- Repository URL changed to the decided name. Front/back matter: CRediT, competing interest, data availability, generative-AI declaration.
+- PDF: 52 pages in the review layout (48 before), no undefined references.

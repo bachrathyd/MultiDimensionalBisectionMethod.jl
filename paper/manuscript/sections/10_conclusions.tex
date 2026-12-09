@@ -11,8 +11,10 @@ The obvious error estimate, the residual of the fit at the corners, is blind to 
 The comparison of the linear model of an n-cube with that of its parent, safeguarded by the inherited error and by the 2:1 grading of neighbouring n-cubes, needs no additional function evaluation; it reached the accuracy of the uniform refinement with 2.9--3.0 and 1.8 times fewer evaluations on the two test problems with non-uniform curvature, reproduced the uniform refinement where the curvature is uniform, and leaves the interior of regions bounded by constraints unrefined.
 
 The reconstruction inside the n-cubes gives line segments, triangles and higher simplices without open ends for uniform and for mixed cube sizes, from the stored values alone.
+The second differences of the same stored values correct the reconstructed points from second to third order and give a curved form of the result, again without any function evaluation.
 
 The method needs 0.07--6\,\% of the function evaluations of the full grid in the tests, and the overhead of the implementation is one to two microseconds per evaluation, so it is competitive with the brute-force evaluation behind a contour plot even for functions that cost a fraction of a microsecond, and it is far cheaper for the expensive functions of engineering practice.
+Only the function evaluations run in parallel: the method scales with the number of threads as the evaluations do once a call costs more than about 0.1\,ms, and not at all for functions of a microsecond.
 For several equations with more unknowns than equations it gives all branches of the solution from function values alone, a task for which, to the author's knowledge, no other tool of comparable ease of use exists.
 
 The limits are those of a method that sees the function at grid points only: a closed component inside one cell of the initial mesh is not found, the memory limits the number of parameters to about six, and nothing is guaranteed in the sense of interval methods.

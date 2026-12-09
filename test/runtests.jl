@@ -635,7 +635,7 @@ end
 @testset "smooth (Bezier) version of a reconstruction" begin
     m = solve!(MDBM_Problem(nsphere, ax2), 2; verbosity=0)
     R = reconstruct(m)
-    Rs = MDBM.smooth(R, m; subdivisions=4)
+    Rs = MDBM.smooth(R, m; subdivisions=4, correct=false)
     @test length(Rs.simplices) == 4 * length(R.simplices)
     @test isempty(boundaryfacets(Rs))
     # the curve passes through the same points (their error is not changed) but turns more gently:
@@ -659,12 +659,68 @@ end
     @test turning(Rs) < turning(R) / 2
     m3 = solve!(MDBM_Problem(nsphere, ax3), 2; verbosity=0)
     R3 = reconstruct(m3)
-    S3 = MDBM.smooth(R3, m3; subdivisions=3)
+    S3 = MDBM.smooth(R3, m3; subdivisions=3, correct=false)
     @test length(S3.simplices) == 9 * length(R3.simplices) && isempty(boundaryfacets(S3))
     @test maximum(p -> abs(norm(p) - 1), S3.points) < 1.2 * maximum(p -> abs(norm(p) - 1), R3.points)   # no bulge beyond the error of the points
+    # default: the vertices are first corrected with the second differences of the stored values
+    # (no evaluation); the error of every point drops by more than an order of magnitude
+    nf = length(m3.fcache)
+    C3 = MDBM.smooth(R3, m3; subdivisions=3)
+    @test length(m3.fcache) == nf
+    @test length(C3.simplices) == 9 * length(R3.simplices) && isempty(boundaryfacets(C3))
+    @test maximum(p -> abs(norm(p) - 1), C3.points) < maximum(p -> abs(norm(p) - 1), R3.points) / 10
+    Cs = MDBM.smooth(R, m)
+    @test isempty(boundaryfacets(Cs)) && maximum(p -> abs(norm(p) - 1), Cs.points) < maximum(p -> abs(norm(p) - 1), R.points) / 10
+    # a curve from two equations in three parameters, and a constrained surface (cut points stay on the constraint)
+    m2 = solve!(MDBM_Problem((x, y, z) -> (x^2 + y^2 + z^2 - 1.0, z - 0.3 + 0.2x * y), ax3), 3; verbosity=0)
+    R2 = reconstruct(m2)
+    C2 = MDBM.smooth(R2, m2)
+    res(p) = abs(p[1]^2 + p[2]^2 + p[3]^2 - 1.0) + abs(p[3] - 0.3 + 0.2 * p[1] * p[2])
+    @test maximum(res, C2.points) < maximum(res, R2.points) / 20
+    mc = solve!(MDBM_Problem(nsphere, ax3; constraint=(x, y, z) -> z - 0.2), 2; verbosity=0)
+    Rc = reconstruct(mc)
+    Cc = MDBM.smooth(Rc, mc; subdivisions=2)
+    cut = findall(==(-1), Rc.facedim)
+    @test !isempty(cut) && all(i -> Cc.points[i] == Rc.points[i], cut)
+    @test minimum(Cc.points[i][3] for sx in Cc.simplices for i in sx) > 0.2 - 0.02
     mr = solve!(MDBM_Problem(nothing, ax2; constraint=(x, y) -> 1 - x^2 - y^2), 2; verbosity=0)
     Rr = reconstruct(mr)
     @test MDBM.smooth(Rr, mr) === Rr                                      # a region is returned unchanged
+end
+
+@testset "functions written without care for types" begin
+    ax = [-2.0:0.5:2.0, -2.0:0.5:2.0]
+    ref = solve!(MDBM_Problem((x, y) -> x^2 + y^2 - 1.69, ax), 5; verbosity=0)
+    par = Any[1.69, 2]
+    for f in ((x, y) -> (r = x^2 + y^2; r > 3 ? 1 : r - 1.69),            # Int or Float64
+        (x, y) -> round(Int, 1e6 * (x^2 + y^2 - 1.69)),                  # always Int
+        (x, y) -> x^par[2] + y^par[2] - par[1],                          # not inferable
+        (x, y) -> Float32(x^2 + y^2 - 1.69), (x, y) -> BigFloat(x)^2 + BigFloat(y)^2 - BigFloat("1.69"),
+        (x, y) -> [x^2 + y^2 - 1.69], (x, y) -> complex(x^2 + y^2 - 1.69, 0.0))
+        @test Set(solve!(MDBM_Problem(f, ax), 5; verbosity=0).ncubes) == Set(ref.ncubes)
+    end
+    # a logical function: the boundary of the region where it is true, within one n-cube
+    mb = @test_logs (:warn,) match_mode = :any solve!(MDBM_Problem((x, y) -> x^2 + y^2 < 1.69, ax), 5; verbosity=0)
+    @test 0 < length(mb.ncubes) < 2 * length(ref.ncubes)
+    @test maximum(abs(hypot(p...) - 1.3) for p in zip(getinterpolatedsolution(mb)...)) < 0.5 / 2^5
+    rb = solve!(MDBM_Problem(nothing, ax; constraint=(x, y) -> x^2 + y^2 < 1.69), 4; verbosity=0)
+    @test all(c -> hypot(c...) < 1.3 + 0.5 / 2^4 * sqrt(2), zip(getinterpolatedsolution(rb)...))
+    # not defined on a part of the range: the rest is found
+    mn = solve!(MDBM_Problem((x, y) -> x < -0.3 ? NaN : x^2 + y^2 - 1.69, ax), 5; verbosity=0)
+    @test 0 < length(mn.ncubes) < length(ref.ncubes) && all(x -> x > -0.3, getinterpolatedsolution(mn)[1])
+    # clear messages for values that cannot be used
+    message(f) =
+        try
+            solve!(MDBM_Problem(f, ax), 2; verbosity=0)
+            ""
+        catch e
+            sprint(showerror, e)
+        end
+    @test occursin("real and the imaginary part as two equations", message((x, y) -> complex(x^2 + y^2 - 1.69, x)))
+    @test occursin("value of type String", message((x, y) -> string(x)))
+    @test occursin("value of type Missing", message((x, y) -> missing))
+    @test occursin("return NaN where the function is not defined", message((x, y) -> x > 0 ? nothing : x^2 + y^2 - 1.69))
+    @test occursin("returned 1 value instead of 2", message((x, y) -> x > 0.9 ? (x,) : (x, y)))
 end
 
 @testset "stepwise use and contour levels" begin

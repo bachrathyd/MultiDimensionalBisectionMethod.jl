@@ -541,6 +541,137 @@ function vertexgradients(u, simplices::Vector{NTuple{D1,Int}}, cube::Vector{Int}
     return G
 end
 
+"Gradients of the equations (columns, in the coordinates of the initial cells) at the points of `R`: the mean of the fitted gradients of the n-cubes that use the point."
+function meancubegradients(R::Reconstruction, core::MDBM_Core{N,Nf}) where {N,Nf}
+    G = vertexgradients(R.grid, R.simplices, R.cube, core)
+    return [SMatrix{N,Nf,Float64}(g[:, SVector{Nf,Int}(ntuple(identity, Val(Nf)))]) * UNIT for g in G]
+end
+
+"""
+Values and gradients (columns, in the coordinates of the initial cells) of the equations at the
+positions `grid` of the points of `R`, from stored function values only. In every n-cube that
+uses a point the multilinear interpolant of the corner values is taken at the point itself;
+with `curvature = true` it is completed, along each axis, by the second difference of the
+stored values one cell further out, where they exist (the term the multilinear interpolant
+lacks). The mean over the n-cubes is the result. The fitted gradient of an n-cube belongs to
+its centre, this one to the point: with the second differences the gradient is of second
+order and the value of third order in the cell size.
+"""
+function pointmodels(grid::Vector{SVector{N,Float64}}, R::Reconstruction, core::MDBM_Core{N,Nf}; curvature::Bool=true) where {N,Nf}
+    r = fill(zero(SVector{Nf,Float64}), length(grid))
+    A = fill(zero(SMatrix{N,Nf,Float64}), length(grid))
+    cnt = zeros(Int, length(grid))
+    seen = Set{Tuple{Int,Int}}()
+    for (s, ic) in zip(R.simplices, R.cube), i in s
+        (i, ic) in seen && continue
+        push!(seen, (i, ic))
+        ri, Ai = cubemodel(core, core.ncubes[ic], grid[i], curvature)
+        r[i] += ri
+        A[i] += Ai
+        cnt[i] += 1
+    end
+    for i in eachindex(A)
+        cnt[i] > 0 && (r[i] /= cnt[i]; A[i] /= cnt[i])
+    end
+    return r, A
+end
+pointgradients(R::Reconstruction, core::MDBM_Core; kwargs...) = pointmodels(R.grid, R, core; kwargs...)[2]
+
+function cubemodel(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, u::SVector{N,Float64}, curvature::Bool) where {N,Nf,Nc,Nfc,NL,FT}
+    size = cubesize(nc)
+    t = SVector{N,Float64}(ntuple(d -> clamp((u[d] - nc.corner[d]) / size[d], -0.5, 1.5), Val(N)))
+    r = zero(SVector{Nf,Float64})
+    J = zero(MMatrix{N,Nf,Float64})
+    for b in 0:(1<<N)-1
+        key = cornerkey(nc, b)
+        v = SVector{Nf,Float64}(fvalue(core, key))
+        wall = 1.0
+        for e in 1:N
+            wall *= ((b >> (e - 1)) & 1) == 1 ? t[e] : 1 - t[e]
+        end
+        r += wall * v
+        for d in 1:N
+            upper = ((b >> (d - 1)) & 1) == 1
+            wgt = 1.0
+            for e in 1:N
+                e == d && continue
+                wgt *= ((b >> (e - 1)) & 1) == 1 ? t[e] : 1 - t[e]
+            end
+            h = size[d] / UNIT
+            J[d, :] += (upper ? wgt / h : -wgt / h) * v
+            (curvature && !upper) || continue
+            dd = seconddifference(core, key, d, size[d], v)
+            r -= wgt * t[d] * (1 - t[d]) / 2 * dd
+            J[d, :] += wgt * (t[d] - 0.5) / h * dd
+        end
+    end
+    return r, SMatrix{N,Nf,Float64}(J)
+end
+
+"""
+Second derivative along axis `d`, times the squared length of the edge that starts at `key`,
+from the stored values at the two ends of the edge and one edge length beyond them (divided
+differences in the physical coordinate, so unequal initial cells are allowed). Zero if neither
+outer value is stored.
+"""
+function seconddifference(core::MDBM_Core{N,Nf}, key::PointKey{N}, d::Int, len::Int64, v::SVector{Nf,Float64}) where {N,Nf}
+    ax = core.axes[d]
+    k1 = Base.setindex(key, key[d] + len, d)
+    km = Base.setindex(key, key[d] - len, d)
+    kp = Base.setindex(key, key[d] + 2 * len, d)
+    x0 = Float64(axisvalue(ax, key[d]))
+    x1 = Float64(axisvalue(ax, k1[d]))
+    f1 = SVector{Nf,Float64}(fvalue(core, k1))
+    slope = (f1 - v) / (x1 - x0)
+    acc = zero(SVector{Nf,Float64})
+    n = 0
+    if haskey(core.fcache, km)
+        xm = Float64(axisvalue(ax, km[d]))
+        acc += 2 * (slope - (v - SVector{Nf,Float64}(fvalue(core, km))) / (x0 - xm)) / (x1 - xm)
+        n += 1
+    end
+    if haskey(core.fcache, kp)
+        xp = Float64(axisvalue(ax, kp[d]))
+        acc += 2 * ((SVector{Nf,Float64}(fvalue(core, kp)) - f1) / (xp - x1) - slope) / (xp - x0)
+        n += 1
+    end
+    return n == 0 ? acc : acc / n * (x1 - x0)^2
+end
+
+"""
+Positions of the points of `R` moved onto the zero set of the completed model of
+[`pointmodels`](@ref): Newton steps of smallest length, `u ← u - A (AᵀA)⁻¹ r`. No function is
+evaluated. A point on the boundary of the examined range stays on it, a point on a constraint
+boundary is not moved, and a step longer than half of the smallest n-cube at the point is not
+taken.
+"""
+function correctedgrid(R::Reconstruction, core::MDBM_Core{N,Nf}; iterations::Int=2) where {N,Nf}
+    grid = copy(R.grid)
+    top = ntuple(d -> Float64(Int64(ncells(core.axes[d])) << MAXLEVEL), Val(N))
+    limit = fill(Inf, length(grid))
+    for (s, ic) in zip(R.simplices, R.cube), i in s
+        limit[i] = min(limit[i], minimum(cubesize(core.ncubes[ic])) / (2.0 * UNIT))
+    end
+    for _ in 1:iterations
+        r, A = pointmodels(grid, R, core)
+        for i in eachindex(grid)
+            (R.facedim[i] < 0 || R.twin[i] != i || !isfinite(limit[i])) && continue
+            free = SVector{N,Float64}(ntuple(d -> (R.grid[i][d] == 0 || R.grid[i][d] == top[d]) ? 0.0 : 1.0, Val(N)))
+            As = A[i] .* free
+            M = As' * As
+            abs(det(M)) > 1e-300 || continue
+            δ = -(As * (M \ r[i]))
+            maximum(abs, δ) <= limit[i] || continue
+            grid[i] += δ * UNIT
+        end
+    end
+    for i in eachindex(grid)                                       # the two sides of a periodic seam move together
+        j = R.twin[i]
+        j == i || (grid[i] = R.grid[i] + (grid[j] - R.grid[j]))
+    end
+    return grid
+end
+
 """
 Move every point at which a constraint is negative onto the constraint boundary within the
 solution set: the smallest displacement δ with  G_fᵀδ = 0  and  g_cᵀδ = -c  for the violated
@@ -574,27 +705,37 @@ function snapconstraints!(u::Vector{SVector{N,Float64}}, simplices::Vector{NTupl
 end
 
 """
-    smooth(R::Reconstruction, mdbm; subdivisions = 4) -> Reconstruction
+    smooth(R::Reconstruction, mdbm; subdivisions = 4, correct = true) -> Reconstruction
 
-Curved version of a reconstructed curve or surface for plotting: every segment or triangle is
-replaced by `subdivisions` (per edge) pieces on a cubic Bézier curve / triangle that passes
-through its vertices and is tangent, there, to the solution set fitted in the n-cubes. The
-control point next to a vertex is a third of the edge projected onto the tangent space at
-that vertex (the construction of "PN triangles", with the projector of the fitted gradients
-in place of a normal vector, so it holds for any number of equations). No function is
-evaluated and the vertices are not moved: the result looks smooth with far fewer n-cubes, its
-accuracy is that of the vertices. At a kink of the solution the rounding is wrong.
-Regions (no equation) and sets of dimension above 2 are returned unchanged.
+Curved version of a reconstructed curve or surface: every segment or triangle is replaced by
+`subdivisions` (per edge) pieces on a cubic Bézier curve / triangle that passes through its
+vertices and is tangent, there, to the solution set. The control point next to a vertex is a
+third of the edge projected onto the tangent space at that vertex (the construction of "PN
+triangles", with the projector of the gradients in place of a normal vector, so it holds for
+any number of equations). No function is evaluated.
+
+The gradients at the vertices come from the stored values of the n-cubes around each vertex
+(`pointmodels`). With `correct = true` the vertices are first moved onto the zero set of the
+same local model, which contains the second differences of the stored values: the points of a
+reconstruction are roots of linear interpolants, with an error of second order in the cell
+size that changes from point to point, and a smooth surface through such points is wavy. After
+the correction the error is of third order. `correct = false` keeps the vertices.
+At a kink of the solution the rounding is wrong. Regions (no equation) and sets of dimension
+above 2 are returned unchanged.
 """
 smooth(R::Reconstruction, m::MDBM_Problem; kwargs...) = smooth(R, m.core; kwargs...)
-function smooth(R::Reconstruction{D1}, core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}; subdivisions::Integer=4) where {D1,N,Nf,Nc,Nfc,NL,FT}
+function smooth(R::Reconstruction{D1,PT,GT}, core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}; subdivisions::Integer=4, correct::Bool=true) where {D1,PT,GT,N,Nf,Nc,Nfc,NL,FT}
     (Nf == 0 || D1 < 2 || D1 > 3 || subdivisions < 2) && return R
-    n = Int(subdivisions)
+    if correct
+        R = Reconstruction{D1,PT,GT}(R.points, R.facedim, R.simplices, R.cube, R.names, R.twin, correctedgrid(R, core))
+    end
+    return smoothpatches(R, core, pointgradients(R, core), Int(subdivisions))
+end
+"`smooth` with given gradients `A[i]` (columns, any scaling, in the coordinates of the initial cells) at the points of `R`."
+function smoothpatches(R::Reconstruction{D1}, core::MDBM_Core{N,Nf}, Agrad::Vector{<:SMatrix{N,Nf}}, n::Int) where {D1,N,Nf}
     w = [x / UNIT for x in R.grid]                                 # coordinates in units of the initial cells
-    Gall = vertexgradients(R.grid, R.simplices, R.cube, core)
     # projector onto the tangent space of the fitted solution set at every point
-    P = map(Gall) do g
-        A = SMatrix{N,Nf,Float64}(g[:, SVector{Nf,Int}(ntuple(identity, Val(Nf)))]) * UNIT
+    P = map(Agrad) do A
         M = A' * A
         abs(det(M)) > 1e-300 ? SMatrix{N,N,Float64}(I) - A * (M \ A') : SMatrix{N,N,Float64}(I)
     end

@@ -97,11 +97,12 @@ function evaluate_c!(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, c::C, rng::UnitRange{In
     end
     return length(keys)
 end
-@inline setcomponents(v::SVector, rng::UnitRange{Int}, y::Number) = setindex(v, y, first(rng))
+@inline setcomponents(v::SVector, rng::UnitRange{Int}, y::Number) = setindex(v, toreal(eltype(v), y), first(rng))
 @inline function setcomponents(v::SVector, rng::UnitRange{Int}, y)
-    length(y) == length(rng) || error("a constraint function returned $(length(y)) values instead of $(length(rng))")
+    (y isa Tuple || y isa AbstractArray) || throw(ArgumentError(outputmessage(y)))
+    length(y) == length(rng) || throw(DimensionMismatch("a constraint function returned $(length(y)) values instead of $(length(rng))"))
     for (j, yj) in zip(rng, y)
-        v = setindex(v, yj, j)
+        v = setindex(v, toreal(eltype(v), yj), j)
     end
     return v
 end

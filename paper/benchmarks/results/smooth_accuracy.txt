@@ -1,0 +1,63 @@
+# distance from the exact solution set: max and mean over the points; h in units of the range -2..2 (initial cell 1)
+
+== circle, 2 parameters (every edge in 5 parts) ==
+steps  h        simplices  dist. vertices      flat pieces         cube gradients      point gradients     exact gradients     corrected vertices  corrected patches   gradient angle cube/point [deg]
+2      0.2500   56         1.52e-02 8.75e-03   1.49e-02 1.01e-02   1.45e-02 8.77e-03   1.44e-02 8.75e-03   1.44e-02 8.75e-03   6.88e-09 1.75e-09   1.13e-05 3.31e-06   1.41 0.43 / 0.00 0.00
+3      0.1250   120        3.88e-03 1.93e-03   3.80e-03 2.26e-03   3.68e-03 1.97e-03   3.67e-03 1.93e-03   3.67e-03 1.93e-03   2.86e-11 6.68e-12   9.58e-07 2.30e-07   2.29 0.57 / 0.00 0.00
+4      0.0625   248        9.75e-04 5.36e-04   9.50e-04 6.08e-04   9.20e-04 5.40e-04   9.11e-04 5.36e-04   9.11e-04 5.36e-04   1.13e-13 2.50e-14   4.59e-08 1.06e-08   0.74 0.15 / 0.00 0.00
+5      0.0312   504        2.44e-04 1.22e-04   2.39e-04 1.41e-04   2.31e-04 1.25e-04   2.31e-04 1.22e-04   2.31e-04 1.22e-04   6.66e-16 1.29e-16   4.70e-09 8.20e-10   0.75 0.14 / 0.00 0.00
+
+== sphere, 3 parameters (every edge in 5 parts) ==
+steps  h        simplices  dist. vertices      flat pieces         cube gradients      point gradients     exact gradients     corrected vertices  corrected patches   gradient angle cube/point [deg]
+1      0.5000   432        9.55e-02 5.41e-02   9.42e-02 6.37e-02   9.23e-02 5.46e-02   9.23e-02 5.44e-02   9.23e-02 5.44e-02   1.26e-05 2.92e-06   8.21e-04 1.93e-04   5.98 1.33 / 0.00 0.00
+         crease angle [deg] flat      across the original edges max 35.10 mean 9.06, inside max 0.00 mean 0.00
+         crease angle [deg] cube      across the original edges max 15.91 mean 5.24, inside max 9.84 mean 2.67
+         crease angle [deg] point     across the original edges max 16.25 mean 5.24, inside max 9.69 mean 2.74
+         crease angle [deg] exact     across the original edges max 16.25 mean 5.24, inside max 9.69 mean 2.74
+         crease angle [deg] corrected across the original edges max 4.15 mean 1.97, inside max 3.67 mean 1.77
+2      0.2500   2160       2.36e-02 1.24e-02   2.33e-02 1.48e-02   2.28e-02 1.28e-02   2.28e-02 1.27e-02   2.28e-02 1.27e-02   4.05e-08 7.27e-09   3.48e-05 9.40e-06   5.57 1.21 / 0.00 0.00
+         crease angle [deg] flat      across the original edges max 16.10 mean 4.22, inside max 0.00 mean 0.00
+         crease angle [deg] cube      across the original edges max 15.20 mean 2.67, inside max 10.86 mean 1.46
+         crease angle [deg] point     across the original edges max 12.37 mean 2.61, inside max 8.34 mean 1.52
+         crease angle [deg] exact     across the original edges max 12.37 mean 2.61, inside max 8.34 mean 1.52
+         crease angle [deg] corrected across the original edges max 1.69 mean 0.84, inside max 2.07 mean 0.82
+3      0.1250   9264       5.87e-03 2.89e-03   5.79e-03 3.50e-03   5.67e-03 3.02e-03   5.67e-03 2.97e-03   5.67e-03 2.97e-03   1.50e-10 2.50e-11   2.50e-06 5.92e-07   2.97 0.80 / 0.00 0.00
+         crease angle [deg] flat      across the original edges max 7.75 mean 2.08, inside max 0.00 mean 0.00
+         crease angle [deg] cube      across the original edges max 89.97 mean 3.99, inside max 70.89 mean 0.90
+         crease angle [deg] point     across the original edges max 89.99 mean 3.85, inside max 24.06 mean 0.94
+         crease angle [deg] exact     across the original edges max 89.99 mean 3.85, inside max 24.06 mean 0.94
+         crease angle [deg] corrected across the original edges max 90.00 mean 2.08, inside max 1.59 mean 0.42
+4      0.0625   38064      1.47e-03 7.11e-04   1.45e-03 8.62e-04   1.41e-03 7.45e-04   1.41e-03 7.31e-04   1.41e-03 7.31e-04   5.78e-13 9.53e-14   1.72e-07 3.68e-08   2.06 0.42 / 0.00 0.00
+         crease angle [deg] flat      across the original edges max 3.71 mean 1.02, inside max 0.00 mean 0.00
+         crease angle [deg] cube      across the original edges max 54.83 mean 0.96, inside max 47.37 mean 0.50
+         crease angle [deg] point     across the original edges max 59.87 mean 1.03, inside max 47.41 mean 0.58
+         crease angle [deg] exact     across the original edges max 59.87 mean 1.03, inside max 47.41 mean 0.58
+         crease angle [deg] corrected across the original edges max 0.96 mean 0.21, inside max 1.07 mean 0.21
+
+== torus, 3 parameters (every edge in 5 parts) ==
+steps  h        simplices  dist. vertices      flat pieces         cube gradients      point gradients     exact gradients     corrected vertices  corrected patches   gradient angle cube/point [deg]
+2      0.2500   3456       3.56e-02 1.54e-02   3.58e-02 1.79e-02   3.53e-02 1.57e-02   3.53e-02 1.55e-02   3.52e-02 1.55e-02   4.19e-03 2.59e-04   4.20e-03 2.65e-04   9.13 2.46 / 2.21 0.47
+         crease angle [deg] flat      across the original edges max 67.40 mean 7.70, inside max 0.00 mean 0.00
+         crease angle [deg] cube      across the original edges max 74.69 mean 5.57, inside max 76.73 mean 2.65
+         crease angle [deg] point     across the original edges max 83.86 mean 5.75, inside max 77.40 mean 2.87
+         crease angle [deg] exact     across the original edges max 83.90 mean 5.75, inside max 77.51 mean 2.86
+         crease angle [deg] corrected across the original edges max 12.97 mean 1.51, inside max 14.49 mean 1.50
+3      0.1250   14912      9.06e-03 3.68e-03   8.99e-03 4.28e-03   8.92e-03 3.80e-03   8.92e-03 3.73e-03   8.92e-03 3.73e-03   2.86e-04 2.26e-05   3.07e-04 2.56e-05   6.50 1.23 / 0.74 0.12
+         crease angle [deg] flat      across the original edges max 89.86 mean 4.15, inside max 0.00 mean 0.00
+         crease angle [deg] cube      across the original edges max 89.96 mean 3.40, inside max 84.69 mean 1.47
+         crease angle [deg] point     across the original edges max 89.81 mean 3.51, inside max 88.95 mean 1.60
+         crease angle [deg] exact     across the original edges max 89.47 mean 3.51, inside max 88.59 mean 1.59
+         crease angle [deg] corrected across the original edges max 37.03 mean 0.71, inside max 27.97 mean 0.72
+4      0.0625   62016      2.26e-03 9.23e-04   2.25e-03 1.07e-03   2.23e-03 9.52e-04   2.23e-03 9.36e-04   2.23e-03 9.36e-04   3.57e-05 2.04e-06   3.60e-05 2.70e-06   4.12 0.62 / 0.21 0.03
+         crease angle [deg] flat      across the original edges max 89.37 mean 2.28, inside max 0.00 mean 0.00
+         crease angle [deg] cube      across the original edges max 89.89 mean 1.97, inside max 89.88 mean 0.79
+         crease angle [deg] point     across the original edges max 89.69 mean 2.02, inside max 89.20 mean 0.87
+         crease angle [deg] exact     across the original edges max 89.39 mean 2.02, inside max 88.79 mean 0.87
+         crease angle [deg] corrected across the original edges max 6.41 mean 0.32, inside max 9.89 mean 0.34
+
+== circle from 2 equations, 3 parameters (every edge in 5 parts) ==
+steps  h        simplices  dist. vertices      flat pieces         cube gradients      point gradients     exact gradients     corrected vertices  corrected patches   gradient angle cube/point [deg]
+2      0.2500   56         2.17e-02 1.51e-02   2.13e-02 1.65e-02   2.08e-02 1.52e-02   2.08e-02 1.51e-02   2.08e-02 1.51e-02   3.32e-08 1.24e-08   1.15e-05 4.06e-06   NaN NaN / NaN NaN
+3      0.1250   152        6.04e-03 3.79e-03   5.96e-03 4.21e-03   5.83e-03 3.96e-03   5.83e-03 3.88e-03   5.83e-03 3.88e-03   1.95e-10 6.00e-11   1.29e-06 2.83e-07   NaN NaN / NaN NaN
+4      0.0625   248        1.35e-03 8.29e-04   1.32e-03 9.06e-04   1.29e-03 8.42e-04   1.29e-03 8.29e-04   1.29e-03 8.29e-04   4.73e-13 1.30e-13   8.63e-08 1.45e-08   NaN NaN / NaN NaN
+5      0.0312   488        3.79e-04 2.56e-04   3.74e-04 2.75e-04   3.65e-04 2.59e-04   3.65e-04 2.56e-04   3.65e-04 2.56e-04   3.00e-15 1.04e-15   5.29e-09 9.82e-10   NaN NaN / NaN NaN

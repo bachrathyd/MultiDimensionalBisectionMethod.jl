@@ -1,9 +1,33 @@
-# Whatever the user's function returns (number, tuple, vector, nothing) is stored as an
-# SVector of fixed length.
+# Whatever the user's function returns (number, tuple, vector) is stored as an SVector of fixed
+# length and element type, so the function need not be type-stable. A Bool counts as ±1 (a
+# logical function then has a sign change at the boundary of the region where it is true); a
+# complex number is accepted only with a zero imaginary part.
+@inline toreal(::Type{FT}, v::Bool) where {FT} = v ? one(FT) : -one(FT)
+@inline toreal(::Type{FT}, v::Real) where {FT} = FT(v)
+toreal(::Type{FT}, v::Complex) where {FT} = iszero(imag(v)) ? FT(real(v)) :
+                                            throw(ArgumentError("the function returned the complex value $v; give the real and the imaginary part as two equations, e.g. `(real(z), imag(z))`"))
+toreal(::Type{FT}, v) where {FT} = throw(ArgumentError(outputmessage(v)))
+outputmessage(v) = "the function returned a value of type $(typeof(v)); a real number, or a tuple or vector of real numbers, is needed" *
+                   ((v === nothing || v === missing) ? " (return NaN where the function is not defined)" : "")
+
 @inline tosv(::Val{0}, ::Type{FT}, y) where {FT} = SVector{0,FT}()
-@inline tosv(::Val{1}, ::Type{FT}, y::Number) where {FT} = SVector{1,FT}(y)
-@inline tosv(::Val{M}, ::Type{FT}, y) where {M,FT} = SVector{M,FT}(y)
-noutputs(y) = y === nothing ? 0 : length(y)
+@inline tosv(::Val{0}, ::Type{FT}, y::Tuple{}) where {FT} = SVector{0,FT}()
+@inline tosv(::Val{0}, ::Type{FT}, y::StaticVector{0}) where {FT} = SVector{0,FT}()
+@inline tosv(::Val{1}, ::Type{FT}, y::Number) where {FT} = SVector{1,FT}(toreal(FT, y))
+@inline tosv(::Val{M}, ::Type{FT}, y::NTuple{M,Any}) where {M,FT} = SVector{M,FT}(map(v -> toreal(FT, v), y))
+@inline tosv(::Val{M}, ::Type{FT}, y::StaticVector{M}) where {M,FT} = SVector{M,FT}(map(v -> toreal(FT, v), Tuple(y)))
+function tosv(::Val{M}, ::Type{FT}, y) where {M,FT}
+    n = y isa Number ? 1 : (y isa Tuple || y isa AbstractArray) ? length(y) : throw(ArgumentError(outputmessage(y)))
+    n == M || throw(DimensionMismatch("the function returned $n value$(n == 1 ? "" : "s") instead of $M; the number of values must be the same at every point"))
+    return SVector{M,FT}(ntuple(i -> toreal(FT, y[i]), Val(M)))
+end
+noutputs(y) = y === nothing ? 0 : y isa Number ? 1 : (y isa Tuple || y isa AbstractArray) ? length(y) : throw(ArgumentError(outputmessage(y)))
+hasbool(y) = y isa Bool || ((y isa Tuple || y isa AbstractArray) && any(v -> v isa Bool, y))
+function firstoutput(g, x0, what::String)
+    y = g(x0...)
+    hasbool(y) && @warn "$what returns a Bool: `true` is taken as +1 and `false` as -1. The boundary is then found by bisection alone, with an error of half an n-cube; return a continuous signed value where one is available." maxlog = 1
+    return noutputs(y)
+end
 
 struct CubeData{N,Nfc,FT,NL}
     "interpolated point in the local coordinate ξ ∈ [-1,1]^N of the cube"
@@ -79,7 +103,12 @@ Problem `f(x...) = 0` subject to `constraint(x...) >= 0` on the grid `axes`.
 
 - `axes`: collection of `GridAxis`, of vectors/ranges, or of pairs `:name => ticks`.
 - `f` returns a number or a tuple/`SVector` of numbers; `f = nothing` gives a
-  constraint-only problem (the region `c >= 0`).
+  constraint-only problem (the region `c >= 0`). The values are converted to `FT`
+  (`Float64`), so `f` may return integers, a different type at different points, or a
+  type the compiler cannot infer; a `Vector` works too but allocates. A `Bool` is taken as
+  ±1 (with a warning). Where `f` is `NaN` or `Inf` the n-cubes that have such a corner are
+  not kept: return `NaN` where the function is not defined. The number of returned values
+  must be the same at every point.
 - `constraint`: one function returning a number or several numbers, or a tuple of such
   functions `(c1, c2, …)`. The functions of a tuple are evaluated in this order, each
   only in the n-cubes that are not entirely infeasible for the previous ones: put the
@@ -119,9 +148,9 @@ function MDBM_Problem(f, axes; constraint=nothing, vectorized=nothing, sidedata=
     ax = Tuple(toaxis(a, i) for (i, a) in enumerate(axes))
     N = length(ax)
     x0 = map(a -> axisvalue(a, Int64(0)), ax)
-    nf = Nf === nothing ? (f === nothing ? 0 : noutputs(f(x0...))) : Nf
+    nf = Nf === nothing ? (f === nothing ? 0 : firstoutput(f, x0, "the function")) : Nf
     cs = constraint === nothing ? () : constraint isa Tuple ? constraint : (constraint,)
-    sizes = Nc === nothing ? map(c -> noutputs(c(x0...)), cs) : Nc isa Integer ? (length(cs) == 1 ? (Nc,) :
+    sizes = Nc === nothing ? map(c -> firstoutput(c, x0, "a constraint"), cs) : Nc isa Integer ? (length(cs) == 1 ? (Nc,) :
                                                                                  throw(ArgumentError("give Nc as a tuple, one entry per constraint function"))) : Tuple(Nc)
     length(sizes) == length(cs) || throw(ArgumentError("Nc needs one entry per constraint function"))
     stops = cumsum(collect(Int, sizes))

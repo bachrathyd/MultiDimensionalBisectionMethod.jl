@@ -434,6 +434,27 @@ end
     @test_throws ArgumentError axesextend!(small, :z; append=[9.0])
 end
 
+@testset "predictive refinement" begin
+    bearing(m) = (R = reconstruct(m); (Set(m.ncubes[i] for i in unique(R.cube)), R))
+    for (f, axes, steps) in ((nsphere, ax3, 4), ((x, y, z) -> (norm((x, y, z)) - 1.0, z - 0.3x + 0.013), ax3, 5))
+        a = solve!(MDBM_Problem(f, axes), steps; verbosity=0)
+        b = solve!(MDBM_Problem(f, axes), steps; verbosity=0, predictive=true)
+        (ba, Ra), (bb, Rb) = bearing(a), bearing(b)
+        @test ba == bb                                          # the same n-cubes carry the solution
+        @test length(Ra.simplices) == length(Rb.simplices) && isempty(boundaryfacets(Rb))
+        @test length(b.fcache) < 0.85 * length(a.fcache)        # with fewer evaluations
+    end
+    f(x, y) = y - 0.3 * sin(3x) - 0.8 * exp(-40 * (x - 0.31)^2)
+    df(x, y) = hypot(0.9 * cos(3x) - 64 * (x - 0.31) * exp(-40 * (x - 0.31)^2), 1.0)
+    kw = (verbosity=0, refinementratio=0.5, abstol=1e-4, selection=:count)
+    a = solve!(MDBM_Problem(f, [-2.0:0.5:2.0, -2.0:0.5:2.0]), 80; kw...)
+    b = solve!(MDBM_Problem(f, [-2.0:0.5:2.0, -2.0:0.5:2.0]), 80; predictive=true, kw...)   # switches to neighbourcheck = :every
+    x, y = getinterpolatedsolution(b)
+    @test maximum(abs.(f.(x, y)) ./ df.(x, y)) < 1.5e-4
+    @test length(b.fcache) < 0.9 * length(a.fcache)
+    @test length(boundaryfacets(reconstruct(b))) == 2
+end
+
 @testset "stepwise use and contour levels" begin
     m = MDBM_Problem(nsphere, ax2)
     interpolate!(m)

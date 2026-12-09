@@ -24,6 +24,12 @@ function solve!(m::MDBM_Problem{N}, iteration::Integer;
     verbosity::Integer=1, kwargs...) where {N}
     neighbourcheck in (:end, :every, :never) || throw(ArgumentError("unknown neighbourcheck $neighbourcheck"))
     opt = FitOptions(; kwargs...)
+    if opt.predictive && neighbourcheck === :end && (refinementratio < 1 || abstol > 0)
+        # A child that was wrongly skipped must be found again before the next selection, otherwise
+        # it re-enters only at the end, without a parent, and is not refined to the tolerance.
+        neighbourcheck = :every
+        verbosity >= 1 && println("  predictive adaptive refinement: the neighbour check runs after every step")
+    end
     t0 = time()
     evals0 = length(m.fcache) + length(m.ccache)
     log0 = length(m.log)

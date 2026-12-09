@@ -23,6 +23,13 @@ Options of the in-cube interpolation.
   indicator (default 1/4, the reduction expected from one halving; `0` switches it off).
   It keeps a cube from being declared converged by one accidental agreement with its
   parent, e.g. where the curvature changes sign inside the parent.
+- `predictive`: after a split, evaluate only the children that the linear model of the
+  parent predicts to bracket the solution: those for which the fitted solution set of the
+  parent passes within `1 + predictivetolerance` half-sizes of the child's centre. The
+  other children are not evaluated and not marked as examined, so the neighbour check
+  still finds them if the solution does pass through them. Fewer evaluations, at the
+  risk of missing a part that the neighbour check cannot reach. Equations only
+  (ignored for constraint-only problems).
 """
 Base.@kwdef struct FitOptions
     interpolationorder::Int = 1
@@ -32,6 +39,8 @@ Base.@kwdef struct FitOptions
     constraintpinning::Symbol = :auto
     errorindicator::Symbol = :model
     inheritederror::Float64 = 0.25
+    predictive::Bool = false
+    predictivetolerance::Float64 = 1.0
 end
 
 function missingkeys(cache::Dict{PointKey{N},V}, cubes::Vector{NCube{N}}) where {N,V}
@@ -365,6 +374,7 @@ function interpolate!(m::MDBM_Problem; refit::Bool=false, kwargs...)
 end
 function interpolate!(m::MDBM_Problem, opt::FitOptions; refit::Bool=false, kind::Symbol=:interpolate)
     cands, parents = takeunfitted!(m.core, refit)
+    opt.predictive && ((cands, parents) = predictedchildren(m.core, cands, parents, opt))
     isempty(cands) && return m
     outc, outd = stage!(m, cands, parents, opt, kind)
     appendcubes!(m.core, outc, outd)
@@ -387,4 +397,19 @@ function appendcubes!(core::MDBM_Core, outc, outd)
     append!(core.data, outd)
     append!(core.fitted, fill(true, length(outc)))
     return core
+end
+
+"Children whose parent's linear model predicts a solution within `1 + predictivetolerance` of the child's centre."
+function predictedchildren(core::MDBM_Core{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, seeds::Vector{CubeData{N,Nfc,FT,NL}},
+    opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
+    Nf == 0 && return cands, seeds
+    keep = trues(length(cands))
+    for i in eachindex(cands)
+        sd = seeds[i]
+        all(isfinite, sd.pfbar) || continue                 # no parent: keep
+        mask = equationmask(sd.pfbar, sd.pg, Val(Nf))
+        ok, ξ, _, _ = minnormpoint(sd.pg, sd.pfbar, mask)
+        keep[i] = !ok || norm(ξ, opt.normp) < 1 + opt.predictivetolerance
+    end
+    return cands[keep], seeds[keep]
 end

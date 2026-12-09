@@ -215,3 +215,12 @@ Not done
 - Reconstruction across a periodic seam; cut at constraints tested in 2D only.
 - GLMakie not run (no display in this session); Plots.jl recipes tested through RecipesBase only.
 - Documenter pages (`docs/`) not updated.
+
+## 2026-12-09 — predictive refinement (P5b)
+
+- `predictive = true`, `predictivetolerance = 1.0` in `FitOptions`: only the children that the parent's linear model predicts to bracket are evaluated; skipped children stay unexamined so that the neighbour check can recover them.
+- Evaluations saved (results.md R14): 18–20 % (one equation, tolerance 1.0), 27–32 % (tolerance 0.5), 38–56 % for two equations in 3D, 50–69 % for three equations in 4D. The reconstruction is identical to standard refinement in the uniform cases that were compared.
+- Adaptive + predictive needs the neighbour check after every step (enforced in `solve!`); with the check only at the end the peak curve ended at 5.0e-4 instead of 1e-4.
+- Tolerance 0.25 loses real parts.
+- Tests: 206, all pass.
+- Manuscript: not yet written (belongs to §7 or §9).

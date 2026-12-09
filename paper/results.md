@@ -26,6 +26,7 @@ Where to look for more: log of the package work in [progress_julia_mdbm.md](prog
 | R11 | Open points | — |
 | R12 | Prediction of the next step (box-counting dimension), budgets | `fig_prediction` |
 | R13 | Extending the range of an axis | — |
+| R14 | Predictive refinement: fewer evaluations for the same result | table |
 
 ---
 
@@ -198,7 +199,7 @@ Same results as MDBM.jl v0.2.2 (cubes, evaluations, errors, edges identical in e
 
 - Cut of the reconstruction at constraints: implemented and tested in 2D; not yet tested on a surface in 3D with a constraint.
 - A part of the solution that crosses no edge of its cube (a small closed curve inside one cube) is found by the cube points but not drawn by the reconstruction.
-- Not implemented yet: order-2 interpolation, dense start / automatic strategy for cheap functions, predictive refinement, Bézier rendering, neighbour-consistency indicator, a non-memoized mode.
+- Not implemented yet: order-2 interpolation, dense start / automatic strategy for cheap functions, Bézier rendering, neighbour-consistency indicator, a non-memoized mode.
 - Plotting: Plots.jl recipes and the Makie extension exist ([src/plotdata.jl](../src/plotdata.jl), [ext/MDBMMakieExt.jl](../ext/MDBMMakieExt.jl)); all figures here use the Makie extension with CairoMakie. GLMakie was not run in this session (no display), and Plots.jl recipes are tested only through `RecipesBase`, not by rendering.
 - Examples: nine scripts in the new API in [examples/](../examples) (all run in this session; five also with their plots through CairoMakie). The 35 old-API scripts are in `examples/legacy_v0.2/` and are not ported.
 - Periodic axis: the neighbour check and `connect` wrap around; the reconstruction does not join the two sides of the seam (a closed curve in polar coordinates comes out as one open polyline whose two ends lie on the seam).
@@ -235,3 +236,30 @@ Code: `predictstep`, `summarize!`, budget check in `solve!` in [src/solve.jl](..
 Test "extending the range of an axis": a circle of radius 2 computed on x ∈ [−1, 1], then extended to [−3, 3] and continued, gives the full part of the circle with the same error bound (2e-3 at 6 steps) and only cubes that the direct computation on the wide range also has.
 
 Code: `axesextend!` in [src/problem.jl](../src/problem.jl).
+
+---
+
+## R14. Predictive refinement: fewer evaluations for the same result
+
+Standard refinement evaluates the corners of all 2ⁿ children of a bracketing cube, although the solution passes through only some of them. With `predictive = true` only those children are evaluated which the parent's fitted solution set passes within `1 + predictivetolerance` half-sizes of; the others are not marked as examined, so the neighbour check still finds them if the solution does go there.
+
+Evaluations, and whether the cubes that carry the reconstruction are the same as with standard refinement:
+
+| Problem | Standard | Predictive, tolerance 1.0 | Predictive, tolerance 0.5 | Same solution-carrying cubes |
+|---|---|---|---|---|
+| Circle, 8 steps | 10 405 | 8 373 (−20 %) | 7 209 (−31 %) | yes |
+| Tentacle \|x\|^⅓ + \|y\|^⅓ = 1, 7 steps | 4 005 | 3 285 (−18 %) | 2 917 (−27 %) | yes |
+| Sphere, 5 steps | 70 823 | 56 969 (−20 %) | 49 109 (−31 %) | yes |
+| Needle, adaptive 3e-3 | 13 465 | 10 819 (−20 %) | 9 187 (−32 %) | yes |
+| Curve in 3D, 2 equations, 6 steps | 12 239 | 7 626 (−38 %) | 5 358 (−56 %) | yes |
+| Surface in 4D, 3 steps | 56 729 | 45 777 (−19 %) | 39 913 (−30 %) | not compared |
+| Curve in 4D, 3 equations, 5 steps | 24 835 | 12 389 (−50 %) | 7 621 (−69 %) | not compared |
+| Peak curve, adaptive 1e-4 | 3 390 | 2 954 (−13 %) | 2 516 (−26 %) | error 9.0e-5 (standard 1.3e-4) |
+
+- The saving grows with the number of equations: about 20–30 % for one equation, 40–55 % for two, 50–70 % for three.
+- In the uniform cases the reconstruction is identical, segment for segment. The cubes that differ are only those kept by the distance rule, which carry no part of the solution.
+- With tolerance 0.25 real parts are lost (e.g. 472 cubes on the circle): too tight.
+- **Adaptive runs need the neighbour check after every step.** With the check only at the end, wrongly skipped children come back without a parent and are never refined: the peak curve then ended with an error of 5.0e-4 at a tolerance of 1e-4. `solve!` switches to `neighbourcheck = :every` by itself when `predictive` and an adaptive rule are both set.
+- It is off by default. It relies on the neighbour check to repair wrong predictions, so a part of the solution that is isolated from everything found so far and is skipped stays lost; this was not provoked in the tests above and remains the risk to examine.
+
+Code: `predictedchildren` in [src/stage.jl](../src/stage.jl), switch in `solve!` ([src/solve.jl](../src/solve.jl)). Test: "predictive refinement". Benchmark: [benchmarks/predictive.jl](benchmarks/predictive.jl) → [results/predictive.csv](benchmarks/results/predictive.csv). Not in the manuscript yet.

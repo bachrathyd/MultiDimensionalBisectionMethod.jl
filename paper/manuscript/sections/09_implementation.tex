@@ -52,18 +52,21 @@ and the next step is predicted by assuming that the estimate persists,
 where $t_r$ is the run time of step $r$.
 For the bracketing n-cubes of a smooth manifold the box-counting dimension is $\ddim=\npar-\neqn$, and~\eqref{eq:prediction} tends to the fixed factor $2^{\npar-\neqn}$ per step.
 For a fractal solution set the box-counting dimension exceeds the topological dimension \cite{Bachrathy2012}, and the fixed factor underestimates the cost.
-% NOTE: the plan writes D_k, N_k, t_k; the step index is r here because k is the number of constraints.
-% PLAN: decide whether t_r is the time of step r or the cumulative time (the MATLAB code uses the cumulative time
-%   with the fixed factor 2^{n-m}); separate estimates for n-cubes and for evaluated points; adaptive refinement:
-%   which N enters; optional time or evaluation limit that stops before a step.
-% PLAN: predicted versus measured time and point count, smooth case and fractal case (Mandelbrot), in Fig. 14.
-% TODO(measure): prediction error.
+Here $t_r$ is the time of step $r$ alone and $N_r$ the number of bracketing n-cubes; the number of new evaluations of the next step is predicted in the same way from that of step $r$.
+A time or evaluation budget can be given to the solver, which then stops before the first step whose prediction exceeds what is left of the budget.
+
+Figure~\ref{fig:implementation} compares the two predictions.
+For the circle and the sphere the running dimension tends to 1 and 2, and from the fourth step on the predicted number of evaluations is within 2\,\% of the actual one; the fixed factor is 6--17\,\% low for the sphere in the first steps, where the number of n-cubes still grows faster than $h^{-2}$.
+For the boundary of the Mandelbrot set the running dimension rises from 1.07 to 1.20 between steps 3 and 9; the prediction stays within 3\,\%, while the fixed factor, which assumes the dimension 1, is 12\,\% low at step 9 and loses more with every step.
+The run times of these steps are milliseconds and scatter with the memory management; the time prediction was not tested with an expensive function.
+% SOURCE: paper/benchmarks/prediction.jl; paper/results.md R12.
+% TODO(measure): time prediction with an expensive f; storage back-ends (not implemented beyond the hash map).
 
 \begin{figure}[t]
   \centering
-  % SOURCE: figures/src/fig14_storage_time_prediction.jl
-  \figplaceholder{55mm}{Fig.~14 placeholder: storage benchmark; predicted versus measured time}
-  \caption{Left: time of lookup, batch insertion and neighbour query for the storage back-ends as a function of the number of stored points. Right: predicted and measured run time and number of evaluated points per refinement step for a smooth and for a fractal solution set.}
+  % SOURCE: paper/figures/src/results_figures.jl
+  \includegraphics[width=0.95\linewidth]{../figures/out/fig_prediction.png}
+  \caption{Prediction of the next refinement step. Top: predicted over actual number of new function evaluations with the running box-counting dimension~\eqref{eq:prediction} and with the fixed factor $2^{\npar-\neqn}$. Bottom: running dimension~\eqref{eq:Dhat}. Uniform refinement of the unit circle, the unit sphere and the boundary of the Mandelbrot set (order 0, 400 iterations per point).}
   \label{fig:implementation}
 \end{figure}
 

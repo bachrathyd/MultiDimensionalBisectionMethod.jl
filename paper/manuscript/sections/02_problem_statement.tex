@@ -70,9 +70,9 @@ The notation is listed in Table~\ref{tab:notation}.
 
 \begin{figure}[t]
   \centering
-  % SOURCE: figures/src/fig02_algorithm_flow.jl
-  \figplaceholder{55mm}{Fig.~2 placeholder: evaluated points and bracketing n-cubes on a 2D example, three refinements}
-  \caption{Algorithm flow on a two-parameter example ($\npar=2$, $\neqn=1$): evaluated points and bracketing n-cubes after the initial grid and after each of three refinements.}
+  % SOURCE: paper/figures/src/results_figures.jl
+  \includegraphics[width=\linewidth]{../figures/out/fig_method_circle.png}
+  \caption{Unit circle, initial grid step 1, two refinement steps ($h=0.25$), 48 bracketing n-cubes. (a) Evaluated points (dots), n-cubes, and the interpolated point of every n-cube; 20 of the 48 points lie outside their own n-cube (crosses) and are accepted by~\eqref{eq:accept}. (b) The reconstruction of Section~\ref{sec:recon}: points on the edges with a sign change, one point in every n-cube that has such an edge, and the segments between them.}
   \label{fig:flow}
 \end{figure}
 

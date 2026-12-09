@@ -121,9 +121,9 @@ On the test curve~\eqref{eq:bump} with the tolerance $10^{-4}$, indicator (c) wi
 
 \begin{figure}[t]
   \centering
-  % SOURCE: figures/src/fig09_error_indicators.jl
-  \figplaceholder{55mm}{Fig.~9 placeholder: error indicators (a)--(c) and the symmetric failure case}
-  \caption{Geometric meaning of the error indicators: (a) corner residual of the linear fit; (b) distance of the parent's point from the child's fitted manifold; (c) largest difference of the parent's and the child's linear model inside the child. Bottom: an explicit curve and a symmetric mesh, for which indicator (a) vanishes, and a sign change of the curvature inside the parent, which motivates the safeguards.}
+  % SOURCE: paper/figures/src/results_figures.jl
+  \includegraphics[width=0.95\linewidth]{../figures/out/fig_indicators.png}
+  \caption{Adaptive refinement of the curve~\eqref{eq:bump} with $\eta_{\mathrm{abs}}=10^{-4}$ and three indicators. Left: n-cubes and reconstruction over the exact curve. Right: distance error of the points of the n-cubes; dashed: tolerance. (a) Corner residual: no n-cube is refined. (b) Parent--child model without safeguards: converged too early where the curvature changes sign. (c) Parent--child model with inherited error and level balancing.}
   \label{fig:indicators}
 \end{figure}
 
@@ -218,8 +218,9 @@ The function values are cheap in these tests; the comparison is in evaluations, 
 
 \begin{figure}[t]
   \centering
-  % SOURCE: figures/src/fig11_adaptive_vs_uniform.jl
-  \figplaceholder{55mm}{Fig.~11 placeholder: adaptive versus uniform mesh; cost--error curves}
-  \caption{Adaptive versus uniform refinement: n-cubes of the final mesh, and error as a function of the number of function evaluations for both strategies.}
+  % SOURCE: paper/figures/src/results_figures.jl
+  \includegraphics[width=0.9\linewidth]{../figures/out/fig_adaptive_curve.png}
+  \includegraphics[width=0.9\linewidth]{../figures/out/fig_cost_error.png}
+  \caption{Top: adaptive mesh of the curve~\eqref{eq:bump} for $\eta_{\mathrm{abs}}=10^{-4}$, zoom at the peak, and distance error of the points by level. Bottom: largest distance error against the number of function evaluations for uniform and adaptive refinement.}
   \label{fig:adaptive}
 \end{figure}

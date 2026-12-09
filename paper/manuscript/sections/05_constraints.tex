@@ -37,9 +37,9 @@ In both cases the end of the manifold follows the grid in a zig-zag pattern; wit
 
 \begin{figure}[t]
   \centering
-  % SOURCE: figures/src/fig07_constraints.jl
-  \figplaceholder{55mm}{Fig.~7 placeholder: constraint classes; zig-zag versus pinned edge; over-constrained corner}
-  \caption{Constraints. Left: infeasible, feasible and mixed n-cubes along a constraint boundary $c=0$. Middle: end of a solution curve without pinning (zig-zag) and with the active constraint appended to the equations (pinned). Right: an n-cube at the intersection of two constraint boundaries with more active constraints than free dimensions.}
+  % SOURCE: paper/figures/src/results_figures.jl
+  \includegraphics[width=0.9\linewidth]{../figures/out/fig_constraints.png}
+  \caption{Constraints. (a), (b) Constraint-only problem $1-x^2-y^2\ge0$, adaptive refinement with $\eta_{\mathrm{abs}}=2\cdot10^{-2}$: triangles of the bracketing n-cubes, and the same triangles cut at the zero of the interpolated constraint. (c), (d) Circle $x^2+y^2=4$ with the constraint $x-y\ge0$: the points of the n-cubes (pinned to the boundary where the unconstrained point is infeasible) and the reconstruction without and with the cut.}
   \label{fig:constraints}
 \end{figure}
 
@@ -76,6 +76,28 @@ which is the distance of the hyperplane $\cbar_l+\vg^{c\,\T}_l\vxi=0$ from the c
 % CODE: fit_hyperplane! guards the appending of a constraint by `length(As) <= N`; `As` has the fixed length m + k,
 %   so the guard does not depend on the n-cube: for m + k <= n all mixed constraints are pinned, for m + k > n none is.
 
+\subsection{Ordered evaluation and side data}
+\label{sec:constraints_ordered}
+
+The constraints may be given as separate functions $c_1,\dots,c_{\ncon}$ in an order chosen by the user.
+In every stage $c_1$ is evaluated at the corners of all candidate n-cubes, the n-cubes in which $c_1<0$ at every corner are discarded, $c_2$ is evaluated at the corners of the remaining ones, and so on; the equations come last.
+An n-cube in which a constraint changes sign needs the later constraints at all of its corners, so nothing is skipped along the boundaries; what is saved are the evaluations of the later constraints in the n-cubes that an earlier one rules out entirely.
+With the adaptive refinement these are essentially the cells of the initial mesh outside the earlier constraints, because the refined n-cubes follow the feasible set.
+For a region bounded by a cheap disc and an expensive lobed curve the evaluations of the expensive constraint are reduced by 1--8\,\% for an initial mesh size of 0.5 and by 25--38\,\% for 0.1 and 0.02: the ordering pays for a fine initial mesh, which is needed where small closed parts of the boundary must not be missed.
+Cutting the evaluation short inside one user function, with a substitute negative value for the constraint that was not computed, is not equivalent: in an n-cube where the first constraint changes sign the substitute values create a boundary of the second one that does not exist.
+% SOURCE: paper/benchmarks/staged_constraints.jl; test "ordered constraint functions and side data".
+
+A further function $s(\vx)$ can be attached that takes no part in the method. It is evaluated, in the same batches, at the corners of the bracketing n-cubes at which all constraints are non-negative, and stored.
+It serves quantities that are expensive and meaningful in the feasible region only, such as the amplitude of the periodic solution inside the stable region of Fig.~\ref{fig:sidedata}.
+
+\begin{figure}[t]
+  \centering
+  % SOURCE: paper/figures/src/results_figures.jl, examples/sidedata_delayed_oscillator.jl
+  \includegraphics[width=0.95\linewidth]{../figures/out/fig_sidedata.png}
+  \caption{Constraint-only problem with ordered constraints and side data: stable region of $\ddot x+2\zeta\dot x+\delta x=b\,x(t-2\pi)+\cos\Omega t$, $\zeta=0.05$, $\Omega=1.3$, within the gain limit $\abs{b}\le1.2$. The gain limit is evaluated first, the stability constraint (spectral radius of the monodromy matrix, zeroth-order semi-discretization with 24 steps per delay) second, and the amplitude of the stationary response (colour) only at the feasible points. Line: boundary of the cut reconstruction.}
+  \label{fig:sidedata}
+\end{figure}
+
 \subsection{Constraint-only problems}
 \label{sec:constraints_only}
 
@@ -85,4 +107,6 @@ The result is the set of n-cubes that covers the region, together with points an
 
 Under uniform refinement every feasible n-cube is halved in every step although nothing is to be resolved in the interior, so the number of n-cubes grows with the $\npar$-dimensional volume of the region.
 This case motivates the adaptive refinement of Section~\ref{sec:adaptive}, in which the feasible n-cubes of the interior can stay coarse while the mixed ones are refined.
+In an n-cube that contains the boundaries of several constraints whose common point is not in it, only one boundary is pinned, or none; discarding such an n-cube leaves a hole in the region at every corner of its boundary.
+The interior n-cubes carry no fitted quantity and are never selected for refinement: the disc $1-x^2-y^2\ge0$ is resolved to $\eta_{\mathrm{abs}}=10^{-3}$ with 596 n-cubes.
 % TODO(measure): evaluations, uniform versus adaptive, on the two-delay stability example with islands (Appendix A2).

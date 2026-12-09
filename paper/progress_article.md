@@ -57,3 +57,11 @@ Plan: [plan.md](plan.md) §3. Updated: 2026-12-08.
 - Table of reconstructions with boundary counts and Euler numbers.
 - To add: figure 12 and 13, clipping by constraints, cost comparison, side data and ordered constraints (one paragraph each in §5 / §9).
 - PDF: 54 pages in review layout, no undefined references.
+
+**2026-12-09 — figures and new text in the manuscript**
+- Figures from `paper/figures/out` replace the placeholders of Fig. 2 (method on the circle), Fig. 7 (constraints: pinned points, cut reconstruction), Fig. 9 (indicators), Fig. 11 (adaptive mesh and cost–error curves), Fig. 13 (adaptive surface; branching; two equations in 3D), Fig. 14 (step prediction). New figure: side data (§5).
+- New text: §5 "Ordered evaluation and side data"; §5 constraint-only: corner rule and unrefined interior; §8.5 "Cut at the constraint boundaries", cost and remaining artefacts with the neighbour-graph comparison; §9.3 prediction results and budget.
+- Still placeholders: Fig. 1 (motivation: delay stability chart in 3D), 3–5 (hyperplane fit, acceptance region, orders), 6 (neighbourhoods), 8 (classic connection, Bézier), 10 (histograms), 12 (face hierarchy schematic), appendix A1–A6.
+- Still plan-only text: §3.5, §7.2 (d)–(e), §9.1–9.2, §9.4, §10, appendix.
+- PDF: 60 pages in the double-spaced review layout, no undefined references. All figures in the manuscript are raster PNG at present; vector output is needed for submission.
+- A measured overview for the author, with the same figures and pointers into code, tests and benchmarks: `paper/results.md`.

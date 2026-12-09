@@ -92,16 +92,25 @@ The closed curves and surfaces have no boundary, for uniform and for mixed sizes
 The two boundary points of the curve with a peak are its two ends on the boundary of $\dom$, the four of the cross are its four ends, and the branch point of the cross is a point with four segments.
 The sphere and the curve on it are posed on a mesh that has nodes exactly on the solution, $(\pm1,0,0),\dots$; without the convention for exact zeros the sphere has the Euler number 8, one unit for each of the six nodes.
 For the constraint-only problem the simplices fill the bracketing n-cubes ($\neqn=0$, the lowest faces are the corners); the n-cubes cut by the boundary are not clipped, so the area of the triangles, 3.32, exceeds $\pi$.
-% PLAN: clipping of the simplices by the pinned constraints (Section 5); comparison of the cost with the neighbour
-%   graph (sphere, 5 steps: 0.42 s against 0.03 s for edges and triangles; single run, 1 thread); remaining
-%   artefacts: coincident points at near-zero node values; a part of the solution set inside an n-cube that crosses
-%   no lowest face is not represented.
+
+\paragraph{Cut at the constraint boundaries}
+The points above are built from the equations only, so in an n-cube that is cut by a constraint boundary the simplices extend to the faces of the n-cube.
+The constraint values are therefore interpolated multilinearly from the corners of the face of each point to the point, and every simplex is cut at the zero of the linear interpolant of each constraint along its edges: a simplex with vertices on both sides is bisected at the zero on its sign-changing edge with the smallest index pair, the two parts are treated again, and a part without a positive vertex is dropped.
+Choosing the edge by a global order makes neighbouring simplices cut their common face in the same way.
+The disc of Table~\ref{tab:recon} then has the area 3.1399 instead of 3.32 ($\pi=3.1416$), and the arc of Fig.~\ref{fig:constraints}(d) ends on the constraint boundary.
+
+\paragraph{Cost and remaining artefacts}
+For the sphere after 5 uniform steps (23\,048 n-cubes) the reconstruction takes 0.18\,s and the edges and triangles of the neighbour graph 0.036\,s (single runs, one thread).
+On the adaptive mesh of the curve~\eqref{eq:bump} (936 n-cubes) the neighbour graph across sign-change faces gives one polyline through 715 n-cubes and leaves the 221 n-cubes without a sign-change face unconnected; across all touching faces it connects every n-cube but 385 points get more than two edges; the reconstruction has 1430 segments, two ends and no point with more than two segments.
+A part of the solution set that lies inside one n-cube and crosses none of its lowest faces is not represented, and the two sides of the seam of a periodic parameter are not joined.
+% SOURCE: paper/results.md R6, R9, R10.
 % SOURCE: paper/benchmarks/reconstruction.jl -> results/reconstruction.txt; tests "reconstruction inside the n-cubes".
 
 \begin{figure}[t]
   \centering
-  % SOURCE: figures/src/fig13_mixed_size_reconstruction.jl
-  \figplaceholder{55mm}{Fig.~13 placeholder: mixed-size reconstruction, branching, spur artefact}
-  \caption{Reconstruction on n-cubes of mixed size: a coarse--fine interface with hanging faces, a branching point, and a spur caused by an accepted point outside its n-cube.}
+  % SOURCE: paper/figures/src/results_figures.jl
+  \includegraphics[width=0.9\linewidth]{../figures/out/fig_surface_adaptive.png}
+  \includegraphics[width=0.9\linewidth]{../figures/out/fig_branch_codim2.png}
+  \caption{Top: reconstruction of the needle $x^2+16y^2+16z^2=1$ from n-cubes of three levels ($\eta_{\mathrm{abs}}=3\cdot10^{-3}$); colour: level of the n-cube; the surface has no open edge. Bottom: (a) a zero set with branch points, $xy(x^2+y^2-0.49)=0$; (b) the curve of two equations in three parameters, sphere and plane.}
   \label{fig:mixedrecon}
 \end{figure}

@@ -1,11 +1,11 @@
 # Progress — Julia package
 
-Plan: [plan.md](plan.md) §4. Updated: 2026-12-08.
+Plan: [plan.md](plan.md) §4. Updated: 2026-12-09.
 Environment: Julia 1.12.6; package at v0.2.2 + unreleased vectorized evaluation on `master`.
 
 ## Phase status (updated 2026-12-09)
 
-All work is on branch `v1` (pushed), package `MultiDimensionalBisectionMethod`, 264 tests passing. "Results" refers to sections of [results.md](results.md).
+All work is on branch `v1` (pushed), package `MultiDimensionalBisectionMethod`, 268 tests passing. "Results" refers to sections of [results.md](results.md).
 
 | Phase | Content | State | Results |
 |---|---|---|---|
@@ -16,16 +16,17 @@ All work is on branch `v1` (pushed), package `MultiDimensionalBisectionMethod`, 
 | P4 | Neighbour check: modes `:signchange`, `:facing`, `:all`; schedule `:end`, `:every`, `:never`; mixed sizes; periodic | done | R9, R18 |
 | P5 | Adaptivity: indicators `:model` (default), `:parent`, `:residual`, `:max`; inherited error; selection rules; 2:1 and global level balancing | done; neighbour-consistency indicator **not done** | R2–R4 |
 | P5b | Predictive refinement (optional) | done | R14 |
-| P5c | Refinement driven by side data (`sidedatatol`, optional) | done | (to be added to results) |
+| P5c | Refinement driven by side data (`sidedatatol`, optional); `interpolatesidedata` | done | R21 |
 | P6 | Step log, prediction from the running box-counting dimension, time and evaluation budget, 5 s announcement threshold | done | R12, R18 |
 | P6b | Dense start / automatic strategy for cheap functions, non-memoized mode | **not done** | – |
-| P7 | Reconstruction inside the n-cubes: any dimension, mixed sizes, periodic seam, constraints by `:cut` or `:snap` | done | R1, R5, R6, R8, R15, R17 |
-| P8 | Plots.jl recipes, Makie extension, automatic lines/surfaces, `smooth` (cubic Bézier) | done; GLMakie not run in this environment, Plots recipes not rendered | R17 |
+| P7 | Reconstruction inside the n-cubes: any dimension, mixed sizes, periodic seam, constraints by `:cut` or `:snap`, oriented surfaces | done | R1, R5, R6, R8, R15, R17, R20, R22 |
+| P8 | Plots.jl recipes, Makie extension, automatic lines/surfaces, `smooth` (cubic Bézier) | done; GLMakie not run in this environment, Plots recipes not rendered | R17, R22 |
 | P9 | README, settings guide, Documenter pages, examples | README, guide, 9 examples done; docs not built; registration and repository rename **not done** | – |
 | P10 | Live plotting during long runs | **not done** | – |
 | P11 | Swept-domain wrapper (separate publication) | **not done** | – |
 | P12 | Port of the remaining MATLAB / old Julia examples | 9 new examples; 35 old scripts in `examples/legacy_v0.2/` **not ported** | – |
 | – | `axesextend!`, ordered constraints, side data, contour levels (`recreate`), vectorized evaluation | done | R7, R13 |
+| – | Overhead and comparison with the brute force (benchmark) | done: 0.8–2.2 µs per evaluation | R24 |
 
 ## Found in the code survey (2026-12-08) — nothing measured yet
 
@@ -247,3 +248,11 @@ Not done
 - `smooth(R, mdbm)`: cubic Bézier pieces tangent to the fitted solution set (PN-triangle construction with the projector of the fitted gradients); gives gentler turning, not more accurate points (the first, quadratic version copied from the MATLAB code was not tangent at the vertices and was replaced).
 - Plots: lines/surfaces drawn by default for curves and surfaces in ≤ 3 parameters; a 3-dimensional set is drawn by its boundary triangles.
 - Precompilation of the package: 32–41 s (limit about 40 s) — at the limit; the workload has to be trimmed if more is added.
+
+**2026-12-09 — orientation, side-data interpolation, cost benchmark**
+- `reconstruct`: triangles (and higher simplices) of a hypersurface from one equation are oriented, normal towards f > 0 (`orient!`); test added (268 tests).
+- `interpolatesidedata(mdbm, R)`: stored side data at the points of a reconstruction, multilinear from the corners, no evaluation.
+- `paper/benchmarks/bruteforce.jl`: overhead 0.8–2.2 µs per evaluation on one thread; break-even against the full-grid evaluation below 0.1 µs per function call in all cases (R24).
+- Found while making the figures: an n-cube with the corner pattern (+, −, −, +) has a zero fitted gradient and is dropped by order 1 (kept by order 0); it is recovered at the next level by the neighbour check. Stated in the manuscript §3.2 and §7.1.
+- Appendix example (R25): D-curves of the delayed oscillator as 2 equations in 3 parameters, 13 927 evaluations; shows that the semi-discretized stability boundary with 24 steps per delay is off by up to 0.11 (first order in the step).
+- Unchanged open items: P6b, P10, P11, P12, docs build, registration / repository rename, single-integer hash key, precompile time at the 40 s limit.

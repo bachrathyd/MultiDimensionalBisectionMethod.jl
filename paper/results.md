@@ -36,6 +36,9 @@ Where to look for more: log of the package work in [progress_julia_mdbm.md](prog
 | R21 | Side data as shaded surface; refinement driven by the side data | `fig_sidedata` |
 | R22 | Smooth (Bézier) rendering; level grading; orientation | `fig_bezier`, `fig_balancing` |
 | R23 | Explanatory figures for the article | seven sketches |
+| R24 | Overhead; comparison with the brute-force evaluation on the full grid | table |
+| R25 | D-curves from two equations in three parameters; error of the semi-discretized stability boundary | `fig_dcurves` |
+| R26 | Where each result is in the manuscript (after the rewrite of 2026-12-09) | table |
 
 ---
 
@@ -487,3 +490,71 @@ Made for the engineering-style rewrite of the manuscript; all in `paper/figures/
 Two things these figures made visible:
 - `fig_chains` (b): an n-cube whose two diagonals have opposite signs has a fitted gradient of zero and is **dropped by order 1**; only order 0 keeps it. The reconstruction then joins the four edge points through one point, while the true set has two separate branches (the ambiguous case of marching squares).
 - `fig_indicator_sketch` (a): for a curve y = g(x) the fitted line reproduces all four corner values exactly, so the corner residual is zero although the line is far from the curve.
+
+---
+
+## R24. Overhead; comparison with the brute-force evaluation on the full grid
+
+One thread for both, best of repeated runs. "Full grid" = the function on every point of the grid with the finest cube size of the MDBM run (what a contour plot needs); in 2D the marching-squares contour (Contour.jl) is timed in addition, in 3D nothing is extracted from the grid, which favours the brute force.
+
+| Problem | h | MDBM evaluations | MDBM time | Full-grid evaluations | Full-grid time | f cost | MDBM overhead per evaluation | Break-even cost of f |
+|---|---|---|---|---|---|---|---|---|
+| Circle, uniform, 6 steps | 1.6e-2 | 2 581 | 2.2 ms | 66 049 | 0.2 + 0.4 ms | 3.0 ns | 0.85 µs | 34 ns |
+| Circle, uniform, 9 steps | 2.0e-3 | 20 565 | 17 ms | 4 198 401 | 15 + 33 ms | 3.5 ns | 0.84 µs | 4.2 ns |
+| Peak curve, adaptive 1e-4 | 3.9e-3 | 3 390 | 7.3 ms | 1 050 625 | 17 + 6 ms | 16 ns | 2.15 µs | 6.9 ns |
+| Peak curve, adaptive 1e-5 | 9.8e-4 | 12 757 | 28 ms | 16 785 409 | 272 + 135 ms | 16 ns | 2.17 µs | 1.7 ns |
+| Sphere, uniform, 4 steps | 6.3e-2 | 16 581 | 20 ms | 274 625 | 1.1 ms | 3.9 ns | 1.22 µs | 78 ns |
+| Sphere, uniform, 6 steps | 1.6e-2 | 289 633 | 421 ms | 16 974 593 | 63 ms | 3.7 ns | 1.45 µs | 25 ns |
+| Curve in 3D (2 equations), 6 steps | 1.6e-2 | 12 279 | 12 ms | 16 974 593 | 62 ms | 3.7 ns | 0.93 µs | 0.7 ns |
+
+- **Overhead: 0.8–2.2 µs per function evaluation** (storage, fits, selection; the adaptive runs are at the upper end).
+- MDBM evaluates 0.07–6 % of the full grid.
+- With these trivially cheap functions (3–16 ns) MDBM is already faster than the grid evaluation alone for the adaptive curve and the curve in 3D, level for the fine circle, slower for the coarse circle and the sphere.
+- **Break-even: a function that costs more than about 0.1 µs is cheaper with MDBM in every case measured.**
+- Sensitivity: single machine, single thread, timings of milliseconds; the ratios are reliable to perhaps ±20 %, not better.
+
+Benchmark: [benchmarks/bruteforce.jl](benchmarks/bruteforce.jl) → [results/bruteforce.txt](benchmarks/results/bruteforce.txt). Manuscript: §9, Table 4.
+
+---
+
+## R25. D-curves from two equations in three parameters; error of the semi-discretized stability boundary
+
+![dcurves](figures/out/fig_dcurves.png)
+
+Delayed oscillator of R7/R21 without forcing: D(λ) = λ² + 2ζλ + δ − b·e^(−2πλ), ζ = 0.05. With λ = iω: δ − ω² − b·cos 2πω = 0 and 2ζω + b·sin 2πω = 0, two equations in (δ, b, ω).
+
+- Box δ ∈ [−1, 5], b ∈ [−1.5, 1.5] (both in 1/s²), ω ∈ [0.0625, 2.5625] rad/s; initial mesh 0.5 × 0.5 × 0.125; adaptive, tolerance 1e-3: **1 130 n-cubes, 13 927 evaluations, 1 218 segments, six separate curves** (the sixth only touches a corner of the box), 12 open ends, all on the boundary of the box. Largest |D| at the points: 1.8e-3.
+- The root ω = 0 (line δ = b) is outside the chosen ω range and is added as a straight line.
+- **Independent check of the stable region of R21** (constraint from the zeroth-order semi-discretization): distance of its boundary points (those not on the gain limit) from the D-curves and the line δ = b, in the (δ, b) plane:
+
+| Steps per delay | Largest distance | Mean distance |
+|---|---|---|
+| 24 (used in R7, R21) | 0.112 | 0.032 |
+| 48 | 0.070 | 0.016 |
+| 96 | 0.029 | 0.0080 |
+| 192 | 0.015 | 0.0042 |
+
+- The error of the stability boundary is first order in the step of the semi-discretization and, with 24 steps, **50 times larger than the tolerance of the bisection (2e-3)**. The stability chart of R21 is limited by the model, not by MDBM. If the figure of the paper should show a converged chart, 24 steps are not enough.
+
+Script: `fig_dcurves` in [figures/src/explain_figures.jl](figures/src/explain_figures.jl). Manuscript: Appendix B.
+
+---
+
+## R26. Where each result is in the manuscript (after the rewrite of 2026-12-09)
+
+The manuscript was rewritten for engineering readers: every part starts from a figure, the formulas follow in a shorter form. Ten sections and two appendices; 48 pages in the double-spaced review layout, 23 pages in the single-column journal layout (`3p`).
+
+| Manuscript | Content | Figures / tables | Results |
+|---|---|---|---|
+| §2 Basic idea and problem statement | bisection → squares → n-cubes; problem; algorithm | Fig. 1 `fig_bisection`, Fig. 2 `fig_method_circle` | R1, R23 |
+| §3 Selection and interpolation | order 0; order 1 as averages + pseudoinverse; acceptance region; order 2 | Fig. 3 `fig_fit`, Fig. 4 `fig_acceptance`, Fig. 5 `fig_orders` | R16, R23 |
+| §4 Neighbour check | three neighbourhoods; when to run it | Fig. 6 `fig_neighbourhoods`, Fig. 7 `fig_neighbourschedule` | R9, R23 |
+| §5 Constraints | closest feasible point in any dimension; ordered evaluation | Fig. 8 `fig_pinning`, Table 1 | R6, R13, R15 |
+| §6 Adaptive refinement | three indicators, safeguards, selection, grading, predictive refinement, results | Fig. 9 `fig_indicator_sketch`, Fig. 10 `fig_indicators`, Fig. 11 `fig_balancing`, Table 2 | R2–R4, R14, R22 |
+| §7 Reconstruction | points on edges/faces, simplices, mixed sizes, cut or move at constraints, smooth rendering | Fig. 12 `fig_chains`, Fig. 13 `fig_region_cut_snap`, Fig. 14 `fig_bezier`, Table 3 | R5, R8, R17, R20, R22 |
+| §8 Regions and side data | problems without an equation; side data; refinement by side data | Fig. 15 `fig_sidedata` | R7, R21 |
+| §9 Implementation and cost | storage, comparison of data structures, overhead and brute force, box-counting dimension and prediction, settings | Tables 4, 5 | R10–R12, R18, R19, R24 |
+| Appendix A | listings | – | – |
+| Appendix B | D-curves from two equations, check of the stable region | Fig. B.1 `fig_dcurves` | R25 |
+
+Not in the paper, in Appendix-Extra only: classic neighbour-graph connection, quadratic Bézier of the MATLAB code, derivations, cost–error curves, adaptive surface figure, branch points, prediction figure.

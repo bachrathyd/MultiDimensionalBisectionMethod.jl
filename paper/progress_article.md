@@ -1,23 +1,28 @@
 # Progress — article
 
-Plan: [plan.md](plan.md) §3. Updated: 2026-12-08.
+Plan: [plan.md](plan.md) §3. Updated: 2026-12-09.
 
-## Status
+## Status (updated 2026-12-09)
+
+Manuscript: `manuscript/main.tex`, 48 pages in the double-spaced review layout (23 pages in the single-column journal layout), no undefined reference. Supplement: `manuscript/extra/main_extra.tex`, 19 pages. Map of sections, figures and results: [results.md](results.md) R26.
 
 | Item | State | Note |
 |---|---|---|
-| 2012 paper read and compared with the code | done | plan §1.1, §2 |
-| Journal shortlist | done, D1 status to confirm in MTMT | plan §1.5 |
-| Related-work list | done, DOIs unverified | plan §1.6 |
-| Teams "MDBM – best practice" material | posts read; Files tab blocked (Teams asked for a new sign-in) | plan §1.4 |
-| `manuscript/` skeleton and bibliography | in progress (background agent) | |
-| Outline and section headers | drafted in plan §3.1 | awaiting approval |
-| Figure list | drafted in plan §3.2 | awaiting approval |
-| `manuscript/` LaTeX project | not started | after approval |
-| `references.bib` | not started | |
-| Sections 1–6 text | not started | |
-| Sections 7–9 text | not started | needs measurements from P5–P7 |
-| Figures | 0 / 14 + appendix | |
+| Rewrite for engineering readers (figures first, shorter formulas) | done | all sections |
+| §1 Introduction | written | brute-force contour as the common practice; "no comparable tool for several equations" is stated as the author's knowledge |
+| §2 Basic idea and problem statement | written | new: bisection → squares → n-cubes |
+| §3 Selection and interpolation, orders 0, 1, 2 | written | Lagrange derivation removed; pseudoinverse and scaling in plain form; max-norm remark |
+| §4 Neighbour check | written | |
+| §5 Constraints in any dimension | written | Table 1 from R15 |
+| §6 Adaptive refinement (main result) | written | indicator sketch, grading figure |
+| §7 Reconstruction | written | cut / move, smooth rendering, periodic seam |
+| §8 Regions and side data | written | moved behind the adaptive section; refinement by side data |
+| §9 Implementation and cost | written | data structures, brute-force comparison, Julia-set dimension |
+| §10 Conclusions | written | |
+| Appendix A (listings), B (D-curves example) | written | listings were run as printed |
+| Figures | 16, all computed by scripts in `figures/src` | 11 vector PDF; `fig_method_circle`, `fig_orders`, `fig_indicators`, `fig_bezier`, `fig_sidedata` are PNG |
+| References | 14 cited of 27 in the `.bib` | DOIs of the others unverified, see `notes/unverified_references.md` |
+| Open | page count (48 against the earlier target of 30); title; e-mail address; package version and repository name at release; D1 status of the journal | author's decisions |
 
 ## Findings log
 
@@ -65,3 +70,12 @@ Plan: [plan.md](plan.md) §3. Updated: 2026-12-08.
 - Still plan-only text: §3.5, §7.2 (d)–(e), §9.1–9.2, §9.4, §10, appendix.
 - PDF: 60 pages in the double-spaced review layout, no undefined references. All figures in the manuscript are raster PNG at present; vector output is needed for submission.
 - A measured overview for the author, with the same figures and pointers into code, tests and benchmarks: `paper/results.md`.
+
+**2026-12-09 — rewrite for engineering readers**
+- Every part starts from an explanatory figure (R23): bisection, fit in one n-cube, acceptance region, neighbourhoods, neighbour schedule, indicator sketch, grading, chains, cut/move, Bézier.
+- Formulas shortened: no Lagrange derivation of the closest point (pseudoinverse only), scaling to physical units as "multiply / divide by the half size", residual formula and parent-to-child transformation removed from the paper (they are in Appendix-Extra).
+- Max-norm closest point: closed form only for one equation (−f̄·sgn(g)/‖g‖₁), linear program for several → one sentence in §3.2, not adopted.
+- Newton iteration in the reconstruction: stated explicitly that it runs on the multilinear interpolant of stored corner values, without function evaluations, and why (continuity across faces).
+- Slots S1–S5 filled (order 2, n-D constraints, periodic seam, data structures, Julia set).
+- New measurements for the paper: brute-force comparison (R24), D-curve example with the error of the semi-discretization (R25).
+- Not done: shortening to 30 review pages. The figures and the new parts asked for add about 18 pages; candidates to move to Appendix-Extra are listed in the report to the author.

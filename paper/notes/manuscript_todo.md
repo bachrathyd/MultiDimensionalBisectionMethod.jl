@@ -13,6 +13,8 @@ Section numbers: "old" = 60-page version (10 sections), "new" = 30-page version 
 
 ---
 
+> **Update 2026-12-09:** slots S1–S5 are filled and the manuscript was rewritten (ten sections, two appendices, 16 figures; 48 pages in the review layout). The current map of sections, figures and results is in [../results.md](../results.md) R26; the tables below describe the state before the rewrite and are kept for the removed plan-only items.
+
 ## 1. Slots left in the paper
 
 Each slot is one comment line `% SLOT: …` at the place where the text goes. Budget: the paper is at 30 pages with about 5 free lines, so every slot that is filled needs an equal cut elsewhere (see the recommendations in manuscript_structure.md).

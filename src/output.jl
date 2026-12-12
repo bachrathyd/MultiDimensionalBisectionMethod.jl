@@ -160,3 +160,65 @@ function getsidedata(m::MDBMProblem{N}) where {N}
     pts = [coordinates(m.core, k) for k in ks]
     return ntuple(d -> [p[d] for p in pts], Val(N)), [m.sidecache[k] for k in ks]
 end
+
+"""
+    jumpcubes(mdbm; levels = 4) -> Vector{Bool}
+
+Flags the n-cubes whose sign change comes from a jump or a pole of the function rather than
+from a root: one flag per n-cube, in the order of [`getinterpolatedsolution`](@ref).
+
+The corner values of one n-cube cannot tell a jump from a root (the values `-a` and `+a` on the
+two sides fit a linear function either way), but their history can. At a root of a continuous
+function the range of the values over the corners shrinks with the n-cube, by `2^-levels` over
+`levels` halvings for a differentiable function; at a jump it stays the height of the jump, and
+at a pole it grows. An n-cube is flagged if this range has not halved over `levels` levels, for
+the n-cube and for its parent. (The range of the ancestor is taken without its most extreme
+corner, which may lie right next to a pole.) It needs the corners of the ancestors, so n-cubes less than
+`levels + 1` levels deep, and those found by the neighbour check, are never flagged.
+
+A root of a function that is continuous but not Lipschitz (a cusp like `|x|^p`, `p < 1`) shrinks
+the range only by `2^(-p·levels)`; with `levels = 4` no such root was flagged down to `p = 0.2`
+in the tests, but a larger `levels` is safer for small `p`.
+
+Remove the flagged n-cubes with [`dropcubes!`](@ref); stop refining them during the solution
+with `solve!(…; jumpcheck = levels)`.
+
+# Examples
+```julia
+import MultiDimensionalBisectionMethod as MDBM
+
+p = MDBM.solve!(MDBM.MDBMProblem((x, y) -> tan(x) - y, (0:0.5:6, -3:0.5:3)), 7; verbosity = 0)
+jump = MDBM.jumpcubes(p)                     # the n-cubes on the poles of tan
+MDBM.dropcubes!(p, jump)                     # only y = tan(x) is left
+```
+"""
+jumpcubes(m::MDBMProblem; kwargs...) = jumpcubes(m.core; kwargs...)
+function jumpcubes(m::MDBMCore{N,Nf}; levels::Integer=4) where {N,Nf}
+    levels >= 1 || throw(ArgumentError("levels must be positive"))
+    out = zeros(Bool, length(m.ncubes))
+    Nf == 0 && return out
+    Threads.@threads for i in eachindex(m.ncubes)
+        @inbounds out[i] = isjump(m, m.ncubes[i], levels)
+    end
+    return out
+end
+
+"""
+    dropcubes!(mdbm, drop) -> mdbm
+
+Remove the n-cubes `i` with `drop[i] == true` from the result (one flag per n-cube, in the order
+of [`getinterpolatedsolution`](@ref)), e.g. those of [`jumpcubes`](@ref) or those whose residual
+is too large. The stored function values are kept. Removed n-cubes are not found again by the
+neighbour check, but a later refinement may grow into the same region from a neighbour: drop
+after the last `solve!`.
+"""
+dropcubes!(m::MDBMProblem, drop::AbstractVector{Bool}) = (dropcubes!(m.core, drop); m)
+function dropcubes!(m::MDBMCore, drop::AbstractVector{Bool})
+    length(drop) == length(m.ncubes) ||
+        throw(DimensionMismatch("drop has $(length(drop)) flags for $(length(m.ncubes)) n-cubes"))
+    idx = findall(drop)
+    deleteat!(m.ncubes, idx)
+    deleteat!(m.data, idx)
+    deleteat!(m.fitted, idx)
+    return m
+end

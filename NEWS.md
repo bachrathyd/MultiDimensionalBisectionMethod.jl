@@ -1,3 +1,41 @@
+# Unreleased
+
+## New
+
+- **`balancecheck = :every | :end | :never`** for `solve!`: when the level grading
+  (`maxleveldiff`) of an adaptive run is applied, like `neighbourcheck` for the neighbour search.
+  The new default `:end` grades the final mesh only: the same final mesh quality, up to 2×
+  faster where the levels spread widely (next to cusps), and 0.83–1.00× the time of `:every`
+  on smoothly curved sets. `:every` grades in every step (the behaviour of v1.0.0), `:never`
+  is the same as `maxleveldiff = 0`.
+- `balancestep!`: one pass of level grading on its own (not exported).
+- **`jumpcheck = k`** for `solve!` (default `0`, off): an n-cube whose sign change comes from a
+  jump or a pole of the function, recognised from the stored values of its ancestors, is not
+  refined any more. In adaptive runs with a jump or a pole it saved 87–94 % of the evaluations.
+- **`jumpcubes(problem; levels = 4)`** flags those n-cubes, **`dropcubes!(problem, flags)`** removes
+  n-cubes from the result.
+
+## Documentation
+
+- *Adaptive refinement*: a new section "Uniform or adaptive?" with the error distribution of
+  both on an ellipse, a thin ellipse and a curve with cusps; what `refinementratio` changes
+  (the order of the splits, not the final mesh); how far the true error can exceed `abstol`.
+- *Non-smooth and fractal sets*: false sign changes (jumps and poles) and the ways to handle them;
+  solutions that end (they continue as a jump of the function;
+  a constraint removes it) and solution sets of full dimension (`f ≡ 0` on a region).
+- *Expensive functions*: thread scaling on 72 threads, Julia and BLAS threads, shared machines.
+- *More than three parameters*: memory per evaluated point corrected (about 300 B in the
+  problem, about 500 B for the process, not 100 B); `predictive = true` loses n-cubes from five
+  parameters on.
+
+## Performance
+
+- **The level grading (`balance!`) starts only from the n-cubes that can be too fine for a
+  neighbour** (finer than the coarsest level plus `maxleveldiff`), instead of scanning every
+  n-cube and its 3ⁿ − 1 neighbours in every adaptive step. The resulting meshes are identical.
+  At the same accuracy, an adaptive run on a sphere now costs 0.97–1.07× a uniform run, against
+  1.7–2.3× before. On an elongated ellipsoid ("needle") it costs 0.53× uniform, against 1.41×.
+
 # MultiDimensionalBisectionMethod.jl v1.0.0
 
 First release under the new name. It is a rewrite of MDBM.jl v0.2 (same method, same main

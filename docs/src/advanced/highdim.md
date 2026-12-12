@@ -66,8 +66,10 @@ tetrahedra or higher simplices; plot the points, or slices.
   of parameters (0.5 up to three, 0.61, 0.75, 0.89 for four, five, six) so that every n-cube
   cut by its fitted model is kept.
 - **Predictive splitting** (`predictive = true`) evaluates only the children that the
-  parent's model predicts to bracket the solution. The saving grows with the dimension,
-  because most of the `3ⁿ` new points of a split are not needed.
+  parent's model predicts to bracket the solution. It saves 20–60 % of the evaluations in
+  three and four parameters, but from five parameters on the predictions miss n-cubes that
+  the neighbour check does not recover: for a curve 80 of 516 n-cubes were lost in five
+  parameters, 560 of 1 408 in six and all in eight. Use it up to four parameters.
 - **Order 2** needs `4ⁿ` points around every n-cube and becomes expensive: prefer more steps
   of order 1, or `MDBM.smooth` on the reconstruction.
 - **Constraints** remove n-cubes before the function is evaluated; a cheap bounding
@@ -78,6 +80,11 @@ tetrahedra or higher simplices; plot the points, or slices.
 
 ## Memory
 
-Each evaluated point is stored once, with an integer key of `8n` bytes and its value. One
-million points in five parameters need roughly 100 MB. `Base.summarysize(problem)` reports
-the actual size.
+Each evaluated point is stored once, with an integer key of `8n` bytes and its value; the
+n-cubes and their fitted data come on top. Measured with `Base.summarysize(problem)`, a
+problem holds about 200 B per evaluated point in two parameters and 250–400 B in three to
+six. The process needs about twice that during a run (about 500 B per evaluation: hash-table
+slack, work arrays and garbage of the last step, plus about 30 % at the peak of a step), and
+`reconstruct` about twice the memory of the solve again. 118.6 million evaluations of a
+sphere in three parameters (37.6 million n-cubes) used 55 GB; its reconstruction 112 GB.
+Check `MDBM.predictstep(problem)` before a large step.

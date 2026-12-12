@@ -1,7 +1,7 @@
 import MultiDimensionalBisectionMethod as MDBM
 using MultiDimensionalBisectionMethod: MDBMProblem, GridAxis, solve!, interpolate!, refine!, checkneighbour!,
     connect, triangulation, getinterpolatedsolution, getinterpolatedgradient, getevaluatedpoints,
-    getevaluatedfunctionvalues, getcubeerror, getcubelevel, getsidedata, recreate, reconstruct, boundaryfacets, axesextend!
+    getevaluatedfunctionvalues, getcubeerror, getcubelevel, jumpcubes, dropcubes!, getsidedata, recreate, reconstruct, boundaryfacets, axesextend!
 using Test, LinearAlgebra, StaticArrays
 import Aqua
 
@@ -387,8 +387,8 @@ end
         ad(; kw...) = solve!(MDBMProblem(f, axb), 80; verbosity=0, refinementratio=0.5, abstol=1e-4, selection=:count, kw...)
         # without any safeguard one accidental agreement with the parent stops the refinement too early
         @test maxdist(ad(inheritederror=0.0, maxleveldiff=0)) > 5e-4
-        # either safeguard alone is enough here
-        @test maxdist(ad(inheritederror=0.0)) < 1.5e-4
+        # either safeguard alone is enough here (the grading only when applied in every step)
+        @test maxdist(ad(inheritederror=0.0, balancecheck=:every)) < 1.5e-4
         @test maxdist(ad(maxleveldiff=0)) < 1.5e-4
         par = solve!(MDBMProblem(f, axb), 80; verbosity=0, refinementratio=0.5, abstol=1e-4, selection=:count, errorindicator=:parent)
         @test maxdist(par) < 1.5e-4
@@ -406,6 +406,118 @@ end
         m = solve!(MDBMProblem(f, axb), 5; verbosity=0, refinementratio=0.5, abstol=1e-4, errorindicator=:residual)
         @test all(==(0), getcubelevel(m))
     end
+end
+
+@testset "level grading: balancecheck" begin
+    # largest level difference between touching n-cubes
+    function maxjump(m)
+        core = m.core
+        N = length(core.axes)
+        cubes = Set(core.ncubes)
+        offs = [Tuple(I) .- 2 for I in CartesianIndices(ntuple(_ -> 3, N)) if any(!=(2), Tuple(I))]
+        worst = 0
+        for nc in core.ncubes, off in offs
+            nb = MDBM.shifted(core, nc, off)
+            nb === nothing && continue
+            k = 1
+            while (a = MDBM.ancestor(nb, k)) !== nothing
+                if a in cubes
+                    worst = max(worst, maximum(nc.level) - maximum(a.level))
+                    break
+                end
+                k += 1
+            end
+        end
+        return worst
+    end
+    spiral(x, y) = (r = sqrt(x^2 + y^2); sin(20r) * x - cos(20r) * y)
+    axs = [-1.02:0.05:1.03, -1.02:0.05:1.03]
+    kw = (verbosity=0, refinementratio=0.5, abstol=2e-5, selection=:count)
+    ev = solve!(MDBMProblem(spiral, axs), 60; balancecheck=:every, kw...)
+    en = solve!(MDBMProblem(spiral, axs), 60; kw...)                    # default :end
+    nv = solve!(MDBMProblem(spiral, axs), 60; balancecheck=:never, kw...)
+    @test length(unique(getcubelevel(ev))) > 1
+    @test maxjump(ev) <= 1
+    @test maxjump(en) <= 1
+    @test maxjump(nv) >= 2                                              # this mesh needs the grading
+    @test Set(nv.ncubes) == Set(solve!(MDBMProblem(spiral, axs), 60; maxleveldiff=0, kw...).ncubes)
+    # graded at the end: the reconstruction has the same free ends as when graded in every step
+    @test length(boundaryfacets(reconstruct(en))) == length(boundaryfacets(reconstruct(ev)))
+    @test length(boundaryfacets(reconstruct(nv))) > length(boundaryfacets(reconstruct(ev)))
+    @test_throws ArgumentError solve!(MDBMProblem(spiral, axs), 1; verbosity=0, balancecheck=:sometimes)
+    # balance! only starts from cubes that can be too fine; the result is that of a search from
+    # every cube (reference: the same search with all cubes in the queue)
+    function fullbalance!(sel, m, maxdiff)
+        N = length(m.axes)
+        index = Dict(nc => i for (i, nc) in enumerate(m.ncubes))
+        offs = [Tuple(I) .- 2 for I in CartesianIndices(ntuple(_ -> 3, N)) if any(!=(2), Tuple(I))]
+        queue = collect(eachindex(m.ncubes))
+        while !isempty(queue)
+            i = pop!(queue)
+            li = maximum(m.ncubes[i].level) + sel[i]
+            for off in offs
+                nb = MDBM.shifted(m, m.ncubes[i], off)
+                nb === nothing && continue
+                k = 1
+                while (a = MDBM.ancestor(nb, k)) !== nothing
+                    j = get(index, a, 0)
+                    if j != 0
+                        if m.fitted[j] && !sel[j] && li - maximum(a.level) > maxdiff
+                            sel[j] = true
+                            push!(queue, j)
+                        end
+                        break
+                    end
+                    k += 1
+                end
+            end
+        end
+        return sel
+    end
+    for (sel0, m) in ((i -> isodd(i), nv), (i -> i % 7 == 0, ev), (i -> false, nv))
+        sel = [sel0(i) for i in eachindex(m.ncubes)]
+        @test MDBM.balance!(copy(sel), m.core, 1) == fullbalance!(copy(sel), m.core, 1)
+    end
+    # a uniformly curved set: graded or not, the same n-cubes
+    s1 = solve!(MDBMProblem(nsphere, ax3), 40; verbosity=0, abstol=1e-3, balancecheck=:every)
+    s2 = solve!(MDBMProblem(nsphere, ax3), 40; verbosity=0, abstol=1e-3)
+    @test Set(s1.ncubes) == Set(s2.ncubes)
+end
+
+@testset "false sign changes: jumpcheck" begin
+    f(x, y) = tan(x) - y                                    # poles at x = π/2 and 3π/2
+    g(x, y) = sin(x) - y * cos(x)                           # the same roots, no poles
+    ax = (0:0.5:6, -3:0.5:3)
+    u = solve!(MDBMProblem(f, ax), 7; verbosity=0)
+    J = jumpcubes(u)
+    @test length(J) == length(u.ncubes)
+    @test count(J) > 0
+    x, y = getinterpolatedsolution(u)
+    @test all(abs.(g.(x[J], y[J])) .> 0.1)                  # every flagged n-cube lies on a pole
+    @test count(abs.(g.(x[.!J], y[.!J])) .> 0.1) == 0       # and no pole is left after dropping
+    n = length(u.ncubes)
+    dropcubes!(u, J)
+    @test length(u.ncubes) == n - count(J)
+    @test length(getinterpolatedsolution(u)[1]) == n - count(J)
+    @test_throws DimensionMismatch dropcubes!(u, [true])
+    # the poles stop being refined: far fewer evaluations, the same roots
+    kw = (verbosity=0, abstol=1e-5, evaluationlimit=4e5)
+    a0 = solve!(MDBMProblem(f, ax), 60; kw...)
+    a4 = solve!(MDBMProblem(f, ax), 60; jumpcheck=4, kw...)
+    @test length(a4.fcache) < 0.2 * length(a0.fcache)
+    r0 = .!jumpcubes(a0)
+    r4 = .!jumpcubes(a4)
+    @test Set(a4.ncubes[r4]) == Set(a0.ncubes[r0])
+    @test_throws ArgumentError solve!(MDBMProblem(f, ax), 1; verbosity=0, jumpcheck=-1)
+    # continuous functions: nothing flagged, the option changes nothing
+    cusp(x, y) = sqrt(abs(x - 0.0123)) + sqrt(abs(y - 0.0071)) - 1.0
+    for h in (nsphere, cusp), kw in ((;), (abstol=1e-5, refinementratio=0.5, selection=:count))
+        p0 = solve!(MDBMProblem(h, ax2), 9; verbosity=0, kw...)
+        p4 = solve!(MDBMProblem(h, ax2), 9; verbosity=0, jumpcheck=4, kw...)
+        @test p4.ncubes == p0.ncubes
+        @test !any(jumpcubes(p0))
+    end
+    @test !any(jumpcubes(solve!(MDBMProblem(nothing, ax2; constraint=nsphere), 4; verbosity=0)))
 end
 
 @testset "reconstruction inside the n-cubes" begin

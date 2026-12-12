@@ -42,6 +42,8 @@ getinterpolatedsolution
 getinterpolatedgradient
 getcubeerror
 getcubelevel
+jumpcubes
+dropcubes!
 getevaluatedpoints
 getevaluatedfunctionvalues
 getevaluatedconstraintvalues

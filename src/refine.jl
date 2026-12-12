@@ -1,6 +1,6 @@
 """
     refine!(mdbm; directions = 1:N, refinementratio = 1.0, abstol = 0.0, selection = :minmax,
-            maxleveldiff = 1, globalleveldiff = 0)
+            maxleveldiff = 1, globalleveldiff = 0, jumpcheck = 0)
 
 Halve the selected cubes along `directions` (a direction may be repeated). The children
 are not evaluated; call [`interpolate!`](@ref) afterwards. Returns the number of cubes
@@ -15,6 +15,9 @@ if its error indicator is at least `abstol` and at least the threshold of the ru
 
 `also`: a vector of flags, one per n-cube; flagged n-cubes are split in addition (used by
 `solve!` for the refinement driven by the side data).
+
+`jumpcheck = k > 0`: an n-cube whose sign change comes from a jump or a pole of the function
+(see [`jumpcubes`](@ref), with `levels = k`) is not split.
 
 Level balancing (only relevant when not every cube is split):
 - `maxleveldiff > 0`: a cube that touches a cube more than `maxleveldiff` levels finer is
@@ -37,7 +40,7 @@ See also [`solve!`](@ref), [`interpolate!`](@ref), [`checkneighbour!`](@ref).
 refine!(m::MDBMProblem; kwargs...) = refine!(m.core; kwargs...)
 function refine!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}; directions=1:N, refinementratio::Real=1.0, abstol::Real=0.0,
     selection::Symbol=:minmax, maxleveldiff::Integer=1, globalleveldiff::Integer=0,
-    also::Union{Nothing,AbstractVector{Bool}}=nothing) where {N,Nf,Nc,Nfc,NL,FT}
+    also::Union{Nothing,AbstractVector{Bool}}=nothing, jumpcheck::Integer=0) where {N,Nf,Nc,Nfc,NL,FT}
     n = length(m.ncubes)
     sel = copy(m.fitted)
     if refinementratio < 1 || abstol > 0
@@ -65,6 +68,11 @@ function refine!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}; directions=1:N, refinementratio
             m.fitted[i] && also[i] && (sel[i] = true)
         end
     end
+    if jumpcheck > 0 && Nf > 0
+        Threads.@threads for i in 1:n
+            @inbounds sel[i] && isjump(m, m.ncubes[i], jumpcheck) && (sel[i] = false)
+        end
+    end
     if !all(sel)
         spread = maximum(nc -> maximum(nc.level), m.ncubes) - minimum(nc -> maximum(nc.level), m.ncubes)
         maxleveldiff > 0 && spread + 1 > maxleveldiff && balance!(sel, m, maxleveldiff)
@@ -78,7 +86,14 @@ function refine!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}; directions=1:N, refinementratio
     for i in 1:n
         sel[i] && any(d -> m.ncubes[i].level[d] >= MAXLEVEL, directions) && (sel[i] = false)
     end
-    idx = findall(sel)
+    return splitcubes!(m, findall(sel), directions)
+end
+
+"""
+Halve the n-cubes `idx` along `directions`. The children replace them, carry the parent's
+model in their local coordinates and are not evaluated yet. Returns the number of cubes split.
+"""
+function splitcubes!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, idx::Vector{Int}, directions) where {N,Nf,Nc,Nfc,NL,FT}
     isempty(idx) && return 0
 
     # Every child carries, in its own local coordinate, the interpolated point and the
@@ -120,13 +135,21 @@ a cube more than `maxdiff` levels finer. Coarser neighbours are found from the f
 through the ancestors of the shifted cube.
 """
 function balance!(sel::Vector{Bool}, m::MDBMCore{N}, maxdiff::Integer) where {N}
+    isempty(m.ncubes) && return sel
+    # A cube can only be more than `maxdiff` levels finer than a touching cube (all of which are
+    # at least at the coarsest level) if its level after the split exceeds coarsest + maxdiff.
+    # Only those cubes start the search; cubes selected on the way are added to the queue as
+    # before. The result is the same as with every cube in the queue; on a mesh with a narrow
+    # spread of levels (smooth sets, uniform refinement) the queue is empty and nothing is built.
+    minlev = minimum(nc -> maximum(nc.level), m.ncubes)
+    queue = [i for i in eachindex(m.ncubes) if maximum(m.ncubes[i].level) + sel[i] > minlev + maxdiff]
+    isempty(queue) && return sel
     index = Dict{NCube{N},Int}()
     sizehint!(index, length(m.ncubes))
     for (i, nc) in enumerate(m.ncubes)
         index[nc] = i
     end
     offsets = [Tuple(I) .- 2 for I in CartesianIndices(ntuple(_ -> 3, Val(N))) if any(!=(2), Tuple(I))]
-    queue = collect(1:length(m.ncubes))
     while !isempty(queue)
         i = pop!(queue)
         nc = m.ncubes[i]
@@ -151,4 +174,73 @@ function balance!(sel::Vector{Bool}, m::MDBMCore{N}, maxdiff::Integer) where {N}
         end
     end
     return sel
+end
+
+"""
+    balancestep!(mdbm; maxleveldiff = 1, directions = 1:N) -> number of n-cubes split
+
+One pass of level grading on its own: split every evaluated n-cube that touches an n-cube
+more than `maxleveldiff` levels finer (no error criterion). The children are not evaluated;
+call [`interpolate!`](@ref) afterwards, and repeat until it returns 0 (a pass reduces a
+level difference by one). Used by `solve!` with `balancecheck = :end`.
+"""
+balancestep!(m::MDBMProblem; kwargs...) = balancestep!(m.core; kwargs...)
+function balancestep!(m::MDBMCore{N}; maxleveldiff::Integer=1, directions=1:N) where {N}
+    maxleveldiff > 0 || return 0
+    sel = fill(false, length(m.ncubes))
+    balance!(sel, m, maxleveldiff)
+    for i in eachindex(sel)
+        sel[i] && any(d -> m.ncubes[i].level[d] >= MAXLEVEL, directions) && (sel[i] = false)
+    end
+    return splitcubes!(m, findall(sel), directions)
+end
+
+"""
+Range (largest minus smallest value) of each equation over the corners of `nc`; `nothing` if a
+corner is not stored. `trim = true` (two or more parameters): without the one corner that is
+farthest out, so that a single corner next to a pole does not decide the range.
+"""
+function cornerrange(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}; trim::Bool=false) where {N,Nf,Nc,Nfc,NL,FT}
+    inf = SVector{Nf,FT}(ntuple(_ -> FT(Inf), Val(Nf)))
+    lo1, lo2, hi1, hi2 = inf, inf, -inf, -inf             # smallest two and largest two values
+    for b in 0:(1<<N)-1
+        v = get(m.fcache, cornerkey(nc, b), nothing)
+        v === nothing && return nothing
+        lo2 = ifelse.(v .< lo1, lo1, min.(lo2, v))
+        lo1 = min.(lo1, v)
+        hi2 = ifelse.(v .> hi1, hi1, max.(hi2, v))
+        hi1 = max.(hi1, v)
+    end
+    (trim && N >= 2) || return hi1 - lo1
+    return min.(hi2 - lo1, hi1 - lo2)
+end
+
+"""
+Range of the function over the corners of `nc` divided by that over its ancestor `levels`
+levels up (trimmed, see `cornerrange`), the largest over the equations; `NaN` if the
+ancestor's corners are not stored. About `2^-levels` at a root of a smooth function, 1 at a
+jump, more than 1 at a pole.
+"""
+function rangeratio(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, levels::Integer) where {N,Nf,Nc,Nfc,NL,FT}
+    a = ancestor(nc, levels)
+    a === nothing && return FT(NaN)
+    rc = cornerrange(m, nc)
+    rc === nothing && return FT(NaN)
+    ra = cornerrange(m, a; trim=true)
+    ra === nothing && return FT(NaN)
+    r = FT(NaN)
+    for j in 1:Nf
+        if isfinite(ra[j]) && ra[j] > 0
+            q = rc[j] / ra[j]
+            r = isnan(r) ? q : max(r, q)
+        end
+    end
+    return r
+end
+
+"The range of the function over the corners has not halved in `levels` levels, neither for `nc` nor for its parent."
+function isjump(m::MDBMCore, nc::NCube, levels::Integer)
+    rangeratio(m, nc, levels) >= 0.5 || return false
+    p = ancestor(nc, 1)
+    return p !== nothing && rangeratio(m, p, levels) >= 0.5
 end

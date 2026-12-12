@@ -24,7 +24,27 @@ costs 1–2 µs per evaluation, which bounds the speed-up:
 | 0.02 µs | 1.0 |
 
 (Measured on a 6-core Intel i5-10400 for a sphere in three parameters.) For a function that
-costs 0.1 ms or more the speed-up is close to the number of cores.
+costs 0.1 ms or more the speed-up is close to the number of cores on such a machine.
+
+With many cores the serial part weighs more. On a two-socket machine with 72 threads
+(2 × Xeon Gold 6154, 36 cores) the bookkeeping cost 1.5–3 µs per evaluated point at every
+thread count, so the wall time was about `evaluations × (2 µs + cost / threads)`:
+
+| Cost of one call | Speed-up on 72 threads |
+|---|---|
+| 10 ms | 65–70 |
+| 1 ms | 62–64 |
+| 100 µs | 26–35 |
+| 10 µs | 4–7 |
+| 1 µs | 1.3–1.6 |
+
+A function dominated by dense linear algebra (eigenvalues of a 302 × 302 matrix, 0.1 s per
+call) reached 18× on 72 threads, because the two hyperthreads of a core share its
+floating-point units. Use all Julia threads with one BLAS thread
+(`LinearAlgebra.BLAS.set_num_threads(1)`); 1 Julia thread with 72 BLAS threads was slower than
+1 × 1. On a shared machine leave the busy cores free: with three cores used by another job,
+68 threads were 10–25 % faster than 72. Below about 5 µs per call a full grid evaluated on
+72 threads can be faster than the method.
 
 ## One call per step: `vectorized`
 

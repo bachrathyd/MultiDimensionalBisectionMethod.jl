@@ -79,14 +79,159 @@ and an adaptive run does not reach its tolerance.
 - Watch `predictstep(p).dimension`: when it rises above the dimension of the solution set,
   the noise level has been reached.
 
-## Jumps and poles
+## Jumps and poles: false sign changes
 
-A jump across zero and a pole both change the sign, and are returned like a root. Where this
-can happen, filter the result by the magnitude of the function at the returned points:
+A jump of the function across zero and a pole both change the sign between neighbouring
+points, and the method returns them like a root. One n-cube cannot tell them apart: the
+corner values `-a` and `+a` fit a linear function whether the function is a ramp or a step.
+Adaptive refinement makes it worse, because a jump looks like an infinitely sharp bend to the
+error indicator: the false branch is refined to the finest level and takes most of the
+evaluations.
+
+![False sign changes](../assets/fig_false_signchange.png)
+
+| problem (adaptive, `abstol = 1e-5`) | no option: evaluations | of the n-cubes on the false branch | `jumpcheck = 4` | reformulated or constrained |
+|:--|--:|--:|--:|--:|
+| `tan(x) - y = 0` | 324 005 | 92 % | 38 291 | 9 984 (`sin(x) - y cos(x) = 0`) |
+| `arg(z + 1 + i) = 1` | 113 626 | 95 % | 6 863 | 6 010 (half-plane constraint) |
+| `y - 0.5 + H(x - 0.3) = 0` | 113 659 | 83 % | 14 575 | — |
+| `1/(x² + y² - 1) = 0.5` | 342 414 | 95 % | 26 491 | 8 823 (`1 - 0.5(x² + y² - 1) = 0`) |
+
+Ways to handle it, best first:
+
+1. **Remove the jump from the function.** Multiply the pole out (`tan(x) - y` → `sin(x) - y cos(x)`,
+   `1/g - c` → `1 - c·g`) or choose the branch of `angle`, `atan`, `log`, `sqrt` so that its cut
+   lies outside the box. Then there is nothing to detect, and the cost is that of a smooth
+   problem (in the adaptive examples 19–39× fewer evaluations than with the jump).
+2. **A constraint that excludes the jump**, when its place is known (the half-plane of the
+   branch cut in the example; see [Solutions that end](@ref)). The end of the true branch is
+   then found to the size of the finest n-cube.
+3. **`jumpcheck = 4` in `solve!`**, when the place is not known. An n-cube whose sign change
+   comes from a jump or a pole is not refined any more; it stays in the result and is removed
+   afterwards with `dropcubes!`. In the examples above it saved 87–94 % of the evaluations of an
+   adaptive run and 17–40 % of a uniform run of 8 steps, and changed nothing on smooth curves
+   and on curves with cusps.
+4. **Remove afterwards** with `dropcubes!(problem, jumpcubes(problem))`, without any saving, or
+   by the residual of the function at the returned points (one more evaluation per point):
 
 ```@example ns
-q = MDBM.solve!(MDBM.MDBMProblem((x, y) -> tan(x) - y, (:x => 0:0.5:6, :y => -3:0.5:3)), 5; verbosity = 0)
+f(x, y) = tan(x) - y
+q = MDBM.solve!(MDBM.MDBMProblem(f, (:x => 0:0.5:6, :y => -3:0.5:3)), 60;
+                abstol = 1e-5, jumpcheck = 4, verbosity = 0)
+jump = MDBM.jumpcubes(q)
 x, y = MDBM.getinterpolatedsolution(q)
-isroot = abs.(tan.(x) .- y) .< 0.5
-(points = length(x), roots = count(isroot), poles = count(.!isroot))
+large = abs.(f.(x, y)) .> 0.5                      # the residual test gives the same n-cubes
+(evaluations = length(q.fcache), ncubes = length(x), jump = count(jump), same_as_residual = jump == large)
 ```
+
+```@example ns
+MDBM.dropcubes!(q, jump)
+x, y = MDBM.getinterpolatedsolution(q)
+maximum(abs, sin.(x) .- y .* cos.(x))              # only y = tan(x) is left
+```
+
+**How the test works.** At a root of a continuous function the range of the corner values
+shrinks with the n-cube: by `2^-k` over `k` halvings if the function is differentiable. At a jump
+it stays the height of the jump, and at a pole it grows. [`jumpcubes`](@ref) flags an n-cube if
+this range has not halved over `levels` halvings (`levels = 4` by default; the value of
+`jumpcheck`), both for the n-cube and for its parent; the range of the ancestor is taken without
+its most extreme corner, which may lie right next to a pole. The test uses only stored values.
+
+**Limits.**
+
+- It needs the history: an n-cube is tested only from level `levels + 1` on. A false branch is
+  therefore refined about five levels before it stops. In three parameters this is late: for a
+  half-plane branch cut, 6 uniform steps saved only 8 % of 4.0 million evaluations, while
+  `jumpcubes` afterwards flagged every n-cube on the cut.
+- n-cubes found by the neighbour check have no stored ancestors and are not tested until they
+  have been split `levels + 1` times. On the pole circle above, 450 of the 7 110 n-cubes (6 %) were
+  of this kind and stayed.
+- Where the true branch meets the jump (an end of the solution), the last few n-cubes of the true
+  branch are flagged as well and the branch ends short of its end point: 4·10⁻⁴ from it in the
+  adaptive `arg` example, against 1·10⁻⁴ when the flagged n-cubes are removed after a run
+  without the option and 2·10⁻⁵ with the constraint.
+- A root where the function is only Hölder continuous with exponent `p ≤ 1/levels`, like
+  `sign(x)·|x|^p - y` with `p ≤ 0.2` (a near jump across the y-axis), is taken for a jump. With
+  `p = 0.3` nothing was flagged; for smaller `p` use a larger `levels`. The cusps of
+  `|x|^p + |y|^p = 1` were not affected down to `p = 0.2` (2–4 n-cubes at the tips).
+
+## Solutions that end
+
+The zero set of a continuous function has no end inside the box: the function has opposite
+signs on the two sides of it, and the border between the signs must go on. A solution that
+ends is therefore always the end of a sign change of another kind — a jump of the function
+(the branch cut of `angle`, `atan`, `log`, `sqrt` of a complex number) or the boundary of a
+constraint. The method sees the jump as a sign change, so the true solution and the jump come
+as one line through the end point:
+
+```@example ns
+f(x, y) = angle(complex(x + 1, y + 1)) - 1.0          # arg(z + 1 + i) = 1: a ray from −1 − i
+grid = (:x => -2.97:0.3:3.03, :y => -3.02:0.3:2.98)
+p = MDBM.solve!(MDBM.MDBMProblem(f, grid), 7; verbosity = 0)
+x, y = MDBM.getinterpolatedsolution(p)
+onray = abs.(f.(x, y)) .< 0.5                        # on the branch cut |f| ≈ π ± 1
+(points = length(x), ray = count(onray), branch_cut = count(.!onray),
+ polylines = length(MDBM.polylines(MDBM.reconstruct(p))))
+```
+
+With a tolerance it is worse: a jump looks like an infinitely sharp bend to the error
+indicator, so an adaptive run refines the branch cut to the finest level (85 % of the n-cubes
+in this example). The remedy is a constraint that excludes the jump; the end of the solution
+is then the boundary of the constraint, and it is found to within the size of the finest
+n-cube:
+
+```@example ns
+c(x, y) = (x + 1) * cos(1.0) + (y + 1) * sin(1.0)      # ≥ 0 on the side of the ray
+q = MDBM.solve!(MDBM.MDBMProblem(f, grid; constraint = c), 60; abstol = 1e-4, verbosity = 0)
+R = MDBM.reconstruct(q)
+(evaluations = length(q.fcache), polylines = length(MDBM.polylines(R)),
+ end_point_error = minimum(hypot(r[1] + 1, r[2] + 1) for r in R.points))
+```
+
+The same holds for a surface that ends at an edge in three parameters,
+`arg((x − g(z)) + i (y − h(z))) = 1`: without a constraint the surface continues as the branch
+cut; with the half-space constraint its free edge lies within two n-cube sizes of the edge
+curve `(g(z), h(z), z)`.
+
+Without the jump, filter by the residual as in the previous section; a residual that stays
+large while the n-cubes shrink marks a jump, not a root.
+
+## Solution sets of full dimension
+
+If the function vanishes on a whole region, every n-cube in it brackets the "solution" (a
+corner value of exactly zero counts as both signs). For example
+
+```math
+f(x, y) = \left(\max(|x| - 1, 0)^2 + \max(|y| - 1, 0)^2\right) x
+```
+
+is zero on the square ``|x|, |y| \le 1`` and on the line ``x = 0`` outside it. Uniform
+refinement fills the square: the number of n-cubes there grows by 4 per step instead of 2,
+and the step prediction shows it, because its dimension estimate is that of the set actually
+found:
+
+```@example ns
+g(x, y) = (max(abs(x) - 1, 0)^2 + max(abs(y) - 1, 0)^2) * x
+u = MDBM.MDBMProblem(g, (:x => -2.93:0.5:3.07, :y => -3.04:0.5:2.96))
+dims = [(MDBM.solve!(u, 1; verbosity = 0); round(MDBM.predictstep(u).dimension; digits = 2)) for _ in 1:5]
+```
+
+A dimension estimate that rises above the number of parameters minus the number of
+equations (here 2 > 1) means that the equations are degenerate somewhere, or that noise is
+being resolved (see [Noise](@ref)).
+
+Adaptive refinement treats the region like a region of a constraint (`f = nothing`): the
+linear model of an n-cube inside it is exact (`f ≡ 0`), so the interior stays coarse, and only
+the border of the region — where `f` is not twice differentiable — and the line are refined:
+
+```@example ns
+a = MDBM.solve!(MDBM.MDBMProblem(g, (:x => -2.93:0.5:3.07, :y => -3.04:0.5:2.96)), 12;
+                abstol = 1e-3, refinementratio = 0.5, selection = :count, verbosity = 0)
+inside = [all(abs.(MDBM.getinterpolatedsolution(a.core, i)) .< 0.9) for i in eachindex(a.ncubes)]
+lev = MDBM.getcubelevel(a)
+(interior_levels = extrema(lev[inside]), border_and_line_levels = extrema(lev[.!inside]))
+```
+
+The n-cubes of the interior and their points represent the area, not a curve.
+The same happens in three parameters, where the zero set of the analogous function is a cube
+and a plane.

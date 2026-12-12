@@ -1,4 +1,4 @@
-const SOLVEKEYWORDS = (:directions, :refinementratio, :abstol, :selection, :maxleveldiff, :globalleveldiff, :neighbourcheck,
+const SOLVEKEYWORDS = (:directions, :refinementratio, :abstol, :selection, :maxleveldiff, :globalleveldiff, :balancecheck, :jumpcheck, :neighbourcheck,
     :neighbourmode, :maxneighbouriteration, :timelimit, :evaluationlimit, :predictionthreshold, :sidedatatol, :sidedatametric, :verbosity)
 
 """
@@ -30,6 +30,16 @@ This is the method of `CommonSolve.solve!` for an [`MDBMProblem`](@ref).
   same ones in later calls on the same problem);
 - refinement: `directions`, `refinementratio`, `abstol`, `selection`, `maxleveldiff`,
   `globalleveldiff` (see [`refine!`](@ref));
+- level grading of an adaptive run: `balancecheck` = `:end` (default: no grading during the
+  refinement, one grading at the end; the final mesh is graded to `maxleveldiff`), `:every`
+  (the n-cubes are graded in every step, which also acts as a safeguard of the error
+  indicator; the behaviour of v1.0.0, up to 2× slower where the levels spread widely) or
+  `:never` (the same as `maxleveldiff = 0`; the reconstruction may then
+  have gaps where neighbouring n-cubes differ by more than one level);
+- false sign changes: `jumpcheck = 0` (default, off) or `k` (4 is a good value): an n-cube
+  whose sign change comes from a jump or a pole of the function is not refined any more, see
+  [`jumpcubes`](@ref). The n-cubes stay in the result; remove them with
+  `dropcubes!(problem, jumpcubes(problem; levels = k))`;
 - neighbours: `neighbourcheck` = `:end` (once after the last step), `:every` (after every
   step) or `:never`; `neighbourmode`, `maxneighbouriteration` (see [`checkneighbour!`](@ref));
 - side data: with `sidedatatol > 0` an n-cube is refined in addition if the side data varies
@@ -77,12 +87,15 @@ See also [`MDBMProblem`](@ref), [`getinterpolatedsolution`](@ref), [`reconstruct
 """
 function solve!(m::MDBMProblem{N}, iteration::Integer;
     directions=1:N, refinementratio::Real=1.0, abstol::Union{Real,Tuple,AbstractVector}=0.0, selection::Symbol=:minmax,
-    maxleveldiff::Integer=1, globalleveldiff::Integer=0,
+    maxleveldiff::Integer=1, globalleveldiff::Integer=0, balancecheck::Symbol=:end, jumpcheck::Integer=0,
     neighbourcheck::Symbol=:end, neighbourmode::Symbol=:signchange, maxneighbouriteration::Integer=0,
     timelimit::Real=Inf, evaluationlimit::Real=Inf, predictionthreshold::Real=5.0,
     sidedatatol::Real=0.0, sidedatametric=defaultsidemetric,
     verbosity::Integer=1, kwargs...) where {N}
     neighbourcheck in (:end, :every, :never) || throw(ArgumentError("unknown neighbourcheck $neighbourcheck"))
+    balancecheck in (:end, :every, :never) || throw(ArgumentError("unknown balancecheck $balancecheck"))
+    jumpcheck >= 0 || throw(ArgumentError("jumpcheck must be 0 (off) or the number of levels of the test"))
+    steplevel = balancecheck === :every ? maxleveldiff : 0        # grading inside the refinement loop
     if abstol isa Real
         opt = fitoptions(; also=SOLVEKEYWORDS, kwargs...)
     else
@@ -131,7 +144,7 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
         logk = length(m.log)
         also = sidedatatol > 0 && m.sidedata !== nothing ? sideselection(m, sidedatatol, sidedatametric) : nothing
         nsplit = refine!(m.core; directions=directions, refinementratio=refinementratio, abstol=abstol, selection=selection,
-            maxleveldiff=maxleveldiff, globalleveldiff=globalleveldiff, also=also)
+            maxleveldiff=steplevel, globalleveldiff=globalleveldiff, also=also, jumpcheck=jumpcheck)
         if nsplit == 0
             verbosity >= 1 && println("  no cube needs refinement; stopped before step $k")
             break
@@ -141,13 +154,27 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
         summarize!(m.core, logk)
         report(m, verbosity, k, logk)
     end
-    neighbourcheck === :end || break
-    logk = length(m.log)
-    added = checkneighbour!(m, opt; neighbourmode=neighbourmode, maxiteration=maxneighbouriteration)
-    report(m, verbosity, -1, logk)
+    added = 0
+    if neighbourcheck === :end
+        logk = length(m.log)
+        added = checkneighbour!(m, opt; neighbourmode=neighbourmode, maxiteration=maxneighbouriteration)
+        report(m, verbosity, -1, logk)
+    end
     # The n-cubes found by the neighbour check have no parent and therefore no error estimate.
     # In an adaptive run they are refined like the others, with the steps that are left.
-    (added > 0 && adaptive && k < iteration && !stopped) || break
+    added > 0 && adaptive && k < iteration && !stopped && continue
+    graded = 0
+    if balancecheck === :end && maxleveldiff > 0
+        # grade the final mesh: each pass reduces the largest level difference by one
+        logk = length(m.log)
+        while (s = balancestep!(m.core; maxleveldiff=maxleveldiff, directions=directions)) > 0
+            graded += s
+            interpolate!(m, opt; kind=:balance)
+        end
+        report(m, verbosity, -2, logk)
+    end
+    # n-cubes split by the grading may still be above the tolerance
+    (graded > 0 && adaptive && k < iteration && !stopped && abovetolerance(m.core, abstol)) || break
     end
     if verbosity >= 1 && isempty(m.ncubes)
         println("  note: no bracketing n-cube was found. The initial grid may be too coarse to show a sign change (a closed curve inside ",
@@ -161,6 +188,10 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
     end
     return m
 end
+
+"Some fitted n-cube has an error estimate at or above `abstol`."
+abovetolerance(core::MDBMCore, abstol::Real) =
+    any(i -> core.fitted[i] && isfinite(core.data[i].err) && core.data[i].err >= abstol, eachindex(core.ncubes))
 
 """
     solvelevels(problem, levels, steps; kwargs...) -> Vector of problems
@@ -243,7 +274,7 @@ report(m::MDBMProblem, args...) = report(m.core, args...)
 function report(m::MDBMCore, verbosity::Integer, step::Integer, from::Int)
     verbosity >= 2 || return
     new = @view m.log[from+1:end]
-    label = step == 0 ? "initial grid" : step < 0 ? "neighbour check" : "step $step"
+    label = step == 0 ? "initial grid" : step == -2 ? "level grading" : step < 0 ? "neighbour check" : "step $step"
     println("  ", rpad(label, 16), "cubes: ", lpad(length(m.ncubes), 8), "   new f: ", lpad(sum(s -> s.new_f, new; init=0), 8),
         "   new c: ", lpad(sum(s -> s.new_c, new; init=0), 8), "   ", round(sum(s -> s.seconds, new; init=0.0); digits=4), " s")
     if verbosity >= 3

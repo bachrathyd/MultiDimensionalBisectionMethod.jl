@@ -14,7 +14,7 @@ The same error was reached with 2.6--3.4 and 1.4--2.1 times fewer evaluations th
 The reconstruction gives line segments, triangles and higher simplices from the stored values alone, without open ends for uniform and for mixed cube sizes in the tests (up to four parameters); a part of the solution that lies inside one n-cube and crosses none of its lowest faces is not represented.
 The second differences of the same stored values correct the reconstructed points from second to third order on uniform meshes.
 
-The method needs 0.02--6\,\% of the function evaluations of the full grid of the same finest cube size in the tests, with an overhead of one to three microseconds per evaluation; the full grid was the only baseline, and no comparison with continuation or interval codes was made.
+The method needs 0.02--6\,\% of the function evaluations of the full grid of the same finest cube size in the tests, with an overhead of one to three microseconds per evaluation; the full grid was the baseline of the cost comparisons; a short test against interval codes on solution sets of cheap analytic functions gave smaller errors at equal run time, and no comparison with continuation codes was made.
 
 The limits are those of a method that sees the function at grid points only (Section~\ref{sec:problem_limits}), and the memory limits the number of parameters to about six.
 In the engineering example the error of the model behind the function (the semi-discretization) and the tolerance of the method are of the same size at 24 steps per delay; they should be balanced, because either can dominate the accuracy of a stability chart.

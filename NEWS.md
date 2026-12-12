@@ -1,4 +1,11 @@
-# Unreleased
+# MultiDimensionalBisectionMethod.jl v1.1.0
+
+## Changed defaults
+
+- `balancecheck = :end` (was `:every`): the level grading of adaptive runs is applied to the final
+  mesh only. `balancecheck = :every` restores v1.0.0.
+- `jumpcheck = :auto` (was off): with interpolation order 1 and 2, n-cubes on a jump or a pole
+  of the function are not refined, and `solve!` warns about them. `jumpcheck = 0` restores v1.0.0.
 
 ## New
 

@@ -198,7 +198,7 @@ function jumpcubes(m::MDBMCore{N,Nf}; levels::Integer=4) where {N,Nf}
     out = zeros(Bool, length(m.ncubes))
     Nf == 0 && return out
     Threads.@threads for i in eachindex(m.ncubes)
-        @inbounds out[i] = isjump(m, m.ncubes[i], levels)
+        @inbounds out[i] = isjump(m, i, levels)
     end
     return out
 end

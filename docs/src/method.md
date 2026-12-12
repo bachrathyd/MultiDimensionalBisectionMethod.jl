@@ -52,6 +52,9 @@ missed. In practice:
 - A root without a sign change (even multiplicity, a tangential contact) is not found.
 - A saddle whose corner values cancel exactly in the fit can be dropped by order 1; order 0
   (pure sign changes) keeps it.
+- Order 1 looks for roots: poles and jumps of the function, which also change sign, are mostly
+  dropped by the fit, and the rest is not refined (the jump test, `jumpcheck`). Order 0 returns
+  every sign change. See [Jumps and poles: false sign changes](@ref).
 
 ## Constraints
 

@@ -70,7 +70,7 @@ function refine!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}; directions=1:N, refinementratio
     end
     if jumpcheck > 0 && Nf > 0
         Threads.@threads for i in 1:n
-            @inbounds sel[i] && isjump(m, m.ncubes[i], jumpcheck) && (sel[i] = false)
+            @inbounds sel[i] && isjump(m, i, jumpcheck) && (sel[i] = false)
         end
     end
     if !all(sel)
@@ -117,9 +117,13 @@ function splitcubes!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, idx::Vector{Int}, direction
     blank = blankdata(m)
     for (nc, ξ, fb, G, pe) in work
         push!(children, nc)
-        push!(seeds, CubeData{N,Nfc,FT,NL}(blank.p, blank.fbar, blank.g, blank.active, ξ, fb, G, pe, FT(NaN)))
+        push!(seeds, CubeData{N,Nfc,FT,NL}(blank.p, blank.fbar, blank.g, blank.active, ξ, fb, G, pe, FT(NaN), blank.rng, blank.trng))
     end
 
+    for i in idx                                # the children's jump test needs these ranges
+        d = m.data[i]
+        all(isfinite, d.rng) && (m.ranges[m.ncubes[i]] = (d.rng, d.trng))
+    end
     deleteat!(m.ncubes, idx)
     deleteat!(m.data, idx)
     deleteat!(m.fitted, idx)
@@ -216,17 +220,26 @@ function cornerrange(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}; trim::Bool=fa
 end
 
 """
-Range of the function over the corners of `nc` divided by that over its ancestor `levels`
+Range of the corner values of `nc` (trimmed or not), from the table of split n-cubes, else
+from the stored corners; `nothing` if unknown.
+"""
+@inline function storedrange(m::MDBMCore, nc::NCube, trim::Bool)
+    r = get(m.ranges, nc, nothing)
+    r === nothing || return trim ? r[2] : r[1]
+    return cornerrange(m, nc; trim=trim)
+end
+
+"""
+Range `rc` of the function over the corners of `nc` divided by that over its ancestor `levels`
 levels up (trimmed, see `cornerrange`), the largest over the equations; `NaN` if the
-ancestor's corners are not stored. About `2^-levels` at a root of a smooth function, 1 at a
+ancestor's range is not known. About `2^-levels` at a root of a smooth function, 1 at a
 jump, more than 1 at a pole.
 """
-function rangeratio(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, levels::Integer) where {N,Nf,Nc,Nfc,NL,FT}
+function rangeratio(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, rc, nc::NCube{N}, levels::Integer) where {N,Nf,Nc,Nfc,NL,FT}
+    (rc === nothing || !all(isfinite, rc)) && return FT(NaN)
     a = ancestor(nc, levels)
     a === nothing && return FT(NaN)
-    rc = cornerrange(m, nc)
-    rc === nothing && return FT(NaN)
-    ra = cornerrange(m, a; trim=true)
+    ra = storedrange(m, a, true)
     ra === nothing && return FT(NaN)
     r = FT(NaN)
     for j in 1:Nf
@@ -237,10 +250,14 @@ function rangeratio(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, levels::Intege
     end
     return r
 end
+rangeratio(m::MDBMCore, nc::NCube, levels::Integer) = rangeratio(m, storedrange(m, nc, false), nc, levels)
 
-"The range of the function over the corners has not halved in `levels` levels, neither for `nc` nor for its parent."
-function isjump(m::MDBMCore, nc::NCube, levels::Integer)
-    rangeratio(m, nc, levels) >= 0.5 || return false
+"The range of the function over the corners has not halved in `levels` levels, neither for the `i`-th n-cube nor for its parent."
+function isjump(m::MDBMCore, i::Integer, levels::Integer)
+    nc = m.ncubes[i]
+    rc = m.data[i].rng
+    all(isfinite, rc) || (rc = cornerrange(m, nc))
+    rangeratio(m, rc, nc, levels) >= 0.5 || return false
     p = ancestor(nc, 1)
     return p !== nothing && rangeratio(m, p, levels) >= 0.5
 end

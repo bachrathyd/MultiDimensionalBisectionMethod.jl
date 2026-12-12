@@ -48,7 +48,7 @@ function coveredbycoarser(active::Set{NCube{N}}, nc::NCube{N}) where {N}
 end
 
 """
-    checkneighbour!(mdbm; neighbourmode = :signchange, maxiteration = 0, kwargs...)
+    checkneighbour!(mdbm; neighbourmode = :signchange, maxiteration = 0, jumpcheck = 0, kwargs...)
 
 Continuation-like search for lost parts of the solution: the neighbours of the bracketing
 cubes are examined front by front until no new bracketing cube is found (or
@@ -58,6 +58,9 @@ cubes are examined front by front until no new bracketing cube is found (or
 - `:signchange` — only across the faces on which every equation changes sign,
 - `:facing`     — all `2N` face neighbours,
 - `:all`        — all `3^N - 1` touching neighbours.
+
+With `jumpcheck = k > 0` the n-cubes that [`jumpcubes`](@ref) flags (with `levels = k`) do not
+start a search: a frozen false branch is not extended by n-cubes without history.
 
 Returns the number of cubes added. Other keywords: see [`FitOptions`](@ref).
 # Examples
@@ -69,15 +72,23 @@ added = checkneighbour!(problem; neighbourmode = :all)    # a wider one, if part
 
 See also [`solve!`](@ref) (keywords `neighbourcheck`, `neighbourmode`).
 """
-function checkneighbour!(m::MDBMProblem; neighbourmode::Symbol=:signchange, maxiteration::Integer=0, kwargs...)
-    checkneighbour!(m, fitoptions(; also=(:neighbourmode, :maxiteration), kwargs...); neighbourmode=neighbourmode, maxiteration=maxiteration)
+function checkneighbour!(m::MDBMProblem; neighbourmode::Symbol=:signchange, maxiteration::Integer=0, jumpcheck::Integer=0, kwargs...)
+    checkneighbour!(m, fitoptions(; also=(:neighbourmode, :maxiteration, :jumpcheck), kwargs...); neighbourmode=neighbourmode,
+        maxiteration=maxiteration, jumpcheck=jumpcheck)
 end
 function checkneighbour!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, opt::FitOptions; neighbourmode::Symbol=:signchange,
-    maxiteration::Integer=0) where {N,Nf,Nc,Nfc,NL,FT}
+    maxiteration::Integer=0, jumpcheck::Integer=0) where {N,Nf,Nc,Nfc,NL,FT}
     neighbourmode in (:signchange, :facing, :all) || throw(ArgumentError("unknown neighbour mode $neighbourmode"))
+    jumpcheck >= 0 || throw(ArgumentError("jumpcheck must be ≥ 0, got $jumpcheck"))
     core = m.core
-    front = core.ncubes[core.fitted]
-    active = Set(front)                 # n-cubes that have not been evaluated yet do not block the search
+    seeds = copy(core.fitted)
+    active = Set(core.ncubes[seeds])    # n-cubes that have not been evaluated yet do not block the search
+    if jumpcheck > 0 && Nf > 0
+        Threads.@threads for i in eachindex(seeds)
+            @inbounds seeds[i] && isjump(core, i, jumpcheck) && (seeds[i] = false)
+        end
+    end
+    front = core.ncubes[seeds]
     occupied = Set{NCube{N}}()          # every ancestor of a current cube
     addancestors!(occupied, front)
     blank = blankdata(core)

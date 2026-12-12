@@ -502,17 +502,36 @@ end
     @test_throws DimensionMismatch dropcubes!(u, [true])
     # the poles stop being refined: far fewer evaluations, the same roots
     kw = (verbosity=0, abstol=1e-5, evaluationlimit=4e5)
-    a0 = solve!(MDBMProblem(f, ax), 60; kw...)
+    a0 = solve!(MDBMProblem(f, ax), 60; jumpcheck=0, kw...)
     a4 = solve!(MDBMProblem(f, ax), 60; jumpcheck=4, kw...)
     @test length(a4.fcache) < 0.2 * length(a0.fcache)
     r0 = .!jumpcubes(a0)
     r4 = .!jumpcubes(a4)
     @test Set(a4.ncubes[r4]) == Set(a0.ncubes[r0])
     @test_throws ArgumentError solve!(MDBMProblem(f, ax), 1; verbosity=0, jumpcheck=-1)
+    @test_throws ArgumentError solve!(MDBMProblem(f, ax), 1; verbosity=0, jumpcheck=:on)
+    # default: on for order 1 (with a warning), off for order 0 (every sign change is kept)
+    ad = solve!(MDBMProblem(f, ax), 60; kw...)
+    @test ad.ncubes == a4.ncubes
+    @test_logs (:warn, r"jump or a pole") match_mode=:any solve!(MDBMProblem(f, ax), 7; verbosity=1)
+    @test_logs solve!(MDBMProblem(f, ax), 7; verbosity=0)
+    o0 = solve!(MDBMProblem(f, ax), 7; verbosity=0, interpolationorder=0)
+    o00 = solve!(MDBMProblem(f, ax), 7; verbosity=0, interpolationorder=0, jumpcheck=0)
+    @test o0.ncubes == o00.ncubes
+    @test count(jumpcubes(o0)) > count(jumpcubes(u))
+    # a frozen pole does not start the neighbour check: no n-cubes without history on it
+    pole(x, y) = (x + y + 1) / (x - y + 1)
+    axp = (-2.03:0.25:1.97, -1.98:0.25:2.02)
+    up = solve!(MDBMProblem(pole, axp), 8; verbosity=0, jumpcheck=4)
+    xp, yp = getinterpolatedsolution(up)
+    onpole = abs.(xp .- yp .+ 1) .< abs.(xp .+ yp .+ 1)
+    @test 0 < count(onpole) < 100
+    @test !any(onpole .& .!jumpcubes(up))
+    @test_throws ArgumentError checkneighbour!(up; jumpcheck=-1)
     # continuous functions: nothing flagged, the option changes nothing
     cusp(x, y) = sqrt(abs(x - 0.0123)) + sqrt(abs(y - 0.0071)) - 1.0
     for h in (nsphere, cusp), kw in ((;), (abstol=1e-5, refinementratio=0.5, selection=:count))
-        p0 = solve!(MDBMProblem(h, ax2), 9; verbosity=0, kw...)
+        p0 = solve!(MDBMProblem(h, ax2), 9; verbosity=0, jumpcheck=0, kw...)
         p4 = solve!(MDBMProblem(h, ax2), 9; verbosity=0, jumpcheck=4, kw...)
         @test p4.ncubes == p0.ncubes
         @test !any(jumpcubes(p0))

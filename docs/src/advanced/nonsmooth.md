@@ -82,20 +82,89 @@ and an adaptive run does not reach its tolerance.
 ## Jumps and poles: false sign changes
 
 A jump of the function across zero and a pole both change the sign between neighbouring
-points, and the method returns them like a root. One n-cube cannot tell them apart: the
-corner values `-a` and `+a` fit a linear function whether the function is a ramp or a step.
-Adaptive refinement makes it worse, because a jump looks like an infinitely sharp bend to the
-error indicator: the false branch is refined to the finest level and takes most of the
-evaluations.
+points. One n-cube cannot tell them from a root: the corner values `-a` and `+a` fit a linear
+function whether the function is a ramp or a step. Adaptive refinement makes it worse, because
+a jump looks like an infinitely sharp bend to the error indicator: a false branch is refined to
+the finest level and takes most of the evaluations.
+
+### Roots or sign changes: what is returned
+
+The interpolation order decides whether the method looks for roots or for sign changes.
+
+- **Order 1 and 2 (default): roots.** An n-cube is kept if the solution set of the linear model
+  fitted to its corner values passes through it or close to it (within `1 + ncubetolerance`
+  half-sizes of its centre). A sign change is neither necessary (a branch that just misses the
+  corners is kept) nor sufficient. Next to a pole the corner values are far from linear, e.g.
+  `[74, 13, -20, 84]`, and the fitted model has its root outside the n-cube, so many pole
+  n-cubes are dropped by the fit alone. Not all of them, and it depends on the direction of the
+  pole relative to the grid; the rest is caught by the **jump test**, which is on by default
+  (`jumpcheck = :auto`, i.e. 4 for these orders): such n-cubes are not refined any more, stay in
+  the result, and `solve!` warns about them (with `verbosity ≥ 1`). Remove them with
+  `dropcubes!`.
+- **Order 0: sign changes.** Every n-cube in which each equation takes both signs is kept, its
+  point is the centre. Poles, jumps and roots are all returned and refined; the jump test is
+  off by default. Use it when the discontinuities are wanted too — the boundary of an indicator
+  function that returns `±1` or a `Bool`, or the poles themselves — and tell them apart
+  afterwards with [`jumpcubes`](@ref).
+
+| you want | settings | afterwards |
+|:--|:--|:--|
+| the roots (default) | — (`jumpcheck = :auto` = 4) | `dropcubes!(p, jumpcubes(p))` if `solve!` warned |
+| roots, and every n-cube refined | `jumpcheck = 0` | `dropcubes!(p, jumpcubes(p))` (expensive near poles) |
+| every sign change, poles included | `interpolationorder = 0` | `poles = jumpcubes(p)` separates them |
+| roots of a step or indicator function | `interpolationorder = 0` | nothing: its boundaries are what you want |
+
+```@example ns
+f(x, y) = tan(x) - y                                       # poles at x = π/2 and 3π/2
+ax = (:x => 0:0.5:6, :y => -3:0.5:3)
+r = MDBM.solve!(MDBM.MDBMProblem(f, ax), 6; verbosity = 0)  # roots: the poles are frozen
+s = MDBM.solve!(MDBM.MDBMProblem(f, ax), 6; interpolationorder = 0, verbosity = 0)  # sign changes
+(roots_run = (ncubes = length(r.ncubes), flagged = count(MDBM.jumpcubes(r))),
+ signchange_run = (ncubes = length(s.ncubes), poles = count(MDBM.jumpcubes(s))))
+```
+
+```@example ns
+MDBM.dropcubes!(r, MDBM.jumpcubes(r))                     # only y = tan(x) is left
+x, y = MDBM.getinterpolatedsolution(r)
+maximum(abs, sin.(x) .- y .* cos.(x))
+```
+
+### The neighbour check and false branches
+
+The neighbour check (`neighbourcheck = :end` by default, see [The neighbour check](@ref))
+examines the neighbours of the kept n-cubes across the faces on which every equation changes
+sign, and their neighbours, until nothing new is found. It follows sign changes, so it also
+follows poles and jumps. Two consequences:
+
+- An n-cube flagged by the jump test does not start the search, so a frozen false branch is
+  not continued.
+- The n-cubes it finds have no stored ancestors, and the jump test cannot judge them until they
+  have been split five times. With `jumpcheck = 0` it can rebuild a pole that the linear fit had
+  dropped, at the finest level and n-cube by n-cube: for `(x+y+1)/(x−y+1) = 0` (adaptive,
+  `abstol = 1e-5`) 199 911 n-cubes on the pole `x − y + 1 = 0` and 411 295 evaluations, against
+  9 869 evaluations with the default and 11 696 with `jumpcheck = 0, neighbourcheck = :never`.
+  `jumpcubes` afterwards flags only 191 of them. With `jumpcheck = 0` and possible poles, use
+  `neighbourcheck = :never`.
+
+### Cost of the jump test
+
+It uses only stored values and costs no evaluation: the range of the corner values of every
+n-cube is computed during its fit and kept, for split n-cubes, in a table. On problems without
+jumps (one thread, cheap functions, the worst case) the test took 56–101 ns per n-cube, 0.2–0.4 %
+of the run time, and the result was identical. The table and the two stored ranges take memory:
+8–31 % more for the whole problem (31 % for a thin ellipse refined to `abstol = 1e-7`, 8 % for a
+4-sphere). With a jump or a pole it saved 40–98 % of the evaluations in the examples of this page.
+
+### Examples
 
 ![False sign changes](../assets/fig_false_signchange.png)
 
-| problem (adaptive, `abstol = 1e-5`) | no option: evaluations | of the n-cubes on the false branch | `jumpcheck = 4` | reformulated or constrained |
+| problem (adaptive, `abstol = 1e-5`) | `jumpcheck = 0`: evaluations | of the n-cubes on the false branch | `jumpcheck = 4` | reformulated or constrained |
 |:--|--:|--:|--:|--:|
 | `tan(x) - y = 0` | 324 005 | 92 % | 38 291 | 9 984 (`sin(x) - y cos(x) = 0`) |
 | `arg(z + 1 + i) = 1` | 113 626 | 95 % | 6 863 | 6 010 (half-plane constraint) |
 | `y - 0.5 + H(x - 0.3) = 0` | 113 659 | 83 % | 14 575 | — |
-| `1/(x² + y² - 1) = 0.5` | 342 414 | 95 % | 26 491 | 8 823 (`1 - 0.5(x² + y² - 1) = 0`) |
+| `1/(x² + y² - 1) = 0.5` | 342 414 | 95 % | 23 128 | 8 823 (`1 - 0.5(x² + y² - 1) = 0`) |
 
 Ways to handle it, best first:
 
@@ -106,16 +175,16 @@ Ways to handle it, best first:
 2. **A constraint that excludes the jump**, when its place is known (the half-plane of the
    branch cut in the example; see [Solutions that end](@ref)). The end of the true branch is
    then found to the size of the finest n-cube.
-3. **`jumpcheck = 4` in `solve!`**, when the place is not known. An n-cube whose sign change
-   comes from a jump or a pole is not refined any more; it stays in the result and is removed
-   afterwards with `dropcubes!`. In the examples above it saved 87–94 % of the evaluations of an
+3. **The jump test** (`jumpcheck = 4`, the default for order 1 and 2), when the place is not
+   known. An n-cube whose sign change comes from a jump or a pole is not refined any more; it
+   stays in the result and is removed afterwards with `dropcubes!`. In the examples above it saved 87–94 % of the evaluations of an
    adaptive run and 17–40 % of a uniform run of 8 steps, and changed nothing on smooth curves
    and on curves with cusps.
-4. **Remove afterwards** with `dropcubes!(problem, jumpcubes(problem))`, without any saving, or
-   by the residual of the function at the returned points (one more evaluation per point):
+4. **Remove afterwards** with `dropcubes!(problem, jumpcubes(problem))` after a run with
+   `jumpcheck = 0`, without any saving, or by the residual of the function at the returned points
+   (one more evaluation per point):
 
 ```@example ns
-f(x, y) = tan(x) - y
 q = MDBM.solve!(MDBM.MDBMProblem(f, (:x => 0:0.5:6, :y => -3:0.5:3)), 60;
                 abstol = 1e-5, jumpcheck = 4, verbosity = 0)
 jump = MDBM.jumpcubes(q)
@@ -143,13 +212,15 @@ its most extreme corner, which may lie right next to a pole. The test uses only 
   therefore refined about five levels before it stops. In three parameters this is late: for a
   half-plane branch cut, 6 uniform steps saved only 8 % of 4.0 million evaluations, while
   `jumpcubes` afterwards flagged every n-cube on the cut.
-- n-cubes found by the neighbour check have no stored ancestors and are not tested until they
-  have been split `levels + 1` times. On the pole circle above, 450 of the 7 110 n-cubes (6 %) were
-  of this kind and stayed.
+- n-cubes found by the neighbour check are not tested until they have been split five times
+  (see above).
 - Where the true branch meets the jump (an end of the solution), the last few n-cubes of the true
   branch are flagged as well and the branch ends short of its end point: 4·10⁻⁴ from it in the
   adaptive `arg` example, against 1·10⁻⁴ when the flagged n-cubes are removed after a run
   without the option and 2·10⁻⁵ with the constraint.
+- A point where the function is discontinuous but its zero set is not, like `xy/(x² + y²)` at
+  the origin: the few n-cubes next to it are flagged (16–21 in an adaptive run), and
+  `dropcubes!` leaves a hole of about 2·10⁻⁴ around the point. The cost hardly changes.
 - A root where the function is only Hölder continuous with exponent `p ≤ 1/levels`, like
   `sign(x)·|x|^p - y` with `p ≤ 0.2` (a near jump across the y-axis), is taken for a jump. With
   `p = 0.3` nothing was flagged; for smaller `p` use a larger `levels`. The cusps of

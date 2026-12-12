@@ -338,6 +338,8 @@ end
     G = zero(SMatrix{N,Nfc,FT,NL})
     anypos = zero(SVector{Nfc,Bool})
     anyneg = zero(SVector{Nfc,Bool})
+    inf = SVector{Nfc,FT}(ntuple(_ -> FT(Inf), Val(Nfc)))
+    lo1, lo2, hi1, hi2 = inf, inf, -inf, -inf             # smallest two and largest two values
     for b in 0:nco-1
         key = cornerkey(nc, b)
         v = SVector{Nfc,FT}(vcat(fvalue(m, key), cvalue(m, key)))
@@ -346,8 +348,14 @@ end
         G += cornersign(Val(N), FT, b) * v'
         anypos = anypos .| (v .>= 0)
         anyneg = anyneg .| (v .<= 0)
+        lo2 = ifelse.(v .< lo1, lo1, min.(lo2, v))
+        lo1 = min.(lo1, v)
+        hi2 = ifelse.(v .> hi1, hi1, max.(hi2, v))
+        hi1 = max.(hi1, v)
     end
-    return fbar / nco, ss, G / nco, anypos, anyneg
+    rng = hi1 - lo1
+    trng = N >= 2 ? min.(hi2 - lo1, hi1 - lo2) : rng
+    return fbar / nco, ss, G / nco, anypos, anyneg, rng, trng
 end
 
 @inline equationmask(fbar::SVector{M,FT}, G::SMatrix{N,M,FT}, ::Val{Nf}) where {N,M,FT,Nf} =
@@ -362,7 +370,7 @@ All corner values must already be in the caches.
 """
 function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,Nfc,FT,NL}, opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
     nco = 1 << N
-    fbar, ss, G, anypos, anyneg = cornerstats(m, nc)
+    fbar, ss, G, anypos, anyneg, rng, trng = cornerstats(m, nc)
     blank = seed
     parent = seed.parent
 
@@ -430,7 +438,7 @@ function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,
         ok0, ξ0, _, _, mask0 = closestfeasible(G, fbar, zero(SVector{Nfc,Bool}), Val(Nf))
         ok0 || return false, blank
         norm(ξ0, opt.normp) < 1 + tol || return false, blank
-        ok || return true, CubeData{N,Nfc,FT,NL}(ξ0, fbar, G, mask0, parent, seed.pfbar, seed.pg, seed.perr, FT(NaN))
+        ok || return true, CubeData{N,Nfc,FT,NL}(ξ0, fbar, G, mask0, parent, seed.pfbar, seed.pg, seed.perr, FT(NaN), rng, trng)
     else
         ok || return false, blank
         norm(ξ, opt.normp) < 1 + tol || return false, blank
@@ -459,7 +467,7 @@ function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,
     # interior of the feasible region of a constraint-only problem): there is nothing to refine
     nactive == 0 && (err = zero(FT))
     p = opt.interpolationorder == 0 ? closestfeasible(G, fbar, zero(SVector{Nfc,Bool}), Val(Nf))[2] : ξ
-    return true, CubeData{N,Nfc,FT,NL}(p, fbar, G, mask, parent, seed.pfbar, seed.pg, seed.perr, err)
+    return true, CubeData{N,Nfc,FT,NL}(p, fbar, G, mask, parent, seed.pfbar, seed.pg, seed.perr, err, rng, trng)
 end
 
 # A function barrier: the type of the user's metric is not known to the compiler, the result is.
@@ -751,7 +759,7 @@ function quadraticpoints!(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, cubes::Vector{NCube
             end
         end
         (converged && modelfeasible(dt.g, dt.fbar, ξ, Val(Nf))) || continue
-        data[i] = CubeData{N,Nfc,FT,NL}(ξ, dt.fbar, dt.g, dt.active, dt.parent, dt.pfbar, dt.pg, dt.perr, dt.err)
+        data[i] = CubeData{N,Nfc,FT,NL}(ξ, dt.fbar, dt.g, dt.active, dt.parent, dt.pfbar, dt.pg, dt.perr, dt.err, dt.rng, dt.trng)
     end
     return data
 end

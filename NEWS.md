@@ -9,9 +9,16 @@
   on smoothly curved sets. `:every` grades in every step (the behaviour of v1.0.0), `:never`
   is the same as `maxleveldiff = 0`.
 - `balancestep!`: one pass of level grading on its own (not exported).
-- **`jumpcheck = k`** for `solve!` (default `0`, off): an n-cube whose sign change comes from a
-  jump or a pole of the function, recognised from the stored values of its ancestors, is not
-  refined any more. In adaptive runs with a jump or a pole it saved 87–94 % of the evaluations.
+- **The jump test, `jumpcheck`**, for `solve!`, **on by default** (`:auto`: 4 levels with
+  interpolation order 1 and 2, off with order 0): an n-cube whose sign change comes from a jump
+  or a pole of the function, recognised from the stored corner-value ranges of its ancestors, is
+  not refined any more; it stays in the result and `solve!` warns about it. Order 1 is thereby a
+  root-finding method, order 0 returns every sign change. In adaptive runs with a jump or a pole
+  it saved 40–98 % of the evaluations; on problems without one the result is identical and the
+  test costs 0.2–0.4 % of the run time (no evaluations; 8–31 % more memory for the stored
+  ranges). The flagged n-cubes do not start the neighbour check either (`checkneighbour!` takes
+  the same keyword), so a frozen false branch is not continued by n-cubes without history.
+  `jumpcheck = 0` restores the behaviour of v1.0.0.
 - **`jumpcubes(problem; levels = 4)`** flags those n-cubes, **`dropcubes!(problem, flags)`** removes
   n-cubes from the result.
 
@@ -20,7 +27,8 @@
 - *Adaptive refinement*: a new section "Uniform or adaptive?" with the error distribution of
   both on an ellipse, a thin ellipse and a curve with cusps; what `refinementratio` changes
   (the order of the splits, not the final mesh); how far the true error can exceed `abstol`.
-- *Non-smooth and fractal sets*: false sign changes (jumps and poles) and the ways to handle them;
+- *Non-smooth and fractal sets*: false sign changes (jumps and poles): roots (order 1) or sign
+  changes (order 0), the jump test, the neighbour check on false branches, the ways to handle them;
   solutions that end (they continue as a jump of the function;
   a constraint removes it) and solution sets of full dimension (`f ≡ 0` on a region).
 - *Expensive functions*: thread scaling on 72 threads, Julia and BLAS threads, shared machines.

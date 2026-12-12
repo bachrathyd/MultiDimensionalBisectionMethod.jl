@@ -28,7 +28,7 @@ function firstoutput(g, x0, what::String)
                                                  ")` for the $(length(x0)) axes given, and has no method for that. For a function of one vector write `(x...) -> f(collect(x))`."))
     y = g(x0...)
     checkconvertible(y, what)
-    hasbool(y) && @warn "$what returns a Bool: `true` is taken as +1 and `false` as -1. The boundary is then found by bisection alone, with an error of half an n-cube; return a continuous signed value where one is available." maxlog = 1
+    hasbool(y) && @warn "$what returns a Bool: `true` is taken as +1 and `false` as -1. The boundary is then found by bisection alone, with an error of half an n-cube; return a continuous signed value where one is available, otherwise use `interpolationorder = 0` (with order 1 the jump test stops refining such a boundary)." maxlog = 1
     return noutputs(y), floattype(y)
 end
 # A real number type that is not a floating-point number must be convertible to Float64 (integers,
@@ -73,12 +73,16 @@ struct CubeData{N,Nfc,FT,NL}
     perr::FT
     "error indicator in physical units"
     err::FT
+    "range of each corner value over the corners (NaN: not fitted), for the jump test"
+    rng::SVector{Nfc,FT}
+    "the same without the most extreme corner (two or more parameters)"
+    trng::SVector{Nfc,FT}
 end
 function blankdata(::Val{N}, ::Val{Nfc}, ::Type{FT}) where {N,Nfc,FT}
     nanv = SVector{N,FT}(ntuple(_ -> FT(NaN), Val(N)))
     nanf = SVector{Nfc,FT}(ntuple(_ -> FT(NaN), Val(Nfc)))
     z = zero(SMatrix{N,Nfc,FT,N * Nfc})
-    CubeData{N,Nfc,FT,N * Nfc}(zero(SVector{N,FT}), nanf, z, zero(SVector{Nfc,Bool}), nanv, nanf, z, FT(NaN), FT(NaN))
+    CubeData{N,Nfc,FT,N * Nfc}(zero(SVector{N,FT}), nanf, z, zero(SVector{Nfc,Bool}), nanv, nanf, z, FT(NaN), FT(NaN), nanf, nanf)
 end
 
 "Summary of one refinement step of `solve!` (step 0: the initial grid)."
@@ -117,6 +121,8 @@ struct MDBMCore{N,Nf,Nc,Nfc,NL,FT,AX}
     clevel::SVector{Nc,FT}
     log::Vector{StepLog}
     steps::Vector{StepSummary}
+    "corner-value ranges (full, trimmed) of the n-cubes that have been split, for the jump test"
+    ranges::Dict{NCube{N},Tuple{SVector{Nfc,FT},SVector{Nfc,FT}}}
 end
 
 blankdata(::MDBMCore{N,Nf,Nc,Nfc,NL,FT}) where {N,Nf,Nc,Nfc,NL,FT} = blankdata(Val(N), Val(Nfc), FT)
@@ -252,7 +258,8 @@ function MDBMCore(::Val{N}, ::Val{nf}, ::Val{nc}, ::Type{FT}, ax, level_f, level
     cl = level_c === nothing ? zero(SVector{nc,FT}) : tosv(Val(nc), FT, level_c)
     MDBMCore{N,nf,nc,nfc,N * nfc,FT,typeof(ax)}(ax,
         Dict{PointKey{N},SVector{nf,FT}}(), Dict{PointKey{N},SVector{nc,FT}}(),
-        initial, fill(blank, length(initial)), fill(false, length(initial)), Set{NCube{N}}(), fl, cl, StepLog[], StepSummary[])
+        initial, fill(blank, length(initial)), fill(false, length(initial)), Set{NCube{N}}(), fl, cl, StepLog[], StepSummary[],
+        Dict{NCube{N},Tuple{SVector{nfc,FT},SVector{nfc,FT}}}())
 end
 
 """
@@ -270,7 +277,7 @@ p1 = solve!(recreate(p4; contour_level_f = 1.0), 4)     # the stored values are 
 function recreate(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}; contour_level_f=nothing, contour_level_c=nothing) where {N,Nf,Nc,Nfc,NL,FT}
     fresh = MDBMCore(Val(N), Val(Nf), Val(Nc), FT, m.axes, contour_level_f, contour_level_c)
     core = typeof(m.core)(m.axes, m.fcache, m.ccache, fresh.ncubes, fresh.data, fresh.fitted,
-        fresh.visited, fresh.flevel, fresh.clevel, StepLog[], StepSummary[])
+        fresh.visited, fresh.flevel, fresh.clevel, StepLog[], StepSummary[], fresh.ranges)
     return MDBMProblem(m.f, m.c, m.fvec, m.cgroups, m.sidedata, m.sidecache, core)
 end
 
@@ -334,6 +341,11 @@ function axesextend!(m::MDBMProblem{N}, axis; prepend=(), append=(), initialcube
         empty!(core.visited)
         for nc in old
             push!(core.visited, NCube{N}(sh(nc.corner), nc.level))
+        end
+        oldr = collect(core.ranges)
+        empty!(core.ranges)
+        for (nc, r) in oldr
+            core.ranges[NCube{N}(sh(nc.corner), nc.level)] = r
         end
     end
     empty!(ax.ticks)

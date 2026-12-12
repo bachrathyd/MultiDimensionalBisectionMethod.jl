@@ -36,10 +36,12 @@ This is the method of `CommonSolve.solve!` for an [`MDBMProblem`](@ref).
   indicator; the behaviour of v1.0.0, up to 2× slower where the levels spread widely) or
   `:never` (the same as `maxleveldiff = 0`; the reconstruction may then
   have gaps where neighbouring n-cubes differ by more than one level);
-- false sign changes: `jumpcheck = 0` (default, off) or `k` (4 is a good value): an n-cube
-  whose sign change comes from a jump or a pole of the function is not refined any more, see
-  [`jumpcubes`](@ref). The n-cubes stay in the result; remove them with
-  `dropcubes!(problem, jumpcubes(problem; levels = k))`;
+- false sign changes: `jumpcheck = :auto` (default: 4 with interpolation order 1 and 2, 0 with
+  order 0), `k` or `0` (off): an n-cube whose sign change comes from a jump or a pole of the
+  function is not refined any more, see [`jumpcubes`](@ref). The n-cubes stay in the result,
+  `solve!` warns about them (with `verbosity ≥ 1`); remove them with
+  `dropcubes!(problem, jumpcubes(problem; levels = k))`. The test uses only stored values;
+  it costs about 0.5 % of the run time of a cheap function;
 - neighbours: `neighbourcheck` = `:end` (once after the last step), `:every` (after every
   step) or `:never`; `neighbourmode`, `maxneighbouriteration` (see [`checkneighbour!`](@ref));
 - side data: with `sidedatatol > 0` an n-cube is refined in addition if the side data varies
@@ -87,14 +89,15 @@ See also [`MDBMProblem`](@ref), [`getinterpolatedsolution`](@ref), [`reconstruct
 """
 function solve!(m::MDBMProblem{N}, iteration::Integer;
     directions=1:N, refinementratio::Real=1.0, abstol::Union{Real,Tuple,AbstractVector}=0.0, selection::Symbol=:minmax,
-    maxleveldiff::Integer=1, globalleveldiff::Integer=0, balancecheck::Symbol=:end, jumpcheck::Integer=0,
+    maxleveldiff::Integer=1, globalleveldiff::Integer=0, balancecheck::Symbol=:end, jumpcheck::Union{Integer,Symbol}=:auto,
     neighbourcheck::Symbol=:end, neighbourmode::Symbol=:signchange, maxneighbouriteration::Integer=0,
     timelimit::Real=Inf, evaluationlimit::Real=Inf, predictionthreshold::Real=5.0,
     sidedatatol::Real=0.0, sidedatametric=defaultsidemetric,
     verbosity::Integer=1, kwargs...) where {N}
     neighbourcheck in (:end, :every, :never) || throw(ArgumentError("unknown neighbourcheck $neighbourcheck"))
     balancecheck in (:end, :every, :never) || throw(ArgumentError("unknown balancecheck $balancecheck"))
-    jumpcheck >= 0 || throw(ArgumentError("jumpcheck must be 0 (off) or the number of levels of the test"))
+    (jumpcheck === :auto || (jumpcheck isa Integer && jumpcheck >= 0)) ||
+        throw(ArgumentError("jumpcheck must be :auto, 0 (off) or the number of levels of the test"))
     steplevel = balancecheck === :every ? maxleveldiff : 0        # grading inside the refinement loop
     if abstol isa Real
         opt = fitoptions(; also=SOLVEKEYWORDS, kwargs...)
@@ -105,6 +108,8 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
         opt = fitoptions(; also=SOLVEKEYWORDS, errorscale=collect(Float64, abstol), kwargs...)
         abstol = 1.0
     end
+    # order 1 and 2 find roots: n-cubes on a jump or a pole are not refined; order 0 keeps every sign change
+    jumpcheck === :auto && (jumpcheck = opt.interpolationorder == 0 ? 0 : 4)
     if opt.predictive && neighbourcheck === :end && (refinementratio < 1 || abstol > 0)
         # A child that was wrongly skipped must be found again before the next selection, otherwise
         # it re-enters only at the end, without a parent, and is not refined to the tolerance.
@@ -150,14 +155,14 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
             break
         end
         interpolate!(m, opt; kind=:refine)
-        neighbourcheck === :every && checkneighbour!(m, opt; neighbourmode=neighbourmode, maxiteration=maxneighbouriteration)
+        neighbourcheck === :every && checkneighbour!(m, opt; neighbourmode=neighbourmode, maxiteration=maxneighbouriteration, jumpcheck=jumpcheck)
         summarize!(m.core, logk)
         report(m, verbosity, k, logk)
     end
     added = 0
     if neighbourcheck === :end
         logk = length(m.log)
-        added = checkneighbour!(m, opt; neighbourmode=neighbourmode, maxiteration=maxneighbouriteration)
+        added = checkneighbour!(m, opt; neighbourmode=neighbourmode, maxiteration=maxneighbouriteration, jumpcheck=jumpcheck)
         report(m, verbosity, -1, logk)
     end
     # The n-cubes found by the neighbour check have no parent and therefore no error estimate.
@@ -185,6 +190,13 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
             " c evaluations, ", round(time() - t0; digits=3), " s")
         nbad = count(v -> !all(isfinite, v), values(m.fcache))
         nbad > 0 && println("  note: the function is NaN or Inf at ", nbad, " of the evaluated points; n-cubes with such a corner are not kept")
+        if jumpcheck > 0
+            nj = count(jumpcubes(m.core; levels=jumpcheck))
+            nj > 0 && @warn string(nj, " of the ", length(m.ncubes), " n-cubes look like a jump or a pole of the function (a sign change ",
+                "that does not shrink with the n-cube) and were not refined further. Remove them with ",
+                "`dropcubes!(problem, jumpcubes(problem))`; to keep and refine them use `interpolationorder = 0` or `jumpcheck = 0`. ",
+                "See \"Jumps and poles\" in the documentation.")
+        end
     end
     return m
 end

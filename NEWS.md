@@ -1,4 +1,4 @@
-# MultiDimensionalBisectionMethod.jl (unreleased)
+# MultiDimensionalBisectionMethod.jl v1.2.0
 
 ## New
 
@@ -9,9 +9,14 @@
   grid; `c` evaluations only when there are constraints.
 - Makie: `mdbmplot!(x)` draws into the current axis (several solutions in one figure);
   `color = :error` colours by `log10` of the error indicator, with a colour bar.
-- An error thrown by `f` or a constraint at a point no longer stops `solve!`: the value is stored
-  as `NaN` and `solve!` warns with the count, the first point and the error.
 - Documentation: GPU evaluation with `vectorized`; several solutions in one figure.
+- Axes given as a vector of ranges, `[-10:10, -4:4]` (as in v0.2), are documented and tested;
+  unnamed axes are called `x1, x2, …`.
+
+## Changed behaviour
+
+- An exception thrown by `f` or a constraint at a point is caught: the value is stored as `NaN`
+  (the point is treated as undefined) and `solve!` warns. Before, it stopped `solve!`.
 
 # MultiDimensionalBisectionMethod.jl v1.1.0
 

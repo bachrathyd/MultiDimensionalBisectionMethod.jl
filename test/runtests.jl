@@ -1164,3 +1164,13 @@ end
     @test_logs (:warn, r"constraint threw") match_mode = :any solve!(c, 2; verbosity=1)
     @test_throws InterruptException solve!(MDBMProblem((x, y) -> throw(InterruptException()), (-1:1.0:1, -1:1.0:1)), 1; verbosity=0)
 end
+
+@testset "axes as a vector of ranges (v0.2 style)" begin
+    a = solve!(MDBMProblem((x, y) -> x^2 + y^2 - 9, [-10:10, -4:4]), 3; verbosity=0)
+    b = solve!(MDBMProblem((x, y) -> x^2 + y^2 - 9, (:x1 => -10.0:10.0, :x2 => -4.0:4.0)), 3; verbosity=0)
+    @test [ax.name for ax in a.axes] == [:x1, :x2]
+    @test eltype(a.axes[1].ticks) == Float64
+    @test a.ncubes == b.ncubes
+    c = solve!(MDBMProblem((x, y) -> x^2 + y^2 - 9, [-10.0:10.0, -4.0:4.0]), 3; verbosity=0)
+    @test c.ncubes == b.ncubes
+end

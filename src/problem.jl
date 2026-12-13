@@ -142,7 +142,8 @@ Creating the problem evaluates nothing except one point (to find the number of e
 # Arguments
 - `axes`: one axis per parameter: a tuple or vector of pairs `:name => ticks`, of plain
   vectors or ranges, or of [`GridAxis`](@ref) objects. The ticks are the initial grid; they
-  need not be equidistant.
+  need not be equidistant. Unnamed axes are called `x1, x2, …`: `[-10:10, -4:4]` (integer
+  ticks become `Float64`) is the same as `(:x1 => -10.0:10.0, :x2 => -4.0:4.0)`.
 - `f`: called as `f(x1, …, xN)`, one argument per axis. It returns a number or a tuple/`SVector` of numbers; `f = nothing` gives a
   constraint-only problem (the region `c >= 0`). The values are converted to one
   floating-point type (see `valuetype`), so `f` may return integers, a different type at different points, or a

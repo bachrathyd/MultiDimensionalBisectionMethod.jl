@@ -16,6 +16,7 @@ keeps scripts that call `MDBM.solve!`, `MDBM.getinterpolatedsolution`, … close
 |---|---|---|
 | `using MDBM` | `import MultiDimensionalBisectionMethod as MDBM` | or `using MultiDimensionalBisectionMethod` |
 | `MDBM_Problem(f, axes)` | `MDBMProblem(f, axes)` | the old name still works, with a deprecation warning |
+| `[-10:10, -4:4]` | unchanged | unnamed axes are called `x1, x2, …` |
 | `Axis(ticks, "x")` | `GridAxis(ticks, :x)` or `:x => ticks` | no clash with `Makie.Axis` |
 | `solve!(p, n; checkneighbourNum = k)` | `neighbourcheck = :end`, `:every` or `:never` | |
 | `doThreadprecomp`, `verbosity` | `verbosity = 0…3` | threads are used whenever Julia has them |

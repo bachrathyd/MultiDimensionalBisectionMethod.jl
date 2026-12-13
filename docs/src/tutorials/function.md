@@ -88,15 +88,19 @@ from one task.
 
 ## Exceptions
 
-An exception thrown by the function stops `solve!`. With several threads it arrives wrapped in
-a `TaskFailedException`; the original error and its stack trace are printed below it. To skip
-points where the model fails, catch the error inside the function and return `NaN`:
+An exception thrown by the function or a constraint at a point (for example `sin(1/x)` at
+`x = 0`: `sin(Inf)` throws a `DomainError`) does not stop `solve!`: the value is stored as
+`NaN`, so the n-cubes with that corner are dropped, and `solve!` warns (from `verbosity = 1`)
+with the number of such points, the first point and its error. The catch costs a few ns per
+evaluation. Handle the case in your function: return `NaN` (undefined) or the right finite
+value there, which also keeps the stack trace of an unexpected error from being hidden:
 
 ```julia
 safe(x, y) = try model(x, y) catch; NaN end
 ```
 
-`solve!` prints a note with the number of such points (from `verbosity = 1`).
+An `InterruptException` (Ctrl-C) and an error of the batched function (`vectorized`) still stop
+`solve!`.
 
 ## What the method assumes
 

@@ -6,7 +6,7 @@ using LinearAlgebra
 #    Closed curve r = 1.5 + 0.3 cos φ in polar coordinates.
 polar(φ, r) = r - 1.5 - 0.3 * cos(φ)
 axes = (MDBM.GridAxis(range(-π, π; length=9), :φ; periodic=true), :r => 0:0.5:3)
-closed = MDBM.solve!(MDBM.MDBMProblem(polar, axes), 4; verbosity=0)
+closed = MDBM.solve!(MDBM.MDBMProblem(polar, axes), 4; verbosity=2)
 curve = MDBM.reconstruct(closed)
 println("periodic axis: ", curve, "; open ends: ", length(MDBM.boundaryfacets(curve)),
     " (the points on the two sides of the seam φ = ±π are paired in `curve.twin`)")

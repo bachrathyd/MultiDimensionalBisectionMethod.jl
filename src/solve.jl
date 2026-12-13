@@ -57,8 +57,9 @@ This is the method of `CommonSolve.solve!` for an [`MDBMProblem`](@ref).
   `√(Δxᵀ W Δx)`; `Diagonal(1 ./ tol.^2)` with `abstol = 1` is the same as `abstol = tol`) or
   a function `(Δx, x) -> distance` (for example a tolerance that depends on the position
   `x`); compared with the number `abstol`. See [`FitOptions`](@ref);
-- `verbosity`: `0` silent, `1` one summary line, `2` one line per step, `3` one line per
-  stage. From `verbosity = 1` on, a step that is predicted to take at least
+- `verbosity`: `0` silent, `1` one summary line, `2` one line per step, the equivalent full
+  grid with the fraction of it that was evaluated, and a histogram of the error indicators
+  ([`errorhistogram`](@ref)), `3` also one line per stage. From `verbosity = 1` on, a step that is predicted to take at least
   `predictionthreshold` seconds (default 5) is announced before it starts.
 # Examples
 ```julia
@@ -118,6 +119,7 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
     end
     t0 = time()
     evals0 = length(m.fcache) + length(m.ccache)
+    fail0 = m.core.failures[]
     log0 = length(m.log)
     if !all(m.fitted)
         interpolate!(m, opt)
@@ -181,13 +183,26 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
     # n-cubes split by the grading may still be above the tolerance
     (graded > 0 && adaptive && k < iteration && !stopped && abovetolerance(m.core, abstol)) || break
     end
+    nfail = m.core.failures[] - fail0
+    if verbosity >= 1 && nfail > 0
+        name, x, e = m.core.firstfailure[1]
+        @warn string("the ", name === :f ? "function" : "constraint", " threw an error at ", nfail, " point(s); these values were ",
+            "stored as NaN and the n-cubes with such a corner are dropped. Handle it in your function (return NaN or a finite ",
+            "value there). First error, at ", x, ":\n", sprint(showerror, e))
+    end
     if verbosity >= 1 && isempty(m.ncubes)
         println("  note: no bracketing n-cube was found. The initial grid may be too coarse to show a sign change (a closed curve inside ",
             "one cell), the function may touch zero without changing sign, or a constraint may exclude everything.")
     end
     if verbosity >= 1
-        println("MDBM: ", length(m.ncubes), " n-cubes, ", length(m.fcache), " f and ", length(m.ccache),
-            " c evaluations, ", round(time() - t0; digits=3), " s")
+        Nc = length(m.ccache) > 0 || ncons(m) > 0
+        println("MDBM: ", length(m.ncubes), " n-cubes, ", length(m.fcache), " f", Nc ? string(" and ", length(m.ccache), " c") : "",
+            " evaluations, ", round(time() - t0; digits=3), " s")
+        if verbosity >= 2
+            efficiencyline(stdout, m.core, ncons(m))
+            println()
+            errorhistogram(stdout, m.core; abstol=abstol)
+        end
         nbad = count(v -> !all(isfinite, v), values(m.fcache))
         nbad > 0 && println("  note: the function is NaN or Inf at ", nbad, " of the evaluated points; n-cubes with such a corner are not kept")
         if jumpcheck > 0
@@ -200,6 +215,8 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
     end
     return m
 end
+
+ncons(::MDBMProblem{N,Nf,Nc}) where {N,Nf,Nc} = Nc
 
 "Some fitted n-cube has an error estimate at or above `abstol`."
 abovetolerance(core::MDBMCore, abstol::Real) =

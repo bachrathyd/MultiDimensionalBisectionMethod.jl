@@ -1,3 +1,18 @@
+# MultiDimensionalBisectionMethod.jl (unreleased)
+
+## New
+
+- `verbosity = 2` also prints the equivalent full grid (the finest step everywhere) with the
+  fraction of it that was evaluated, and a text histogram of the error indicators of the
+  n-cubes: `errorhistogram(problem; abstol)`.
+- The printed problem shows the finest step and level of every axis and the equivalent full
+  grid; `c` evaluations only when there are constraints.
+- Makie: `mdbmplot!(x)` draws into the current axis (several solutions in one figure);
+  `color = :error` colours by `log10` of the error indicator, with a colour bar.
+- An error thrown by `f` or a constraint at a point no longer stops `solve!`: the value is stored
+  as `NaN` and `solve!` warns with the count, the first point and the error.
+- Documentation: GPU evaluation with `vectorized`; several solutions in one figure.
+
 # MultiDimensionalBisectionMethod.jl v1.1.0
 
 ## Changed defaults

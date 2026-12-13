@@ -13,7 +13,7 @@ both(x, y, z) = (sphere1(x, y, z), sphere2(x, y, z))       # several equations: 
 
 s1 = MDBM.solve!(MDBM.MDBMProblem(sphere1, axes3), 4; verbosity=0)
 s2 = MDBM.solve!(MDBM.MDBMProblem(sphere2, axes3), 4; verbosity=0)
-cut = MDBM.solve!(MDBM.MDBMProblem(both, axes3), 6; verbosity=0)
+cut = MDBM.solve!(MDBM.MDBMProblem(both, axes3), 6; verbosity=2)
 
 surface1 = MDBM.reconstruct(s1)
 circle = MDBM.reconstruct(cut)

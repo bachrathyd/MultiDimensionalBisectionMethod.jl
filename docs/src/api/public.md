@@ -41,6 +41,7 @@ predictstep
 getinterpolatedsolution
 getinterpolatedgradient
 getcubeerror
+errorhistogram
 getcubelevel
 jumpcubes
 dropcubes!

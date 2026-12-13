@@ -11,7 +11,7 @@ end
 
 # `f` is still given: it fixes the number of equations. Give Nf to avoid even that one call.
 problem = MDBM.MDBMProblem(f, (:x => -3:3, :y => -3:3); vectorized=f_batch, Nf=1)
-MDBM.solve!(problem, 6; verbosity=0)
+MDBM.solve!(problem, 6; verbosity=2)
 println(length(problem.fcache), " evaluations in ", calls[], " calls")
 
 # Without `vectorized` the points of a stage are evaluated by a threaded loop (start Julia with

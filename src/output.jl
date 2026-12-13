@@ -222,3 +222,55 @@ function dropcubes!(m::MDBMCore, drop::AbstractVector{Bool})
     deleteat!(m.fitted, idx)
     return m
 end
+
+"""
+    errorhistogram([io], problem; abstol = 0, width = 52)
+
+Print the distribution of the error indicators of the n-cubes ([`getcubeerror`](@ref)) as a
+text histogram over `log10(error)`, in the style of BenchmarkTools. With `abstol > 0` its bin
+is marked by `▲`. n-cubes without an estimate (no parent) are counted separately. `solve!`
+prints it with `verbosity >= 2`.
+"""
+errorhistogram(m::MDBMProblem; kwargs...) = errorhistogram(stdout, m; kwargs...)
+errorhistogram(io::IO, m::MDBMProblem; kwargs...) = errorhistogram(io, m.core; kwargs...)
+function errorhistogram(io::IO, m::MDBMCore; abstol::Real=0.0, width::Integer=52)
+    e = getcubeerror(m)
+    good = [log10(x) for x in e if isfinite(x) && x > 0]
+    nnone = length(e) - length(good)
+    if isempty(good)
+        println(io, "  error indicator: no estimate yet (", nnone, " n-cubes without a parent)")
+        return
+    end
+    lo, hi = extrema(good)
+    if abstol > 0
+        lo, hi = min(lo, log10(abstol)), max(hi, log10(abstol))
+    end
+    hi - lo < 1e-9 && (lo -= 0.5; hi += 0.5)
+    w = Int(width)
+    bin(x) = clamp(1 + floor(Int, (x - lo) / (hi - lo) * w), 1, w)
+    counts = zeros(Int, w)
+    for x in good
+        counts[bin(x)] += 1
+    end
+    cmax = maximum(counts)
+    bars = collect(" ▁▂▃▄▅▆▇█")
+    levels = [c == 0 ? 0 : max(1, round(Int, 16c / cmax)) for c in counts]   # two rows of 8 levels
+    top = String([bars[clamp(l - 8, 0, 8)+1] for l in levels])
+    bot = String([bars[clamp(l, 0, 8)+1] for l in levels])
+    println(io, "  ", top)
+    println(io, "  ", bot)
+    if abstol > 0
+        k = bin(log10(abstol))
+        println(io, "  ", " "^(k - 1), "▲ abstol")
+    end
+    l, r = string(round(10.0^lo; sigdigits=2)), string(round(10.0^hi; sigdigits=2))
+    mid = " error indicator, log scale "
+    pad = max(2, w - length(l) - length(r) - length(mid))
+    println(io, "  ", l, " ", "─"^(pad ÷ 2 - 1), mid, "─"^(pad - pad ÷ 2 - 1), " ", r)
+    a = count(x -> x < log10(max(abstol, floatmin())), good)
+    print(io, "  ", length(good), " n-cubes with an estimate")
+    abstol > 0 && print(io, ", ", a, " below abstol")
+    nnone > 0 && print(io, "; ", nnone, " without one (no parent)")
+    println(io)
+    return
+end

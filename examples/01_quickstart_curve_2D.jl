@@ -11,7 +11,7 @@ c(x, y) = x - y
 
 # the initial grid may be coarse and non-uniform; the names are used as axis labels
 problem = MDBM.MDBMProblem(f, (:x => [-5, -2.5, 0, 2.5, 5], :y => -5:2:5); constraint=c)
-MDBM.solve!(problem, 5)                       # 5 halvings of the cube size
+MDBM.solve!(problem, 5; verbosity=2)          # 5 halvings; verbosity 2: steps, efficiency, error histogram
 println(problem)
 
 x, y = MDBM.getinterpolatedsolution(problem)  # one point per bracketing n-cube

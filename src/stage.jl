@@ -157,9 +157,13 @@ function evaluate_f!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, keys::Vector{PointKey{N}
     if m.fvec === nothing
         f = m.f
         core = m.core
+        nanv = SVector{Nf,FT}(ntuple(_ -> FT(NaN), Val(Nf)))
+        errs = Vector{Any}(nothing, length(keys))
         Threads.@threads for i in eachindex(keys)
-            @inbounds vals[i] = tosv(Val(Nf), FT, f(coordinates(core, keys[i])...))
+            y = guarded(f, coordinates(core, keys[i]), errs, i)
+            @inbounds vals[i] = errs[i] === nothing ? tosv(Val(Nf), FT, y) : nanv
         end
+        recordfailures!(core, :f, keys, errs)
     else
         raw = m.fvec([coordinates(m.core, k) for k in keys])
         length(raw) == length(keys) || error("the vectorized function returned $(length(raw)) values for $(length(keys)) points")
@@ -174,15 +178,39 @@ function evaluate_f!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, keys::Vector{PointKey{N}
     return length(keys)
 end
 
+# An error thrown by the user's function (e.g. `sin(Inf)`) is stored as NaN, like an undefined
+# value, instead of stopping the solution; `solve!` warns about it.
+@inline function guarded(f, x, errs, i)
+    try
+        return f(x...)
+    catch e
+        e isa InterruptException && rethrow()
+        errs[i] = e
+        return nothing
+    end
+end
+
+function recordfailures!(core::MDBMCore, name::Symbol, keys, errs)
+    for i in eachindex(errs)
+        errs[i] === nothing && continue
+        core.failures[] += 1
+        isempty(core.firstfailure) && push!(core.firstfailure, (name, coordinates(core, keys[i]), errs[i]))
+    end
+    return
+end
+
 "Evaluate the constraint function `c` (components `rng` of the constraint vector) at `keys`."
 function evaluate_c!(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, c::C, rng::UnitRange{Int}, keys::Vector{PointKey{N}}) where {N,Nf,Nc,Nfc,NL,FT,C}
     isempty(keys) && return 0
     nanv = SVector{Nc,FT}(ntuple(_ -> FT(NaN), Val(Nc)))
     vals = Vector{SVector{Nc,FT}}(undef, length(keys))
     cache = core.ccache
+    errs = Vector{Any}(nothing, length(keys))
     Threads.@threads for i in eachindex(keys)
-        @inbounds vals[i] = setcomponents(get(cache, keys[i], nanv), rng, c(coordinates(core, keys[i])...))
+        y = guarded(c, coordinates(core, keys[i]), errs, i)
+        @inbounds vals[i] = errs[i] === nothing ? setcomponents(get(cache, keys[i], nanv), rng, y) : get(cache, keys[i], nanv)
     end
+    recordfailures!(core, :c, keys, errs)
     sizehint!(cache, length(cache) + length(keys))
     for i in eachindex(keys)
         cache[keys[i]] = vals[i]

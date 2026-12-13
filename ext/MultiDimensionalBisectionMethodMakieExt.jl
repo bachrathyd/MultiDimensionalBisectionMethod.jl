@@ -16,7 +16,26 @@ function mdbmplot(x; dims=nothing, names=nothing, figure=(;), axis=(;), kwargs..
     fig = Makie.Figure(; figure...)
     ax = _axis(fig, d, names === nothing ? _names(x, d) : names; axis...)
     plt = mdbmplot!(ax, x; dims=d, kwargs...)
+    if get(kwargs, :color, nothing) === :error && plt !== nothing
+        Makie.Colorbar(fig[1, 2], plt; label="log10(error indicator)")
+    end
     return Makie.FigureAxisPlot(fig, ax, plt)
+end
+
+mdbmplot!(x::Union{MDBMProblem,MDBM.Reconstruction}; kwargs...) = mdbmplot!(Makie.current_axis(), x; kwargs...)
+
+# log10 of the error indicator: per n-cube, per simplex (curve) or per point (surface); NaN without an estimate
+_logerr(m::MDBMProblem) = [isfinite(e) && e > 0 ? log10(e) : NaN for e in getcubeerror(m)]
+function _errorcolor(m::MDBMProblem, R::MDBM.Reconstruction)
+    le = _logerr(m)
+    R isa MDBM.Reconstruction{2} && return [le[c] for c in R.cube]
+    s, n = zeros(length(R.points)), zeros(Int, length(R.points))
+    for (k, simp) in enumerate(R.simplices), i in simp
+        isfinite(le[R.cube[k]]) || continue
+        s[i] += le[R.cube[k]]
+        n[i] += 1
+    end
+    return [n[i] > 0 ? s[i] / n[i] : NaN for i in eachindex(s)]
 end
 
 _n(m::MDBMProblem) = length(m.axes)
@@ -40,12 +59,17 @@ function mdbmplot!(ax, m::MDBMProblem; dims=nothing, connection=:auto, points=no
         Makie.scatter!(ax, [_point(getindex.(ev, i), d) for i in eachindex(ev[1])]; markersize=2, color=(:black, 0.5))
     end
     plt = nothing
+    byerror = get(kwargs, :color, nothing) === :error
+    kw = byerror ? (; (k => v for (k, v) in kwargs if k !== :color)...) : kwargs
     if connect
-        plt = showpoints ? mdbmplot!(ax, reconstruct(m); dims=d) : mdbmplot!(ax, reconstruct(m); dims=d, kwargs...)
+        R = reconstruct(m)
+        ckw = byerror ? (; color=_errorcolor(m, R), kw...) : kw
+        plt = showpoints ? mdbmplot!(ax, R; dims=d) : mdbmplot!(ax, R; dims=d, ckw...)
     end
     if showpoints
         sol = getinterpolatedsolution(m)
-        plt = Makie.scatter!(ax, [_point(getindex.(sol, i), d) for i in eachindex(sol[1])]; markersize=markersize, kwargs...)
+        pkw = byerror ? (; color=_logerr(m), kw...) : kw
+        plt = Makie.scatter!(ax, [_point(getindex.(sol, i), d) for i in eachindex(sol[1])]; markersize=markersize, pkw...)
     end
     return plt
 end

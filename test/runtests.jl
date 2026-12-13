@@ -1129,3 +1129,38 @@ end
     @test length(rr[2].ncubes) < length(rr[1].ncubes)
     @test_throws ArgumentError MDBM.solvelevels(prob, Float64[], 3)
 end
+
+@testset "printing, efficiency, error histogram, errors in f" begin
+    p = MDBMProblem((x, y) -> x^2 + y^2 - 4.0, (:x => -3:1.0:3, :y => -3:1.0:3))
+    solve!(p, 4; verbosity=0)
+    s = sprint(show, p)
+    @test occursin("finest step 0.0625 (level 4)", s)
+    @test occursin("equivalent full grid: 9409 points", s)       # (6·16 + 1)²
+    @test !occursin(", c ", s)
+    @test MDBM.bruteforcepoints(p.core) == 97.0^2
+    q = MDBMProblem((x, y) -> x^2 + y^2 - 4.0, (-3:1.0:3, -3:1.0:3); constraint=(x, y) -> x)
+    solve!(q, 3; verbosity=0)
+    @test occursin("evaluations: f $(length(q.fcache)), c $(length(q.ccache))", sprint(show, q))
+    a = solve!(MDBMProblem((x, y) -> x^2 + y^2 - 4.0, (-3:1.0:3, -3:1.0:3)), 30; abstol=1e-3, refinementratio=0.5, verbosity=0)
+    h = sprint(io -> MDBM.errorhistogram(io, a; abstol=1e-3))
+    @test occursin("▲ abstol", h) && occursin("below abstol", h)
+    @test occursin("no estimate", sprint(io -> MDBM.errorhistogram(io, MDBMProblem((x, y) -> x - y, (-1:1.0:1, -1:1.0:1)) |> m -> solve!(m, 0; verbosity=0))))
+    out = mktemp() do path, io
+        redirect_stdout(io) do
+            solve!(MDBMProblem((x, y) -> x^2 + y^2 - 1.0, (-2:1.0:2, -2:1.0:2)), 2; verbosity=2)
+        end
+        flush(io)
+        read(path, String)
+    end
+    @test occursin("equivalent full grid", out) && occursin("error indicator, log scale", out)
+
+    f(x, y) = abs(x)^0.1 + abs(sin(y))^0.1 + sin(1.0 / x) - 1.2
+    e = MDBMProblem(f, (:x => -5:2.5:5, :y => -3:1.5:3))
+    @test_logs (:warn, r"threw an error at 5 point") match_mode = :any solve!(e, 3; verbosity=1)
+    @test e.core.failures[] == 5
+    @test count(v -> isnan(v[1]), values(e.fcache)) == 5
+    @test_logs solve!(MDBMProblem(f, (:x => -5:2.5:5, :y => -3:1.5:3)), 2; verbosity=0)
+    c = MDBMProblem((x, y) -> x - y, (-1:0.5:1, -1:0.5:1); constraint=(x, y) -> x == 0 ? error("boom") : y)
+    @test_logs (:warn, r"constraint threw") match_mode = :any solve!(c, 2; verbosity=1)
+    @test_throws InterruptException solve!(MDBMProblem((x, y) -> throw(InterruptException()), (-1:1.0:1, -1:1.0:1)), 1; verbosity=0)
+end

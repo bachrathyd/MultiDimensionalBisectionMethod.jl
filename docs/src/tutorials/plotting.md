@@ -56,6 +56,50 @@ fig
 For a surface, `color` may be a vector with one value per point, and `wireframe = true` adds
 the triangle edges.
 
+## Several solutions in one figure
+
+`mdbmplot!` without an axis draws into the current axis (`Makie.current_axis()`), the last
+one created by `mdbmplot` or `Axis`:
+
+```@example plt
+q = MDBM.solve!(MDBM.MDBMProblem((x, y) -> x^2 + 2y^2 - 2.0, (:x => -3:1.5:3, :y => -3:1.5:3)), 4; verbosity = 0)
+fig, ax, _ = MDBM.mdbmplot(p; color = :black, axis = (aspect = DataAspect(), xlabel = "x [–]", ylabel = "y [–]"))
+MDBM.mdbmplot!(q; color = :red)
+MDBM.mdbmplot!(q; connection = false, color = :blue, markersize = 5)
+fig
+```
+
+With Plots.jl use `plot` and `plot!` (below); `mdbmplot` is for Makie only.
+
+## Colour by the error indicator
+
+`color = :error` colours the curve, surface or points by `log10` of the error indicator of
+their n-cube ([`getcubeerror`](@ref)), the quantity that the adaptive refinement compares with
+`abstol`; `mdbmplot` adds a colour bar. n-cubes without an estimate (no parent, e.g. found by
+the neighbour check) are drawn in the `nan_color` of Makie.
+
+```@example plt
+g(x, y) = x^2 + 2y^2 - 4.0 + 0.4sin(4x)
+a = MDBM.solve!(MDBM.MDBMProblem(g, (:x => -3:1.0:3, :y => -3:1.0:3)), 30;
+                abstol = 1e-4, refinementratio = 0.5, selection = :count, verbosity = 0)
+MDBM.mdbmplot(a; color = :error, linewidth = 3, axis = (aspect = DataAspect(), xlabel = "x [–]", ylabel = "y [–]"))
+```
+
+The same as a text histogram, printed by `solve!` with `verbosity = 2`:
+
+```@example plt
+MDBM.errorhistogram(a; abstol = 1e-4)
+```
+
+A surface:
+
+```@example plt
+h(x, y, z) = x^2 + y^2 + z^2 - 4.0 + 0.5sin(3x) * cos(2y)
+s = MDBM.solve!(MDBM.MDBMProblem(h, (:x => -3:1.0:3, :y => -3:1.0:3, :z => -3:1.0:3)), 30;
+                abstol = 2e-3, refinementratio = 0.5, selection = :count, verbosity = 0)
+MDBM.mdbmplot(s; color = :error, axis = (xlabel = "x [–]", ylabel = "y [–]", zlabel = "z [–]"))
+```
+
 ## Plots.jl
 
 ```julia
@@ -65,6 +109,8 @@ plot!(MDBM.CubeOutlines(p))          # n-cubes (2 parameters)
 plot!(MDBM.EvaluatedPoints(p))       # evaluated points
 plot(MDBM.reconstruct(p))            # the reconstruction alone
 plot(p; connection = false)          # points only
+plot!(q; color = :red)               # several solutions: plot! adds to the figure
+scatter(MDBM.getinterpolatedsolution(p)...; zcolor = log10.(MDBM.getcubeerror(p)))  # by error
 ```
 
 ## Any other tool

@@ -123,6 +123,9 @@ struct MDBMCore{N,Nf,Nc,Nfc,NL,FT,AX}
     steps::Vector{StepSummary}
     "corner-value ranges (full, trimmed) of the n-cubes that have been split, for the jump test"
     ranges::Dict{NCube{N},Tuple{SVector{Nfc,FT},SVector{Nfc,FT}}}
+    "evaluations of `f` or `c` that threw an error (stored as NaN): count, and the first (function, point, exception)"
+    failures::Base.RefValue{Int}
+    firstfailure::Vector{Any}
 end
 
 blankdata(::MDBMCore{N,Nf,Nc,Nfc,NL,FT}) where {N,Nf,Nc,Nfc,NL,FT} = blankdata(Val(N), Val(Nfc), FT)
@@ -259,7 +262,7 @@ function MDBMCore(::Val{N}, ::Val{nf}, ::Val{nc}, ::Type{FT}, ax, level_f, level
     MDBMCore{N,nf,nc,nfc,N * nfc,FT,typeof(ax)}(ax,
         Dict{PointKey{N},SVector{nf,FT}}(), Dict{PointKey{N},SVector{nc,FT}}(),
         initial, fill(blank, length(initial)), fill(false, length(initial)), Set{NCube{N}}(), fl, cl, StepLog[], StepSummary[],
-        Dict{NCube{N},Tuple{SVector{nfc,FT},SVector{nfc,FT}}}())
+        Dict{NCube{N},Tuple{SVector{nfc,FT},SVector{nfc,FT}}}(), Ref(0), Any[])
 end
 
 """
@@ -277,21 +280,51 @@ p1 = solve!(recreate(p4; contour_level_f = 1.0), 4)     # the stored values are 
 function recreate(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}; contour_level_f=nothing, contour_level_c=nothing) where {N,Nf,Nc,Nfc,NL,FT}
     fresh = MDBMCore(Val(N), Val(Nf), Val(Nc), FT, m.axes, contour_level_f, contour_level_c)
     core = typeof(m.core)(m.axes, m.fcache, m.ccache, fresh.ncubes, fresh.data, fresh.fitted,
-        fresh.visited, fresh.flevel, fresh.clevel, StepLog[], StepSummary[], fresh.ranges)
+        fresh.visited, fresh.flevel, fresh.clevel, StepLog[], StepSummary[], fresh.ranges, m.core.failures, m.core.firstfailure)
     return MDBMProblem(m.f, m.c, m.fvec, m.cgroups, m.sidedata, m.sidecache, core)
 end
 
 @inline coordinates(m::MDBMCore, key::PointKey) = map(axisvalue, m.axes, key)
 
+"Finest level of the n-cubes along each axis (0 without n-cubes)."
+finestlevels(core::MDBMCore{N}) where {N} =
+    ntuple(d -> isempty(core.ncubes) ? 0 : Int(maximum(c -> c.level[d], core.ncubes)), Val(N))
+
+"Number of points of the full grid that has the finest step of the n-cubes along every axis."
+bruteforcepoints(core::MDBMCore) =
+    prod(Float64(ncells(ax)) * 2.0^L + !ax.periodic for (ax, L) in zip(core.axes, finestlevels(core)); init=1.0)
+
+function efficiencyline(io::IO, core::MDBMCore, nc::Int)
+    bf = bruteforcepoints(core)
+    ev = length(core.fcache) + (nc > 0 ? length(core.ccache) : 0)
+    pct = 100 * length(core.fcache) / bf
+    print(io, "  equivalent full grid: ", fmtcount(bf), " points; f evaluations ", length(core.fcache),
+        " = ", round(pct; sigdigits=3), " % of it (", round(bf / max(length(core.fcache), 1); sigdigits=3), "× fewer)")
+    nc > 0 && print(io, ", c evaluations ", length(core.ccache))
+    return ev
+end
+fmtcount(x::Float64) = x < 1e7 ? string(round(Int, x)) : string(round(x; sigdigits=3))
+
 function Base.show(io::IO, m::MDBMProblem{N,Nf,Nc}) where {N,Nf,Nc}
+    core = m.core
     println(io, "Multi-Dimensional Bisection Method problem")
     println(io, "  parameters: ", N, ", equations: ", Nf, ", constraints: ", Nc)
-    for ax in m.axes
-        println(io, "  ", ax)
+    for (ax, L) in zip(core.axes, finestlevels(core))
+        print(io, "  ", ax)
+        if eltype(ax.ticks) <: Real
+            h = minimum(abs, diff(ax.ticks)) / 2.0^L
+            print(io, "; finest step ", round(h; sigdigits=3), " (level ", L, ")")
+        else
+            print(io, "; finest level ", L)
+        end
+        println(io)
     end
     print(io, "  bracketing n-cubes: ", length(m.ncubes))
     isempty(m.ncubes) || print(io, " (levels ", minimum(c -> minimum(c.level), m.ncubes), "…", maximum(c -> maximum(c.level), m.ncubes), ")")
-    print(io, "\n  evaluations: f ", length(m.fcache), ", c ", length(m.ccache))
+    print(io, "\n  evaluations: f ", length(m.fcache))
+    Nc > 0 && print(io, ", c ", length(m.ccache))
+    println(io)
+    efficiencyline(io, core, Nc)
 end
 
 """

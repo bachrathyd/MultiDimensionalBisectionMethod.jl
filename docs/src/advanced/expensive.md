@@ -70,6 +70,34 @@ MDBM.solve!(problem, 6; verbosity = 0)
 avoids the one call that would otherwise determine the number of equations. Constraints are
 evaluated point by point.
 
+### On a GPU
+
+The batched function can run a GPU kernel: copy the points to the device, evaluate, copy the
+values back. With CUDA.jl:
+
+```julia
+using CUDA
+g(x, y) = x^2 + y^2 - 4.0f0                          # broadcastable, Float32 on the GPU
+
+function g_gpu(points)                               # Vector of (x, y) tuples
+    x = CuArray(Float32[p[1] for p in points])
+    y = CuArray(Float32[p[2] for p in points])
+    return Array(g.(x, y))                           # one fused kernel; values back on the CPU
+end
+
+problem = MDBM.MDBMProblem(g, (:x => -3:3, :y => -3:3); vectorized = g_gpu, Nf = 1)
+MDBM.solve!(problem, 6; verbosity = 2)
+```
+
+A custom kernel (`@cuda`, KernelAbstractions.jl) is used the same way. The method itself stays
+on the CPU. Above, the values are `Float32`: the stored values and the fit are then in
+`Float32` too, which limits the accuracy of the points to about `1e-7` relative. For more, use
+`Float64` on the device, or keep the points in `Float64` and evaluate in `Float32` only where
+that is enough. This code was checked with JLArrays.jl (the CPU reference implementation of
+the GPU array interface, `JLArray` in place of `CuArray`); it gives the same n-cubes as the
+plain `g`. One kernel launch per step pays off when a step has many points (thousands) or
+the function is expensive.
+
 With batched evaluation the number of *steps* matters, so prefer `refinementratio` close to 1
 and `neighbourcheck = :end`.
 

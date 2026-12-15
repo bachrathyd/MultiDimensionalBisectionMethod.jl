@@ -76,7 +76,8 @@ With Plots.jl use `plot` and `plot!` (below); `mdbmplot` is for Makie only.
 `color = :error` colours the curve, surface or points by `log10` of the error indicator of
 their n-cube ([`getcubeerror`](@ref)), the quantity that the adaptive refinement compares with
 `abstol`; `mdbmplot` adds a colour bar. n-cubes without an estimate (no parent, e.g. found by
-the neighbour check) are drawn in the `nan_color` of Makie.
+the neighbour check) are drawn in black; `nan_color = :red` changes that. On the initial grid no
+n-cube has an estimate, so everything is black and there is no colour bar.
 
 ```@example plt
 g(x, y) = x^2 + 2y^2 - 4.0 + 0.4sin(4x)
@@ -98,6 +99,17 @@ h(x, y, z) = x^2 + y^2 + z^2 - 4.0 + 0.5sin(3x) * cos(2y)
 s = MDBM.solve!(MDBM.MDBMProblem(h, (:x => -3:1.0:3, :y => -3:1.0:3, :z => -3:1.0:3)), 30;
                 abstol = 2e-3, refinementratio = 0.5, selection = :count, verbosity = 0)
 MDBM.mdbmplot(s; color = :error, axis = (xlabel = "x [–]", ylabel = "y [–]", zlabel = "z [–]"))
+```
+
+## Colour by the size of the n-cubes
+
+`color = :cubesize` colours by `log10` of the size of the n-cube, the product of its edge
+lengths, and shows where the mesh was refined. The name of an axis (`color = :x`) colours by
+`log10` of the edge length along that axis. The lengths are in the units of the parameters; for an
+axis whose ticks are not numbers the unit is the cell of the initial grid.
+
+```@example plt
+MDBM.mdbmplot(a; color = :cubesize, linewidth = 3, axis = (aspect = DataAspect(), xlabel = "x [–]", ylabel = "y [–]"))
 ```
 
 ## Plots.jl

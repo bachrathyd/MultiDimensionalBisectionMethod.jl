@@ -16,26 +16,34 @@ function mdbmplot(x; dims=nothing, names=nothing, figure=(;), axis=(;), kwargs..
     fig = Makie.Figure(; figure...)
     ax = _axis(fig, d, names === nothing ? _names(x, d) : names; axis...)
     plt = mdbmplot!(ax, x; dims=d, kwargs...)
-    if get(kwargs, :color, nothing) === :error && plt !== nothing
-        Makie.Colorbar(fig[1, 2], plt; label="log10(error indicator)")
+    if plt !== nothing && x isa MDBMProblem
+        q = MDBM.cubequantity(x, get(kwargs, :color, nothing))
+        q !== nothing && any(isfinite, q.values) && Makie.Colorbar(fig[1, 2], plt; label=q.label)
     end
     return Makie.FigureAxisPlot(fig, ax, plt)
 end
 
 mdbmplot!(x::Union{MDBMProblem,MDBM.Reconstruction}; kwargs...) = mdbmplot!(Makie.current_axis(), x; kwargs...)
 
-# log10 of the error indicator: per n-cube, per simplex (curve) or per point (surface); NaN without an estimate
-_logerr(m::MDBMProblem) = [isfinite(e) && e > 0 ? log10(e) : NaN for e in getcubeerror(m)]
-function _errorcolor(m::MDBMProblem, R::MDBM.Reconstruction)
-    le = _logerr(m)
-    R isa MDBM.Reconstruction{2} && return [le[c] for c in R.cube]
+# the values of the n-cubes per simplex (curve) or per point (mean over the simplices that have a value)
+function _reconstructioncolor(v::Vector{Float64}, R::MDBM.Reconstruction)
+    R isa MDBM.Reconstruction{2} && return v[R.cube]
     s, n = zeros(length(R.points)), zeros(Int, length(R.points))
     for (k, simp) in enumerate(R.simplices), i in simp
-        isfinite(le[R.cube[k]]) || continue
-        s[i] += le[R.cube[k]]
+        isfinite(v[R.cube[k]]) || continue
+        s[i] += v[R.cube[k]]
         n[i] += 1
     end
     return [n[i] > 0 ? s[i] / n[i] : NaN for i in eachindex(s)]
+end
+
+# Parts without a value (NaN) are drawn in black. Makie finds no colour range if no value is
+# finite, and only a degenerate one if all of them are equal.
+function _colorattributes(v::Vector{Float64})
+    f = filter(isfinite, v)
+    isempty(f) && return (; color=:black)
+    lo, hi = extrema(f)
+    return hi - lo > 1e-6 ? (; color=v, nan_color=:black) : (; color=v, nan_color=:black, colorrange=(lo - 0.5, hi + 0.5))
 end
 
 _n(m::MDBMProblem) = length(m.axes)
@@ -59,16 +67,16 @@ function mdbmplot!(ax, m::MDBMProblem; dims=nothing, connection=:auto, points=no
         Makie.scatter!(ax, [_point(getindex.(ev, i), d) for i in eachindex(ev[1])]; markersize=2, color=(:black, 0.5))
     end
     plt = nothing
-    byerror = get(kwargs, :color, nothing) === :error
-    kw = byerror ? (; (k => v for (k, v) in kwargs if k !== :color)...) : kwargs
+    q = MDBM.cubequantity(m, get(kwargs, :color, nothing))
+    kw = q === nothing ? kwargs : (; (k => v for (k, v) in kwargs if k !== :color)...)
     if connect
         R = reconstruct(m)
-        ckw = byerror ? (; color=_errorcolor(m, R), kw...) : kw
+        ckw = q === nothing ? kw : (; _colorattributes(_reconstructioncolor(q.values, R))..., kw...)
         plt = showpoints ? mdbmplot!(ax, R; dims=d) : mdbmplot!(ax, R; dims=d, ckw...)
     end
     if showpoints
         sol = getinterpolatedsolution(m)
-        pkw = byerror ? (; color=_logerr(m), kw...) : kw
+        pkw = q === nothing ? kw : (; _colorattributes(q.values)..., kw...)
         plt = Makie.scatter!(ax, [_point(getindex.(sol, i), d) for i in eachindex(sol[1])]; markersize=markersize, pkw...)
     end
     return plt

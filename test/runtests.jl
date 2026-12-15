@@ -1174,3 +1174,50 @@ end
     c = solve!(MDBMProblem((x, y) -> x^2 + y^2 - 9, [-10.0:10.0, -4.0:4.0]), 3; verbosity=0)
     @test c.ncubes == b.ncubes
 end
+
+@testset "live histogram" begin
+    p = solve!(MDBMProblem((x, y) -> x^2 + y^2 - 4.0, (-3:1.0:3, -3:1.0:3)), 2; verbosity=0)
+    io = IOBuffer()
+    h = MDBM.LiveHistogram(io, true, 1e-3)
+    @test h.lo == 1e-5
+    @test MDBM.LiveHistogram(io, true, 0.0).lo == Inf        # uniform: the range of the data
+    MDBM.draw!(h, p.core)
+    first = String(take!(io))
+    @test h.lines == count('\n', first) == 5
+    @test !occursin("\e[", first)
+    hi = h.hi
+    solve!(p, 1; verbosity=0)
+    MDBM.draw!(h, p.core)
+    @test startswith(String(take!(io)), "\e[5A\r\e[J")
+    @test h.hi == hi                                     # the range does not shrink
+    MDBM.erase!(h)
+    MDBM.erase!(h)
+    @test String(take!(io)) == "\e[5A\r\e[J"
+    off = MDBM.LiveHistogram(io, false, 1e-3)
+    MDBM.draw!(off, p.core)
+    @test isempty(take!(io))
+    @test !MDBM.canredraw(io)
+end
+
+@testset "warnings = false" begin
+    pole() = MDBMProblem((x, y) -> x * y / (x^2 + y^2 - 1), (-2.03:0.5:2, -2.07:0.5:2))
+    bad() = MDBMProblem((x, y) -> x == 0 ? error("boom") : x + y - 0.3, (-1:0.5:1, -1:0.5:1))
+    for make in (pole, bad)
+        a, b = make(), make()
+        @test_logs (:warn,) match_mode = :any solve!(a, 6; verbosity=1)
+        @test_logs solve!(b, 6; verbosity=1, warnings=false)
+        @test a.ncubes == b.ncubes
+    end
+end
+
+@testset "colour by a quantity of the n-cubes" begin
+    m = solve!(MDBMProblem((x, y) -> x^2 + y^2 - 1, (:x => -1.3:0.5:1.7, :y => -1.3:0.25:1.45)), 0; verbosity=0)
+    @test all(isnan, MDBM.cubequantity(m, :error).values)                 # initial grid: no estimate
+    @test all(≈(log10(0.5 * 0.25)), MDBM.cubequantity(m, :cubesize).values)
+    @test all(≈(log10(0.5)), MDBM.cubequantity(m, :x).values) && all(≈(log10(0.25)), MDBM.cubequantity(m, :y).values)
+    solve!(m, 3; verbosity=0)
+    @test length(MDBM.cubequantity(m, :error).values) == length(m.ncubes)
+    @test any(isfinite, MDBM.cubequantity(m, :error).values)
+    @test all(≈(log10(0.5 * 0.25 / 64)), MDBM.cubequantity(m, :cubesize).values)
+    @test MDBM.cubequantity(m, :red) === nothing && MDBM.cubequantity(m, nothing) === nothing
+end

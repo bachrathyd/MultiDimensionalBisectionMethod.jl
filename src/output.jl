@@ -224,16 +224,18 @@ function dropcubes!(m::MDBMCore, drop::AbstractVector{Bool})
 end
 
 """
-    errorhistogram([io], problem; abstol = 0, width = 52)
+    errorhistogram([io], problem; abstol = 0, width = 52, limits = nothing)
 
 Print the distribution of the error indicators of the n-cubes ([`getcubeerror`](@ref)) as a
 text histogram over `log10(error)`, in the style of BenchmarkTools. With `abstol > 0` its bin
-is marked by `▲`. n-cubes without an estimate (no parent) are counted separately. `solve!`
-prints it with `verbosity >= 2`.
+is marked by `▲`. n-cubes without an estimate (no parent) are counted separately.
+`limits = (lo, hi)` (values of the error) fixes the range, e.g. to compare two runs; it is extended
+if the data need more. `solve!` prints the histogram with `verbosity >= 2`; in a terminal it is redrawn
+in place after every step.
 """
 errorhistogram(m::MDBMProblem; kwargs...) = errorhistogram(stdout, m; kwargs...)
 errorhistogram(io::IO, m::MDBMProblem; kwargs...) = errorhistogram(io, m.core; kwargs...)
-function errorhistogram(io::IO, m::MDBMCore; abstol::Real=0.0, width::Integer=52)
+function errorhistogram(io::IO, m::MDBMCore; abstol::Real=0.0, width::Integer=52, limits=nothing)
     e = getcubeerror(m)
     good = [log10(x) for x in e if isfinite(x) && x > 0]
     nnone = length(e) - length(good)
@@ -244,6 +246,9 @@ function errorhistogram(io::IO, m::MDBMCore; abstol::Real=0.0, width::Integer=52
     lo, hi = extrema(good)
     if abstol > 0
         lo, hi = min(lo, log10(abstol)), max(hi, log10(abstol))
+    end
+    if limits !== nothing
+        lo, hi = min(lo, log10(limits[1])), max(hi, log10(limits[2]))
     end
     hi - lo < 1e-9 && (lo -= 0.5; hi += 0.5)
     w = Int(width)
@@ -272,5 +277,43 @@ function errorhistogram(io::IO, m::MDBMCore; abstol::Real=0.0, width::Integer=52
     abstol > 0 && print(io, ", ", a, " below abstol")
     nnone > 0 && print(io, "; ", nnone, " without one (no parent)")
     println(io)
+    return
+end
+
+# The histogram that `solve!` redraws in place below the lines of the steps. `lines` is the
+# height of the block on the screen. The range of the axis only grows during a run: with a range
+# fitted to every step the histogram would not be seen to move.
+mutable struct LiveHistogram{IOT<:IO}
+    const io::IOT
+    const on::Bool
+    const abstol::Float64
+    lines::Int
+    lo::Float64
+    hi::Float64
+end
+# The indicators of a finished run end between abstol/2 and about abstol/100 (a quarter per split that
+# was not needed for the tolerance, e.g. by the grading), so the axis starts at abstol/100.
+LiveHistogram(io::IO, on::Bool, abstol::Real) =
+    LiveHistogram(io, on, Float64(abstol), 0, abstol > 0 ? abstol / 100 : Inf, 0.0)
+
+# only a terminal can move the cursor back; a block wider than the window would wrap
+canredraw(io::IO) = io isa Base.TTY && displaysize(io)[2] >= 72 && displaysize(io)[1] >= 12
+
+function erase!(h::LiveHistogram)
+    h.lines > 0 && print(h.io, "\e[", h.lines, "A\r\e[J")
+    h.lines = 0
+    return
+end
+
+function draw!(h::LiveHistogram, m::MDBMCore)
+    h.on || return
+    for d in m.data
+        (isfinite(d.err) && d.err > 0) || continue
+        h.lo, h.hi = min(h.lo, d.err), max(h.hi, d.err)
+    end
+    block = sprint(io -> errorhistogram(io, m; abstol=h.abstol, limits=h.hi > 0 ? (h.lo, h.hi) : nothing))
+    erase!(h)
+    print(h.io, block)                      # one write: no flicker
+    h.lines = count('\n', block)
     return
 end

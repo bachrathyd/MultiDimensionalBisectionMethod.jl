@@ -175,6 +175,19 @@ end
 
 # --- Makie (methods are added by the extension) ---------------------------------------------
 
+# One value per n-cube for the colours computed from the problem (`:error`, `:cubesize`, the name
+# of an axis) and the label of the colour bar; `nothing` for any other colour.
+function cubequantity(m::MDBMProblem, color)
+    color isa Symbol || return nothing
+    color === :error && return (values=[isfinite(e) && e > 0 ? Float64(log10(e)) : NaN for e in getcubeerror(m)],
+        label="log10(error indicator)")
+    edges(nc) = 2 .* halfsize(m.core, nc)
+    color === :cubesize && return (values=[Float64(sum(log10, edges(nc))) for nc in m.ncubes], label="log10(n-cube size)")
+    d = findfirst(a -> Symbol(a.name) === color, collect(m.axes))
+    d === nothing && return nothing
+    return (values=[Float64(log10(edges(nc)[d])) for nc in m.ncubes], label="log10(n-cube edge along $color)")
+end
+
 """
     mdbmplot(x; kwargs...) -> figure, axis, plot
     mdbmplot!(axis, x; kwargs...)
@@ -188,6 +201,12 @@ in at most 3 parameters, and the interpolated points otherwise; `connection = fa
 points only, `connection = true` forces the reconstruction. `points = true` adds the points of
 the n-cubes, `evaluated = true` the evaluated points, `cubes = true` the outlines of the
 n-cubes (2D).
+
+`color` is a Makie colour, or, for a problem, a quantity of the n-cubes (as `log10`, with a colour
+bar in `mdbmplot`): `:error` — the error indicator ([`getcubeerror`](@ref)); `:cubesize` — the size
+of the n-cube, the product of its edge lengths; the name of an axis, e.g. `:x` — the edge length
+along that axis. The parts without a value (n-cubes without an error estimate) are black; change it
+with `nan_color`.
 
 For a reconstruction: segments, triangles, or, for a 3-dimensional set, the triangles of its
 boundary. Points on the two sides of the seam of a periodic parameter are separate points, so

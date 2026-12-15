@@ -94,7 +94,10 @@ are split, not the final result: a run to a tolerance ends when every n-cube is 
 in the tests below `r = 1` (`:minmax`) and `r = 0.5` (`:count`) gave the same final n-cubes for
 all 45 combinations of problem and tolerance. Small `r` takes more steps with fewer
 evaluations each and is the better choice together with a budget (`evaluationlimit`,
-`timelimit`), because the run then stops with the largest errors removed first. Large `r`
+`timelimit`), because the run then stops with the largest errors removed first. For very
+expensive functions a smaller value such as `r = 0.1` (`:count`) can therefore be worth its
+additional steps, mainly where the solution has cusps or sharp corners; on smooth curves it
+gains little over `r = 0.5`. Large `r`
 (0.8–1) reduces the number of steps, which matters when the steps are evaluated in parallel or
 in batches.
 

@@ -90,7 +90,7 @@ from one task.
 
 An exception thrown by the function or a constraint at a point (for example `sin(1/x)` at
 `x = 0`: `sin(Inf)` throws a `DomainError`) does not stop `solve!`: the value is stored as
-`NaN`, so the n-cubes with that corner are dropped, and `solve!` warns (from `verbosity = 1`)
+`NaN`, so the n-cubes with that corner are dropped, and `solve!` warns (from `verbosity = 1`, unless `warnings = false`)
 with the number of such points, the first point and its error. The catch costs a few ns per
 evaluation. Handle the case in your function: return `NaN` (undefined) or the right finite
 value there, which also keeps the stack trace of an unexpected error from being hidden:

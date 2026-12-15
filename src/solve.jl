@@ -1,5 +1,5 @@
 const SOLVEKEYWORDS = (:directions, :refinementratio, :abstol, :selection, :maxleveldiff, :globalleveldiff, :balancecheck, :jumpcheck, :neighbourcheck,
-    :neighbourmode, :maxneighbouriteration, :timelimit, :evaluationlimit, :predictionthreshold, :sidedatatol, :sidedatametric, :verbosity)
+    :neighbourmode, :maxneighbouriteration, :timelimit, :evaluationlimit, :predictionthreshold, :sidedatatol, :sidedatametric, :verbosity, :warnings)
 
 """
     solve!(problem::MDBMProblem, steps::Integer; kwargs...) -> problem
@@ -59,8 +59,12 @@ This is the method of `CommonSolve.solve!` for an [`MDBMProblem`](@ref).
   `x`); compared with the number `abstol`. See [`FitOptions`](@ref);
 - `verbosity`: `0` silent, `1` one summary line, `2` one line per step, the equivalent full
   grid with the fraction of it that was evaluated, and a histogram of the error indicators
-  ([`errorhistogram`](@ref)), `3` also one line per stage. From `verbosity = 1` on, a step that is predicted to take at least
-  `predictionthreshold` seconds (default 5) is announced before it starts.
+  ([`errorhistogram`](@ref); in a terminal it is redrawn in place after every step), `3` also one
+  line per stage (no redrawing). From `verbosity = 1` on, a step that is predicted to take at least
+  `predictionthreshold` seconds (default 5) is announced before it starts;
+- `warnings`: `false` switches off the warnings about jumps and poles and about errors thrown by
+  the function (default `true`; printed from `verbosity = 1` on). The result is the same and
+  the other output stays.
 # Examples
 ```julia
 import MultiDimensionalBisectionMethod as MDBM
@@ -94,7 +98,7 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
     neighbourcheck::Symbol=:end, neighbourmode::Symbol=:signchange, maxneighbouriteration::Integer=0,
     timelimit::Real=Inf, evaluationlimit::Real=Inf, predictionthreshold::Real=5.0,
     sidedatatol::Real=0.0, sidedatametric=defaultsidemetric,
-    verbosity::Integer=1, kwargs...) where {N}
+    verbosity::Integer=1, warnings::Bool=true, kwargs...) where {N}
     neighbourcheck in (:end, :every, :never) || throw(ArgumentError("unknown neighbourcheck $neighbourcheck"))
     balancecheck in (:end, :every, :never) || throw(ArgumentError("unknown balancecheck $balancecheck"))
     (jumpcheck === :auto || (jumpcheck isa Integer && jumpcheck >= 0)) ||
@@ -120,11 +124,14 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
     t0 = time()
     evals0 = length(m.fcache) + length(m.ccache)
     fail0 = m.core.failures[]
+    live = LiveHistogram(stdout, verbosity == 2 && canredraw(stdout), abstol)
     log0 = length(m.log)
     if !all(m.fitted)
         interpolate!(m, opt)
         summarize!(m.core, log0)
+        erase!(live)
         report(m, verbosity, 0, log0)
+        draw!(live, m.core)
     end
     adaptive = refinementratio < 1 || abstol > 0
     k = 0
@@ -135,17 +142,19 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
         p = predictstep(m)
         if p !== nothing
             if time() - t0 + p.seconds >= timelimit
-                verbosity >= 1 && println("  stopped before step $k: predicted ", round(p.seconds; sigdigits=3), " s exceeds the time limit")
+                verbosity >= 1 && (erase!(live); println("  stopped before step $k: predicted ", round(p.seconds; sigdigits=3), " s exceeds the time limit"))
                 stopped = true
                 break
             elseif length(m.fcache) + length(m.ccache) - evals0 + p.evaluations > evaluationlimit
-                verbosity >= 1 && println("  stopped before step $k: predicted ", p.evaluations, " evaluations exceed the evaluation limit")
+                verbosity >= 1 && (erase!(live); println("  stopped before step $k: predicted ", p.evaluations, " evaluations exceed the evaluation limit"))
                 stopped = true
                 break
             end
             if verbosity >= 1 && p.seconds >= predictionthreshold
+                erase!(live)
                 println("  step $k is predicted to take about ", round(p.seconds; sigdigits=2), " s (", p.evaluations, " evaluations, ",
                     p.ncubes, " n-cubes; growth ", round(p.growth; digits=2), " per step)")
+                draw!(live, m.core)
             end
         end
         logk = length(m.log)
@@ -153,19 +162,23 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
         nsplit = refine!(m.core; directions=directions, refinementratio=refinementratio, abstol=abstol, selection=selection,
             maxleveldiff=steplevel, globalleveldiff=globalleveldiff, also=also, jumpcheck=jumpcheck)
         if nsplit == 0
-            verbosity >= 1 && println("  no cube needs refinement; stopped before step $k")
+            verbosity >= 1 && (erase!(live); println("  no cube needs refinement; stopped before step $k"))
             break
         end
         interpolate!(m, opt; kind=:refine)
         neighbourcheck === :every && checkneighbour!(m, opt; neighbourmode=neighbourmode, maxiteration=maxneighbouriteration, jumpcheck=jumpcheck)
         summarize!(m.core, logk)
+        erase!(live)
         report(m, verbosity, k, logk)
+        draw!(live, m.core)
     end
     added = 0
     if neighbourcheck === :end
         logk = length(m.log)
         added = checkneighbour!(m, opt; neighbourmode=neighbourmode, maxiteration=maxneighbouriteration, jumpcheck=jumpcheck)
+        erase!(live)
         report(m, verbosity, -1, logk)
+        draw!(live, m.core)
     end
     # The n-cubes found by the neighbour check have no parent and therefore no error estimate.
     # In an adaptive run they are refined like the others, with the steps that are left.
@@ -178,13 +191,16 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
             graded += s
             interpolate!(m, opt; kind=:balance)
         end
+        erase!(live)
         report(m, verbosity, -2, logk)
+        draw!(live, m.core)
     end
     # n-cubes split by the grading may still be above the tolerance
     (graded > 0 && adaptive && k < iteration && !stopped && abovetolerance(m.core, abstol)) || break
     end
+    erase!(live)                            # the summary prints the final histogram
     nfail = m.core.failures[] - fail0
-    if verbosity >= 1 && nfail > 0
+    if warnings && verbosity >= 1 && nfail > 0
         name, x, e = m.core.firstfailure[1]
         @warn string("the ", name === :f ? "function" : "constraint", " threw an error at ", nfail, " point(s); these values were ",
             "stored as NaN and the n-cubes with such a corner are dropped. Handle it in your function (return NaN or a finite ",
@@ -205,7 +221,7 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
         end
         nbad = count(v -> !all(isfinite, v), values(m.fcache))
         nbad > 0 && println("  note: the function is NaN or Inf at ", nbad, " of the evaluated points; n-cubes with such a corner are not kept")
-        if jumpcheck > 0
+        if warnings && jumpcheck > 0
             nj = count(jumpcubes(m.core; levels=jumpcheck))
             nj > 0 && @warn string(nj, " of the ", length(m.ncubes), " n-cubes look like a jump or a pole of the function (a sign change ",
                 "that does not shrink with the n-cube) and were not refined further. Remove them with ",

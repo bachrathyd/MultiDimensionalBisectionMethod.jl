@@ -99,7 +99,7 @@ The interpolation order decides whether the method looks for roots or for sign c
   n-cubes are dropped by the fit alone. Not all of them, and it depends on the direction of the
   pole relative to the grid; the rest is caught by the **jump test**, which is on by default
   (`jumpcheck = :auto`, i.e. 4 for these orders): such n-cubes are not refined any more, stay in
-  the result, and `solve!` warns about them (with `verbosity ≥ 1`). Remove them with
+  the result, and `solve!` warns about them (with `verbosity ≥ 1`; `warnings = false` switches it off). Remove them with
   `dropcubes!`.
 - **Order 0: sign changes.** Every n-cube in which each equation takes both signs is kept, its
   point is the centre. Poles, jumps and roots are all returned and refined; the jump test is

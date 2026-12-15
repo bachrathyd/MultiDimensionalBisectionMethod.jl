@@ -1,3 +1,13 @@
+# MultiDimensionalBisectionMethod.jl (unreleased)
+
+- `verbosity = 2` in a terminal: the histogram of the error indicators is redrawn in place after
+  every step. `errorhistogram` has a `limits` keyword for a fixed range.
+- `warnings = false` for `solve!` switches off its warnings (jumps and poles, errors thrown by the
+  function) and keeps the other output.
+- `mdbmplot`: `color = :cubesize` colours by the size of the n-cubes (product of the edge lengths),
+  the name of an axis (`color = :x`) by the edge length along it. With `color = :error` the parts
+  without an error estimate are drawn in black; before, they were missing from the figure.
+
 # MultiDimensionalBisectionMethod.jl v1.2.0
 
 ## New

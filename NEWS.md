@@ -1,4 +1,4 @@
-# MultiDimensionalBisectionMethod.jl (unreleased)
+# MultiDimensionalBisectionMethod.jl v1.3.0
 
 ## Changed defaults
 

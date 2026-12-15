@@ -19,18 +19,20 @@ adaptive(f, ax, tol; kw...) = MDBM.solve!(MDBM.MDBMProblem(f, ax), 80; verbosity
 function fig_method_circle()
     m = MDBM.solve!(MDBM.MDBMProblem(nsphere, (:x => -2.0:1.0:2.0, :y => -2.0:1.0:2.0)), 2; verbosity=0)
     R = MDBM.reconstruct(m)
-    fig = Figure(size=(980, 470))
+    fig = Figure(size=(980, 520))
     ax1 = Axis(fig[1, 1]; xlabel="x [–]", ylabel="y [–]", aspect=DataAspect(), title="(a) n-cubes and their points")
     xo, yo = MDBM.cubeoutlines(m)
     lines!(ax1, xo, yo; color=(:gray, 0.6), linewidth=0.5)
     xe, ye = MDBM.getevaluatedpoints(m)
     scatter!(ax1, xe, ye; color=:black, markersize=3.5)
+    grid0 = vec([Point2f(x, y) for x in -2:2, y in -2:2])
+    scatter!(ax1, grid0; color=:transparent, strokecolor=:dodgerblue, strokewidth=2, markersize=13, label="initial grid")
     lines!(ax1, cos.(0:0.01:2π), sin.(0:0.01:2π); color=(:blue, 0.35))
     inside = [maximum(abs, d.p) <= 1 for d in m.data]
     xs, ys = MDBM.getinterpolatedsolution(m)
     scatter!(ax1, xs[inside], ys[inside]; color=:red, markersize=10, label="inside its n-cube")
     scatter!(ax1, xs[.!inside], ys[.!inside]; color=:darkorange, markersize=12, marker=:xcross, label="outside ($(count(!, inside)) of $(length(inside)))")
-    axislegend(ax1; position=:cc, framevisible=false, labelsize=17)
+    Legend(fig[2, 1], ax1; orientation=:horizontal, framevisible=false, labelsize=17, colgap=12, patchlabelgap=3, tellheight=true, tellwidth=false)
     ax2 = Axis(fig[1, 2]; xlabel="x [–]", ylabel="y [–]", aspect=DataAspect(), title="(b) reconstruction")
     lines!(ax2, xo, yo; color=(:gray, 0.6), linewidth=0.5)
     MDBM.mdbmplot!(ax2, R; color=:black, linewidth=1.5)
@@ -38,8 +40,8 @@ function fig_method_circle()
     pc = [Point2f(R.points[i]) for i in eachindex(R.points) if R.facedim[i] == 2]
     scatter!(ax2, pe; color=:dodgerblue, markersize=8, label="edge points")
     scatter!(ax2, pc; color=:red, markersize=8, label="n-cube points")
-    axislegend(ax2; position=:cc, framevisible=false, labelsize=17)
-    limits!(ax1, -1.6, 1.6, -1.6, 1.6); limits!(ax2, -1.6, 1.6, -1.6, 1.6)
+    Legend(fig[2, 2], ax2; orientation=:horizontal, framevisible=false, labelsize=17, tellheight=true, tellwidth=false)
+    limits!(ax1, -2.15, 2.15, -2.15, 2.15); limits!(ax2, -1.6, 1.6, -1.6, 1.6)   # (a) the whole box: the initial grid is visible
     savefig("fig_method_circle", fig)
 end
 

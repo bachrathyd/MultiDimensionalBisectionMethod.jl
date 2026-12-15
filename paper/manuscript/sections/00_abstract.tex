@@ -1,9 +1,9 @@
-The multi-dimensional bisection method (MDBM) computes the solution set of $\neqn$ nonlinear equations in $\npar \ge \neqn$ parameters in a box: points, curves or surfaces, including disconnected components, if the initial mesh resolves them.
-It uses only function values on the corners of recursively halved $\npar$-cubes, so the function may be a black box, and the number of evaluations grows with the size of the solution set, not with the volume of the parameter space.
-The method was published in 2012 as an idea.
-This paper gives its formulas: the linear fit on the corners of an $\npar$-cube, the solution point closest to the cube centre, the acceptance test and the tolerance it needs for $\npar$ parameters, the neighbour check, and inequality constraints, satisfied to the accuracy of the interpolation; without an equation the constraints bound a region.
+The multi-dimensional bisection method (MDBM) computes the solution set of $\neqn$ nonlinear \rev{(implicit)} equations in $\npar \ge \neqn$ parameters in a box: points, curves or surfaces, including disconnected components, if the initial mesh resolves them.
+It uses only function values on the corners of recursively halved $\npar$-cubes, so the function may be a black box, and the number of evaluations grows with the size of the solution set, not the volume of the parameter space \rev{as in the brute-force method}.
+\rev{The core idea dates from 2006 and was published in 2012; driven by the demand for automatic, tolerance-based gradual refinement, it has been developed for two decades in free MATLAB and Julia implementations.}
+This paper gives its formulas: the linear fit on the corners of an $\npar$-cube, the solution point, the acceptance test, the neighbour check, and inequality constraints, \rev{also without an equation}.
 The main new part is an adaptive refinement driven by a heuristic error indicator, which also chooses the axes along which each $\npar$-cube is halved and needs no additional evaluation.
-On test problems with non-uniform curvature it needs 3 to more than 200 times fewer evaluations than uniform refinement at equal accuracy; where the curvature is uniform it brings no gain and can cost four times more.
-A reconstruction inside the $\npar$-cubes gives line segments or triangles, joined across all $\npar$-cubes and cut at the constraint boundaries.
-The cases in which a part of the solution is missed are stated.
-The open-source Julia package adds one to three microseconds per evaluation.
+On test problems with non-uniform curvature it needs 3 to more than 200 times fewer evaluations than uniform refinement at equal accuracy.
+A reconstruction inside the $\npar$-cubes gives line segments or triangles, joined across all $\npar$-cubes and cut at the constraints.
+\rev{Smooth interpolation, stored side data, range extension and cyclic parameters are described; user-friendly features of the open-source Julia package (run-time prediction, plot recipes, error histogram, batched evaluation) are detailed in its documentation.}
+The \rev{overhead is 1--3\,$\mu$s} per evaluation.

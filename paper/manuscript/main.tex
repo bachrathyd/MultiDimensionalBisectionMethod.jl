@@ -13,6 +13,11 @@
 \usepackage[hidelinks]{hyperref}
 
 \input{macros}
+
+% Text changed after the author's handwritten comments (PDF of 9 December 2026) is blue.
+% Final version: replace the definition by \newcommand{\rev}[1]{#1}
+\usepackage{xcolor}
+\newcommand{\rev}[1]{\leavevmode{\color{blue}#1}}
 \emergencystretch=3em
 
 \journal{Advances in Engineering Software}
@@ -23,7 +28,7 @@
 
 \begin{frontmatter}
 
-\title{Adaptive multi-dimensional bisection method for implicitly defined manifolds of black-box functions}
+\title{Adaptive \rev{M}ulti-\rev{D}imensional \rev{B}isection \rev{M}ethod for implicitly defined manifolds of black-box functions}
 
 \author{Daniel Bachrathy}
 
@@ -38,7 +43,7 @@
 \end{abstract}
 
 \begin{keyword}
-multi-dimensional bisection method \sep nonlinear equations \sep black-box function \sep adaptive refinement \sep inequality constraints \sep stability chart
+multi-dimensional bisection method \sep \rev{implicit} nonlinear equations \sep black-box function \sep adaptive refinement \sep inequality constraints \sep stability chart
 \end{keyword}
 
 \end{frontmatter}

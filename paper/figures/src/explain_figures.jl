@@ -57,7 +57,8 @@ function fig_bisection()
     text!(ax, -1.9, -2.2; text="bracketing interval, halved", fontsize=18)
     ylims!(ax, -4.1, 3.2)
     # (b) several roots on an initial mesh
-    g(x) = sin(2.2x) + 0.25x
+    xd = 0.78                                       # double root: touches zero between two ticks, no sign change
+    g(x) = (1.15sin(2.2x + 0.35) + 0.25x) * (x - xd)^2 / ((x - xd)^2 + 0.05)
     ax = Axis(fig[1, 2]; title="(b) several roots:
 initial mesh", xlabel="x [–]", ylabel="f(x) [–]")
     lines!(ax, xs, g.(xs); color=:black)
@@ -67,6 +68,8 @@ initial mesh", xlabel="x [–]", ylabel="f(x) [–]")
         g(l) * g(r) <= 0 && poly!(ax, Rect(l, -1.7, r - l, 3.4); color=(:orange, 0.25))
     end
     scatter!(ax, ticks, zeros(9); color=[g(t) > 0 ? POS : NEG for t in ticks], markersize=11)
+    scatter!(ax, [xd], [0.0]; color=:white, strokecolor=:black, strokewidth=2, markersize=15)
+    text!(ax, xd, -0.2; text="double root:\nmissed", align=(:center, :top), fontsize=18)
     text!(ax, -1.95, 1.75; text="shaded: sign change", fontsize=18)
     ylims!(ax, -1.9, 2.2)
     # (c) one equation in two parameters: computed with the package

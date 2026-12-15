@@ -112,3 +112,10 @@ Manuscript: `manuscript/main.tex`, 56 pages in the review layout (1.5 line spaci
 - New §6.4 (Eqs. 14–15, Table 4, Fig. 10; results R37): which axes an n-cube is halved along, at no additional evaluation. Matching edits: abstract (249 words), Table 1, §1, §2.2, recommended procedure, conclusions, version statements (§6.4 was computed with 1.3.0, everything else with 1.0.0 and halving along all axes). New reference: Kearfott and Novoa 1990 (maximal-smear rule), checked against Crossref.
 - Length: 63 pages (59 before), supplement 29; no undefined reference.
 - Not done: `main_3p.pdf` is still the version of the first rewrite.
+
+**2026-12-15 — author's handwritten comments before Section 3**
+- All comments on the abstract, §1 and §2 (PDF of 2026-12-09) are worked in. Changed text is blue through `\rev{...}` in `main.tex`; for the final version redefine it as `\newcommand{\rev}[1]{#1}`. Deleted text leaves no mark.
+- Fig. 1b has a double root that the mesh misses; Fig. 2a shows the 25 points of the initial grid (axes widened to the whole box).
+- "Four times more" was the number of function evaluations, not the bookkeeping. Removed from the abstract; §6 (introduction), §6.4 and the conclusions now separate equal error (0.76-1.01 times the cheapest uniform level, chosen axes) from equal tolerance (about 2 times on curves, at most 3.9; up to 4.4 on the sphere), from `benchmarks/results/directional.csv`.
+- MDBM.jl v0.2.2 is called the legacy code everywhere; its neighbour check after every step was an option.
+- Open: comments from Section 3 on; `main_3p.pdf` is not rebuilt.

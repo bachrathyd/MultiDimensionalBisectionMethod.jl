@@ -920,3 +920,25 @@ Script `paper/figures/src/explain_figures.jl` (`fig_dcurves`). Equations (B.1), 
 - Per-parameter tolerance `abstol = (2e-3, 2e-3, 5e-4)`: 1 661 n-cubes, 18 993 evaluations.
 - Stable region by semi-discretization (constraint-only, mesh 0.25, `abstol = 2e-3`): distance of its boundary points off the gain limit from the computed Hopf + fold curves: r = 24: max 9.7·10⁻³, mean 2.3·10⁻³ (728 n-cubes, 1 111 points); r = 48: 4.0·10⁻³ / 8.8·10⁻⁴ (719, 1 099); r = 96: 3.5·10⁻³ / 5.0·10⁻⁴; r = 192: 3.5·10⁻³ / 4.1·10⁻⁴. Points nearest to the fold line (b from −0.016 to 0.156): max distance 2.6·10⁻³ for r = 24, 48, 192 and 2.9·10⁻³ for r = 96, independent of r (zeroth-order semi-discretization keeps the multiplier 1 exactly at δ = b; only the two bisection tolerances remain).
 - The D-curve benchmark of Tables 2–4 and Fig. 9f is unchanged (ω ∈ [0.0625, 2.5625]); Table 2 now gives its box explicitly. `main.pdf` 59 pages, `main_extra.pdf` 29.
+
+## R37. Halving only the axes that need it (package version 1.3.0)
+
+Script `paper/benchmarks/directional.jl`, output `results/directional.csv`, figure `fig_directional` (`paper/figures/src/results_figures.jl`). Needs the package from `main` (version 1.3.0), not the copy on this branch. Settings: `refinementratio = 0.5`, `selection = :count`, `jumpcheck = 0`, `directions = :all` or `:auto`; the six problems of `review1.jl` and three curves with strongly direction-dependent resolution.
+
+| Problem | tolerance | evaluations `:auto` | error / tol | `:all`, same error | uniform, same error | uniform / `:auto` |
+|---|---|---|---|---|---|---|
+| peak | 1e-5 | 3 415 | 1.03 | 13 000 | 33 700 | 9.9 |
+| needle | 1e-3 | 31 143 | 0.52 | 60 800 | 104 000 | 3.3 |
+| circle | 1e-5 | 10 505 | 0.19 | 10 405 | 10 405 | 1.0 |
+| sphere | 1e-3 | 70 823 | 0.25 | 71 165 | 70 823 | 1.0 |
+| ring | 1e-4 | 24 427 | 0.15 | 24 401 | 24 401 | 1.0 |
+| D-curves | 1e-4 | 24 839 | 0.59 | 94 900 | 87 200 | 3.5 |
+| ellipse 1 × 0.04 | 1e-5 | 2 990 | 0.98 | 26 800 | 63 300 | 21 |
+| cusps | 1e-4 | 4 640 | 0.88 | 18 200 | 167 000 | 36 |
+| y = sin(1/x) | 1e-5 | 3 595 | 0.97 | 80 500 | 782 000 | 217 |
+
+- Evaluations at the same error are interpolated between consecutive runs in the log–log plot.
+- To the same *tolerance* `:auto` can be more expensive where the curvature is uniform: sphere at 1e-4 1 175 435 against 289 975 evaluations (error 0.15 against 0.62 of the tolerance).
+- At coarse tolerances the gain is smaller (needle 1.2–2.8 for tolerances above 5e-3).
+- sin(1/x) at 1e-4: 9 points above the tolerance, up to 59 times; none at 3.2e-5.
+- Run time, one thread: 1.3–2.6 µs per evaluation with `:auto`, 1.0–3.1 µs with `:all`; at most about 1 µs more on the same problem.

@@ -107,3 +107,8 @@ Manuscript: `manuscript/main.tex`, 56 pages in the review layout (1.5 line spaci
 - Moved to the supplement: the listings of Appendix A except a 15-line quick start, counts of dropped n-cubes (n = 5, 6), set-up and secondary numbers of the constraint tests, safeguard percentages, number-type timings, counts of the §2.4 examples and of the noise test, the order-2 example on the skew curve, predictive refinement, details of the curved form, secondary numbers of Appendix B.
 - Length: 58 pages (56 before), supplement 29 (28); abstract 250 words; no undefined reference. The requested derivations add more than was moved.
 - Not done (decisions of the author): comparison with other software; time-periodic example with an expensive function; reduction to 25–30 pages; title; cause of the excess for two equations; timings as median and spread; two-sided distances for all problems. To re-check after the merging step is committed: the "15 polylines instead of 6" remark of Appendix B.
+
+**2026-12-15 — halving only the axes that need it**
+- New §6.4 (Eqs. 14–15, Table 4, Fig. 10; results R37): which axes an n-cube is halved along, at no additional evaluation. Matching edits: abstract (249 words), Table 1, §1, §2.2, recommended procedure, conclusions, version statements (§6.4 was computed with 1.3.0, everything else with 1.0.0 and halving along all axes). New reference: Kearfott and Novoa 1990 (maximal-smear rule), checked against Crossref.
+- Length: 63 pages (59 before), supplement 29; no undefined reference.
+- Not done: `main_3p.pdf` is still the version of the first rewrite.

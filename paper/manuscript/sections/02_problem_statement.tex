@@ -55,7 +55,7 @@ The algorithm starts from the cells of the initial mesh and repeats three steps:
 \begin{enumerate}
   \item $\vc$ and $\vf$ are computed at those corners of the current n-cubes where they are not yet stored;
   \item the bracketing n-cubes are selected, each with one interpolated point of the solution and the fitted gradients (Section~\ref{sec:interp});
-  \item the bracketing n-cubes are halved in every direction: all of them in the uniform refinement of \cite{Bachrathy2012}, only those with a large estimated error in the adaptive refinement (Section~\ref{sec:adaptive}).
+  \item the bracketing n-cubes are halved in every direction: all of them in the uniform refinement of \cite{Bachrathy2012}, only those with a large estimated error in the adaptive refinement (Section~\ref{sec:adaptive}), where the directions can also be chosen for each n-cube (Section~\ref{sec:adaptive_directional}).
 \end{enumerate}
 The neighbours of the bracketing n-cubes are tested for pieces that the selection dropped at a coarse level (Section~\ref{sec:neighbours}), and finally the solution is reconstructed inside the n-cubes as line segments or simplices (Section~\ref{sec:reconstruction}); Fig.~\ref{fig:flow} shows the result of two refinements.
 

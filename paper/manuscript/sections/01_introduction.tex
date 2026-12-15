@@ -26,7 +26,7 @@ The method has been developed further in MATLAB and Julia implementations since 
     Selection & sign change & sign change; linear fit with $p=20$, $\tol=0.5$ & formulas of the fit, the point and the acceptance region; limit of $\tol$ and its dependence on $\npar$; order 2 \\
     Neighbour check & once, at the end & once, at the end & three candidate sets; after every step; mixed sizes; periodic parameters \\
     Constraints & -- & constraint functions fitted with the equations & closest feasible point with an active set, any number; ordered evaluation; regions without an equation \\
-    Refinement & uniform & uniform; to a tolerance by the distance of the parent's point (indicator (b) of Section~\ref{sec:adaptive_indicators}), no safeguard & parent--child model indicator, conditioning for $\neqn\ge2$, tolerance per parameter, inherited error, level grading; measured against uniform refinement \\
+    Refinement & uniform & uniform; to a tolerance by the distance of the parent's point (indicator (b) of Section~\ref{sec:adaptive_indicators}), no safeguard & parent--child model indicator, conditioning for $\neqn\ge2$, tolerance per parameter, inherited error, level grading; axes to halve chosen for each cell; measured against uniform refinement \\
     Connection & -- & points of neighbouring cells joined; paths inside the cells for curves & reconstruction inside the cells in any dimension, mixed sizes, cut at the constraints, corrected points \\
     Stored side data & -- & -- & evaluated on the feasible points only \\
     \bottomrule
@@ -52,6 +52,6 @@ A time-periodic system changes only the function that is called (the monodromy m
 Nothing is guaranteed in the sense of interval methods: the result depends on what the initial mesh resolves, and Section~\ref{sec:problem_limits} lists the cases in which a part of the solution is missed.
 
 Sections~\ref{sec:problem}--\ref{sec:constraints} describe the method with uniform refinement: the basic idea, the interpolation inside a cell, the neighbour check and the constraints; every part is first explained on a figure, and the formulas follow in the general form.
-The main new result is the adaptive refinement with cells of mixed size (Section~\ref{sec:adaptive}).
+The main new result is the adaptive refinement with cells of mixed size and shape (Section~\ref{sec:adaptive}).
 Section~\ref{sec:reconstruction} turns the cells into line segments and triangles, Section~\ref{sec:regions} treats regions bounded by constraints and data stored along with the solution, and Section~\ref{sec:implementation} the open-source Julia package and its cost.
 A supplementary document contains derivations and secondary results; the paper does not rely on it.

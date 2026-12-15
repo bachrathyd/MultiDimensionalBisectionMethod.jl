@@ -6,6 +6,7 @@ In the adaptive refinement only those bracketing n-cubes are halved in which the
 The estimate has to come from data that the method has anyway, because every additional function value is as expensive as a refinement.
 It is an error \emph{indicator}: a heuristic that is calibrated on test problems, not a bound.
 Two results of Section~\ref{sec:adaptive_results} are stated in advance: the adaptive refinement saves evaluations only where the curvature of the solution is non-uniform, and can cost up to four times more than the uniform one where it is uniform; and for two equations the largest error was up to 1.9 times the tolerance.
+The savings become much larger if an n-cube is halved only along the axes that reduce its error (Section~\ref{sec:adaptive_directional}).
 
 \subsection{Error indicators}
 \label{sec:adaptive_indicators}
@@ -172,5 +173,83 @@ The function values are cheap in these tests; the comparison is in evaluations, 
 (i)~The initial mesh is set by the smallest feature that must not be missed, not by the accuracy: it has to separate neighbouring branches and give every closed component an n-cube with a sign change; if halving it changes the number of branches, it was too coarse.
 (ii)~A few uniform steps come first, then a tolerance: one number if the parameters have the same unit and a similar range, one per parameter otherwise, and not below the noise band of the function or the error of the model behind it (\ref{sec:app_dcurves}).
 (iii)~The selection by count with $\rho=\tfrac12$, used for all results here, refines the worst half first in more and smaller steps; the default $\rho=1$ takes fewer steps.
-(iv)~Where the solution is curved uniformly, uniform refinement is as good or better.
+(iv)~Where the solution is curved uniformly, uniform refinement is as good or better; everywhere else the axes should be chosen for each n-cube (Section~\ref{sec:adaptive_directional}).
 (v)~Without gradients the result is checked by the indicators that the package returns and by a second run with half the tolerance; the distance by which the points move estimates the error of the first run (the usual check, not evaluated here).
+
+\subsection{Halving only the axes that need it}
+\label{sec:adaptive_directional}
+
+So far an n-cube that is refined is halved along every axis.
+This is wasteful where the solution needs a finer step in one parameter only: the curve $y=\sin(1/x)$ oscillates faster and faster towards $x=0$, so $x$ has to be resolved ever more finely, while the step needed in $y$ stays the same (Fig.~\ref{fig:directional}a).
+The stored values also show \emph{which} axes reduce the error.
+
+\paragraph{Error per axis}
+In the local coordinates of an n-cube a smooth equation is, to second order and with the mean $\fbar$ of the corner values,
+\begin{equation}
+  f \approx \fbar+\sum_j g_j\xi_j+\tfrac12\sum_j\delta_j\,(\xi_j^2-1)+\sum_{j<l}t_{jl}\,\xi_j\xi_l .
+  \label{eq:dir_model}
+\end{equation}
+The method keeps the linear part; the neglected terms, divided by the norm of the gradient, bound the displacement $\eta$ of the zero set to leading order, and a halving along axis $j$, which divides $\delta_j$ by 4 and $t_{jl}$ by 2, removes the part $\Delta\eta_j$ of it:
+\begin{equation}
+  \eta=\frac{\tfrac12\sum_j\abs{\delta_j}+\sum_{j<l}\abs{t_{jl}}}{\norm{\nabla_{\vx}f}_2} ,
+  \qquad
+  \Delta\eta_j=\frac{\tfrac38\abs{\delta_j}+\tfrac12\sum_{l\ne j}\abs{t_{jl}}}{\norm{\nabla_{\vx}f}_2} .
+  \label{eq:dir_gain}
+\end{equation}
+An n-cube with $\eta\ge\eta_{\mathrm{abs}}$ is halved along every axis with $\Delta\eta_j\ge\tfrac12\max_l\Delta\eta_l$; changing the factor $\tfrac12$ between 0.3 and 0.7 changed the number of evaluations by at most 30\,\% in the tests.
+For several equations the numerators take the place of the $d_i\norm{\nabla_{\vx}f_i}_2$ in Eq.~\eqref{eq:err_model}, without its factor $\tfrac14$.
+
+No function value is added.
+The $t_{jl}$ follow from the corner values.
+The $\delta_j$ are second differences over the two halves of the parent, measured when axis $j$ is halved and divided by 4 for the children; along an axis that was not halved the value of the parent remains valid.
+The inherited error is applied to every $\delta_j$ separately.
+The n-cubes of the initial mesh are halved along all axes once, and an n-cube found by the neighbour check takes over the $\delta_j$ of the n-cube next to it, or larger ones where the stored values around it show them.
+The n-cubes then have different shapes; they are the leaves of a tree of splits that fills the box without overlap, in which the neighbour check and the reconstruction find what lies on the other side of a face.
+A common face is divided along each axis as finely as the finer of its two sides, so the reconstruction has no gaps, and the level grading is not needed.
+Interval methods make a similar choice, the variable to bisect, from bounds of the derivatives (the maximal-smear rule \cite{Kearfott1990}); here it is made from stored values and can select several axes.
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=\linewidth]{../figures/out/fig_directional.png}
+  \caption{Halving along every axis and only along the axes that need it. (a), (b) N-cubes and reconstruction of $y=\sin(1/x)$, enlarged at small $x$, tolerances $10^{-4}$ in $x$ and $10^{-2}$ in $y$. (c), (d) Largest error against the number of function evaluations for $y=\sin(1/x)$ and for the D-curves.}
+  \label{fig:directional}
+\end{figure}
+
+\begin{table}[tb]
+  \centering
+  \linespread{1}\footnotesize
+  \caption{Adaptive refinement along the axes chosen for each n-cube: evaluations, largest error as a multiple of the tolerance, and the evaluations that the adaptive refinement along all axes and the uniform refinement need for the same error (interpolated between the runs in the log--log plot). First six rows: problems of Table~\ref{tab:problems}. Thin ellipse: half axes 1 and 0.04; cusps: $|x|^{1/2}+|y|^{1/2}=1$, both with mesh 0.25 on $[-1.5,1.5]^2$ and the centre shifted by $(0.0123,\,0.0071)$; last curve: $x\in[0.05,1]$, mesh $0.05\times0.1$.}
+  \label{tab:directional}
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabular}{@{}llrcrrr@{}}
+    \toprule
+            &                       & \multicolumn{2}{c}{chosen axes} & all axes & uniform & uniform$/$ \\
+    \cmidrule(lr){3-4}
+    Problem & $\eta_{\mathrm{abs}}$ & evaluations & error$/\eta_{\mathrm{abs}}$ & evaluations & evaluations & chosen axes \\
+    \midrule
+    peak          & $10^{-5}$ & 3\,415  & 1.03 & 13\,000 & 33\,700 & 9.9 \\
+    needle        & $10^{-3}$ & 31\,143 & 0.52 & 60\,800 & 104\,000 & 3.3 \\
+    circle        & $10^{-5}$ & 10\,505 & 0.19 & 10\,405 & 10\,405 & 1.0 \\
+    sphere        & $10^{-3}$ & 70\,823 & 0.25 & 71\,165 & 70\,823 & 1.0 \\
+    ring          & $10^{-4}$ & 24\,427 & 0.15 & 24\,401 & 24\,401 & 1.0 \\
+    D-curves      & $10^{-4}$ & 24\,839 & 0.59 & 94\,900 & 87\,200 & 3.5 \\
+    \addlinespace
+    thin ellipse  & $10^{-5}$ & 2\,990  & 0.98 & 26\,800 & 63\,300 & 21 \\
+    cusps         & $10^{-4}$ & 4\,640  & 0.88 & 18\,200 & 167\,000 & 36 \\
+    $y=\sin(1/x)$ & $10^{-5}$ & 3\,595  & 0.97 & 80\,500 & 782\,000 & 217 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Results}
+Table~\ref{tab:directional} and Fig.~\ref{fig:directional}c,\,d compare the three refinements at equal error (settings of Section~\ref{sec:adaptive_results}, jump test off).
+At the tolerances of the table the gain over the uniform refinement is 3--10 on the peak, the needle and the D-curves, where halving along all axes gives 0.9--2.6, and 20 to more than 200 where the solution bends in one direction at a time; compared with halving along all axes it is 2--22.
+On the circle, the sphere and the ring all directions are alike, and nothing is gained.
+There the estimate~\eqref{eq:dir_gain} is cautious, because the terms are added with their absolute values: the error is 0.1--0.7 times the tolerance, and the run can end one level finer than necessary, which costs about four times more evaluations on a surface than halving along all axes to the same tolerance.
+A curve along the diagonal of the box costs about 20\,\% more.
+For the D-curves the error is below the tolerance for every $\eta_{\mathrm{abs}}\le10^{-2}$ (0.59--0.99 times), without the excess of up to 1.9 times reported above.
+At the cusps, where Eq.~\eqref{eq:dir_model} does not hold, the error is 0.75--2.3 times the tolerance for $\eta_{\mathrm{abs}}\le3.2\cdot10^{-4}$.
+As before, a tolerance is not met where the n-cubes do not resolve the curve yet: for $y=\sin(1/x)$ nine points are up to 59 times off at $\eta_{\mathrm{abs}}=10^{-4}$, none at $3.2\cdot10^{-5}$.
+The choice of the axes adds at most about one microsecond per evaluation.
+It is the default of adaptive runs since version 1.3.0 of the package; halving along all axes, or along axes given by the user, remain as options.
+All other adaptive results of this paper were computed with halving along all axes.

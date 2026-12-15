@@ -305,7 +305,33 @@ function fig_workprecision()
     savefig("fig_workprecision", fig)
 end
 
-const ALL = (; fig_method_circle, fig_adaptive_curve, fig_cost_error, fig_indicators, fig_surface, fig_constraints, fig_branch_codim2, fig_neighbourgraph, fig_prediction, fig_orders, fig_workprecision)
+# paper/benchmarks/directional.jl first
+function fig_directional()
+    raw = readdlm(joinpath(RES, "directional.csv"), ','; skipstart=1)
+    logticks(r) = (10.0 .^ r, [rich("10", superscript(string(e))) for e in r])
+    fig = Figure(size=(1200, 860))
+    box = (:x => 0.05:0.05:1, :y => -1.55:0.1:1.55)
+    for (k, (d, name)) in enumerate(((:all, "(a) every axis"), (:auto, "(b) chosen axes")))
+        m = adaptive((x, y) -> y - sin(1 / x), box, (1e-4, 1e-2); directions=d)
+        ax = Axis(fig[1, k]; limits=(0.05, 0.12, -1.15, 1.15), xlabel="x [–]", ylabel=k == 1 ? "y [–]" : "",
+            title="$name: $(length(m.fcache)) evaluations", titlesize=19)
+        xo, yo = MDBM.cubeoutlines(m)
+        lines!(ax, xo, yo; color=:gray, linewidth=0.6)
+        MDBM.mdbmplot!(ax, MDBM.reconstruct(m); color=:crimson, linewidth=2.5)
+    end
+    for (k, (name, title, xr, yr)) in enumerate((("chirp", "(c) y = sin(1/x)", 2:6, -8:2:0), ("dcurves", "(d) D-curves, 2 eq. in 3 par.", 3:6, -6:1:0)))
+        ax = Axis(fig[2, k]; xscale=log10, yscale=log10, xlabel="evaluations [–]", ylabel=k == 1 ? "largest error [–]" : "", title=title, titlesize=19,
+            xticks=logticks(xr), yticks=logticks(yr))
+        for (mode, col, mk, lab) in (("uniform", :black, :circle, "uniform"), ("all", :crimson, :utriangle, "adaptive, every axis"), ("auto", :royalblue, :rect, "adaptive, chosen axes"))
+            rows = [i for i in axes(raw, 1) if raw[i, 1] == name && raw[i, 2] == mode]
+            scatterlines!(ax, Float64.(raw[rows, 5]), Float64.(raw[rows, 6]); color=col, marker=mk, label=lab, markersize=11)
+        end
+        k == 1 && axislegend(ax; position=:lb, framevisible=false, labelsize=18)
+    end
+    savefig("fig_directional", fig)
+end
+
+const ALL = (; fig_directional, fig_method_circle, fig_adaptive_curve, fig_cost_error, fig_indicators, fig_surface, fig_constraints, fig_branch_codim2, fig_neighbourgraph, fig_prediction, fig_orders, fig_workprecision)
 for name in (isempty(ARGS) ? keys(ALL) : Symbol.(ARGS))
     r = ALL[name]()
     r === nothing || r isa Bool || println(name, " => ", r)

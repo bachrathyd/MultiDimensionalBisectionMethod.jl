@@ -36,17 +36,6 @@ function shifted(m::MDBMCore{N}, nc::NCube{N}, offset::NTuple{N,Int}) where {N}
     return NCube{N}(cor, nc.level)
 end
 
-"The region of `nc` already belongs to a coarser cube of the current set."
-function coveredbycoarser(active::Set{NCube{N}}, nc::NCube{N}) where {N}
-    k = 1
-    while true
-        a = ancestor(nc, k)
-        a === nothing && return false
-        a in active && return true
-        k += 1
-    end
-end
-
 """
     checkneighbour!(mdbm; neighbourmode = :signchange, maxiteration = 0, jumpcheck = 0, kwargs...)
 
@@ -61,6 +50,10 @@ cubes are examined front by front until no new bracketing cube is found (or
 
 With `jumpcheck = k > 0` the n-cubes that [`jumpcubes`](@ref) flags (with `levels = k`) do not
 start a search: a frozen false branch is not extended by n-cubes without history.
+
+A neighbour is examined with the size of the cube from which it is reached, or the part of it that
+was not examined before where the cubes have different shapes. With `directional = true` (see
+[`FitOptions`](@ref)) it takes over the error estimate along the axes from that cube.
 
 Returns the number of cubes added. Other keywords: see [`FitOptions`](@ref).
 # Examples
@@ -82,66 +75,90 @@ function checkneighbour!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, opt::FitOptions; nei
     jumpcheck >= 0 || throw(ArgumentError("jumpcheck must be ≥ 0, got $jumpcheck"))
     core = m.core
     seeds = copy(core.fitted)
-    active = Set(core.ncubes[seeds])    # n-cubes that have not been evaluated yet do not block the search
     if jumpcheck > 0 && Nf > 0
         Threads.@threads for i in eachindex(seeds)
             @inbounds seeds[i] && isjump(core, i, jumpcheck) && (seeds[i] = false)
         end
     end
-    front = core.ncubes[seeds]
-    occupied = Set{NCube{N}}()          # every ancestor of a current cube
-    addancestors!(occupied, front)
-    blank = blankdata(core)
+    front, frontdata = core.ncubes[seeds], core.data[seeds]
+    # n-cubes that wait for their evaluation: one that is reached by the search is evaluated here
+    waiting = Dict{NCube{N},Int}(core.ncubes[i] => i for i in eachindex(core.fitted) if !core.fitted[i])
+    taken = Int[]
+    active = Set{NCube{N}}()
     added = 0
     it = 0
     while !isempty(front) && (maxiteration == 0 || it < maxiteration)
         it += 1
-        cands = neighbourcandidates(core, front, active, occupied, neighbourmode)
+        cands, parents = neighbourcandidates(core, front, frontdata, active, waiting, taken, neighbourmode, opt.directional)
         isempty(cands) && break
-        outc, outd = stage!(m, cands, fill(blank, length(cands)), opt, :neighbour)
+        outc, outd = stage!(m, cands, parents, opt, :neighbour)
         appendcubes!(core, outc, outd)
-        union!(active, outc)
-        addancestors!(occupied, outc)
+        isempty(active) || union!(active, outc)
         added += length(outc)
-        front = outc
+        front, frontdata = outc, outd
+    end
+    if !isempty(taken)
+        sort!(taken)
+        deleteat!(core.ncubes, taken)
+        deleteat!(core.data, taken)
+        deleteat!(core.fitted, taken)
     end
     return added
 end
 
-function addancestors!(occupied::Set{NCube{N}}, cubes) where {N}
-    for nc in cubes
-        k = 1
-        while true
-            a = ancestor(nc, k)
-            (a === nothing || a in occupied) && break
-            push!(occupied, a)
-            k += 1
-        end
-    end
-    return occupied
-end
-
-"Unexamined neighbours of the cubes in `front` that neither lie in a coarser cube nor contain a finer one."
-function neighbourcandidates(core::MDBMCore{N}, front::Vector{NCube{N}}, active::Set{NCube{N}}, occupied::Set{NCube{N}},
-    mode::Symbol) where {N}
+"""
+Parts of the neighbours of the cubes in `front` that were not examined yet, and their data before
+the fit. `active` (the set of the current n-cubes) is filled when it is needed for the first time.
+"""
+function neighbourcandidates(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, front::Vector{NCube{N}}, frontdata::Vector{CubeData{N,Nfc,FT,NL}},
+    active::Set{NCube{N}}, waiting::Dict{NCube{N},Int}, taken::Vector{Int}, mode::Symbol, directional::Bool) where {N,Nf,Nc,Nfc,NL,FT}
     cands = NCube{N}[]
+    parents = CubeData{N,Nfc,FT,NL}[]
     seen = Set{NCube{N}}()
-    function consider(nb)
-        (nb === nothing || nb in core.visited || nb in seen || nb in occupied || coveredbycoarser(active, nb)) && return
-        push!(seen, nb)
-        push!(cands, nb)
+    found = NCube{N}[]
+    blank = blankdata(core)
+    function consider(i, off)
+        nc = front[i]
+        nb = shifted(core, nc, off)
+        (nb === nothing || nb in core.visited || nb in seen) && return
+        # the leaves of the tree that touch the cube inside the shifted cube
+        s = cubesize(nb)
+        lo = ntuple(d -> off[d] < 0 ? nb.corner[d] + s[d] - 1 : nb.corner[d], Val(N))
+        hi = ntuple(d -> off[d] > 0 ? nb.corner[d] + 1 : nb.corner[d] + s[d], Val(N))
+        for leaf in leavesin!(empty!(found), core.splits, rootcube(nb.corner), lo, hi)
+            leaf in seen && continue
+            if !isempty(waiting) && (w = pop!(waiting, leaf, 0)) != 0
+                push!(taken, w)
+                push!(seen, leaf)
+                push!(cands, leaf)
+                push!(parents, core.data[w])
+                continue
+            end
+            target = NCube{N}(ntuple(d -> max(leaf.corner[d], nb.corner[d]), Val(N)), ntuple(d -> max(leaf.level[d], nb.level[d]), Val(N)))
+            if leaf in core.visited
+                target == leaf && continue                # examined: a current n-cube or a rejected one
+                isempty(active) && union!(active, @view core.ncubes[core.fitted])
+                leaf in active && continue                # the neighbour is a larger current n-cube
+            end
+            origin = target == leaf ? originof(core.splits, leaf) : carve!(core.splits, leaf, target, originof(core.splits, leaf))
+            push!(seen, target)
+            push!(cands, target)
+            dd = directional ? frontdata[i].dd : blank.dd
+            push!(parents, CubeData{N,Nfc,FT,NL}(blank.p, blank.fbar, blank.g, blank.active, blank.parent, blank.pfbar, blank.pg, blank.perr,
+                blank.err, blank.rng, blank.trng, dd, blank.axes, origin))
+        end
         return
     end
     if mode === :all
         offsets = [Tuple(I) .- 2 for I in CartesianIndices(ntuple(_ -> 3, Val(N))) if any(!=(2), Tuple(I))]
-        for nc in front, off in offsets
-            consider(shifted(core, nc, off))
+        for i in eachindex(front), off in offsets
+            consider(i, off)
         end
     else
-        for nc in front, d in 1:N, upper in (false, true)
-            mode === :signchange && !facesignchange(core, nc, d, upper) && continue
-            consider(shifted(core, nc, ntuple(k -> k == d ? (upper ? 1 : -1) : 0, Val(N))))
+        for i in eachindex(front), d in 1:N, upper in (false, true)
+            mode === :signchange && !facesignchange(core, front[i], d, upper) && continue
+            consider(i, ntuple(k -> k == d ? (upper ? 1 : -1) : 0, Val(N)))
         end
     end
-    return cands
+    return cands, parents
 end

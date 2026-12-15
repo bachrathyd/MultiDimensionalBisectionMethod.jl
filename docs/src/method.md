@@ -17,8 +17,9 @@ CairoMakie.activate!(type = "png")
    equation by least squares. The n-cube *brackets* the solution, and is kept, if the solution
    set of the fitted model passes through it or close to it; its **point** is the point of that
    set closest to the centre of the n-cube. The others are dropped and never looked at again.
-3. **Refine.** The kept n-cubes are halved in every direction (all of them, or those with the
-   largest estimated error), and the step is repeated on the children.
+3. **Refine.** The kept n-cubes are halved, and the step is repeated on the children: all of them in
+   every direction, or, with a tolerance, those with the largest estimated error in the directions that
+   reduce it.
 
 After the last step the **neighbour check** examines the neighbours of the kept n-cubes, and
 their neighbours, until nothing new is found: parts of the solution that the coarse levels
@@ -71,7 +72,9 @@ cube size).
 When an n-cube is halved, each child gets its own fitted model. The difference between the
 parent's model and the child's, expressed as a distance, estimates the error that the split
 removed; a quarter of it estimates the error that is left. Children whose estimate is above
-the tolerance are split again. Neighbouring n-cubes are kept within a factor of two in size.
+the tolerance are split again. By default the error is estimated for every axis from the second differences of
+the known values, and an n-cube is halved only along the axes that reduce it; see
+[Halving only the axes that need it](@ref).
 
 ## Reconstruction
 
@@ -79,7 +82,7 @@ The points of the n-cubes are not connected directly. Instead, inside each n-cub
 solution of the multilinear interpolant is located on the edges (or faces) of the n-cube, and
 these points are joined into segments, triangles or higher simplices. A point on a shared face
 is computed once and used by both neighbours, so the pieces fit without gaps — also between
-n-cubes of different size.
+n-cubes of different size and shape.
 
 ## Storage
 

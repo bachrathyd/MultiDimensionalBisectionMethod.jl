@@ -77,12 +77,19 @@ struct CubeData{N,Nfc,FT,NL}
     rng::SVector{Nfc,FT}
     "the same without the most extreme corner (two or more parameters)"
     trng::SVector{Nfc,FT}
+    "expected |second difference| of the values along each axis of this n-cube (before the fit: of the parent; Inf: not known)"
+    dd::SMatrix{N,Nfc,FT,NL}
+    "axes that `directions = :auto` halves next (bit mask)"
+    axes::UInt16
+    "axes whose halving created this n-cube (bit mask; 0: initial grid)"
+    origin::UInt16
 end
 function blankdata(::Val{N}, ::Val{Nfc}, ::Type{FT}) where {N,Nfc,FT}
     nanv = SVector{N,FT}(ntuple(_ -> FT(NaN), Val(N)))
     nanf = SVector{Nfc,FT}(ntuple(_ -> FT(NaN), Val(Nfc)))
     z = zero(SMatrix{N,Nfc,FT,N * Nfc})
-    CubeData{N,Nfc,FT,N * Nfc}(zero(SVector{N,FT}), nanf, z, zero(SVector{Nfc,Bool}), nanv, nanf, z, FT(NaN), FT(NaN), nanf, nanf)
+    CubeData{N,Nfc,FT,N * Nfc}(zero(SVector{N,FT}), nanf, z, zero(SVector{Nfc,Bool}), nanv, nanf, z, FT(NaN), FT(NaN), nanf, nanf,
+        SMatrix{N,Nfc,FT}(ntuple(_ -> FT(Inf), Val(N * Nfc))), UInt16((1 << N) - 1), UInt16(0))
 end
 
 "Summary of one refinement step of `solve!` (step 0: the initial grid)."
@@ -123,6 +130,8 @@ struct MDBMCore{N,Nf,Nc,Nfc,NL,FT,AX}
     steps::Vector{StepSummary}
     "corner-value ranges (full, trimmed) of the n-cubes that have been split, for the jump test"
     ranges::Dict{NCube{N},Tuple{SVector{Nfc,FT},SVector{Nfc,FT}}}
+    "the tree of the splits: n-cube -> (halved axes, axes whose halving created it), see tree.jl"
+    splits::Dict{NCube{N},Tuple{UInt16,UInt16}}
     "evaluations of `f` or `c` that threw an error (stored as NaN): count, and the first (function, point, exception)"
     failures::Base.RefValue{Int}
     firstfailure::Vector{Any}
@@ -263,7 +272,7 @@ function MDBMCore(::Val{N}, ::Val{nf}, ::Val{nc}, ::Type{FT}, ax, level_f, level
     MDBMCore{N,nf,nc,nfc,N * nfc,FT,typeof(ax)}(ax,
         Dict{PointKey{N},SVector{nf,FT}}(), Dict{PointKey{N},SVector{nc,FT}}(),
         initial, fill(blank, length(initial)), fill(false, length(initial)), Set{NCube{N}}(), fl, cl, StepLog[], StepSummary[],
-        Dict{NCube{N},Tuple{SVector{nfc,FT},SVector{nfc,FT}}}(), Ref(0), Any[])
+        Dict{NCube{N},Tuple{SVector{nfc,FT},SVector{nfc,FT}}}(), Dict{NCube{N},Tuple{UInt16,UInt16}}(), Ref(0), Any[])
 end
 
 """
@@ -281,7 +290,7 @@ p1 = solve!(recreate(p4; contour_level_f = 1.0), 4)     # the stored values are 
 function recreate(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}; contour_level_f=nothing, contour_level_c=nothing) where {N,Nf,Nc,Nfc,NL,FT}
     fresh = MDBMCore(Val(N), Val(Nf), Val(Nc), FT, m.axes, contour_level_f, contour_level_c)
     core = typeof(m.core)(m.axes, m.fcache, m.ccache, fresh.ncubes, fresh.data, fresh.fitted,
-        fresh.visited, fresh.flevel, fresh.clevel, StepLog[], StepSummary[], fresh.ranges, m.core.failures, m.core.firstfailure)
+        fresh.visited, fresh.flevel, fresh.clevel, StepLog[], StepSummary[], fresh.ranges, fresh.splits, m.core.failures, m.core.firstfailure)
     return MDBMProblem(m.f, m.c, m.fvec, m.cgroups, m.sidedata, m.sidecache, core)
 end
 
@@ -380,6 +389,11 @@ function axesextend!(m::MDBMProblem{N}, axis; prepend=(), append=(), initialcube
         empty!(core.ranges)
         for (nc, r) in oldr
             core.ranges[NCube{N}(sh(nc.corner), nc.level)] = r
+        end
+        olds = collect(core.splits)
+        empty!(core.splits)
+        for (nc, s) in olds
+            core.splits[NCube{N}(sh(nc.corner), nc.level)] = s
         end
     end
     empty!(ax.ticks)

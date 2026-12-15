@@ -92,8 +92,10 @@ MDBM.checkneighbour!(m)                        # look for parts lost on the way
 length(m.ncubes)
 ```
 
-`refine!(m; directions = [1])` halves along the first parameter only, which is useful when one
-parameter needs more resolution than the others.
+`refine!(m; directions = [1])` or `directions = [:x]` halves along the first parameter only.
+`refine!(m; directions = :auto, abstol = 1e-3)` with `interpolate!(m; directional = true)` and
+`checkneighbour!(m; directional = true)` chooses the axes for every n-cube, as `solve!` does with a
+tolerance; see [Halving only the axes that need it](@ref).
 
 ## The neighbour check
 

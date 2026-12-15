@@ -25,18 +25,12 @@ Base.:(==)(a::Face{N}, b::Face{N}) where {N} = a.corner == b.corner && a.level =
     cor = upper ? Base.setindex(F.corner, F.corner[d] + (UNIT >> F.level[d]), d) : F.corner
     return Face{N}(cor, Base.setindex(F.level, Int8(0), d), F.free & ~(UInt16(1) << (d - 1)))
 end
-"Child `b` of a face: the half-size face at the corner selected by the bits of `b` (free axes only)."
-@inline function childface(F::Face{N}, b::Int) where {N}
-    cor = ntuple(d -> F.corner[d] + (isfree(F, d) && ((b >> (d - 1)) & 1) == 1 ? (UNIT >> (F.level[d] + 1)) : Int64(0)), Val(N))
-    lev = ntuple(d -> isfree(F, d) ? Int8(F.level[d] + 1) : Int8(0), Val(N))
-    return Face{N}(cor, lev, F.free)
-end
 @inline facecorner(F::Face{N}, b::Int) where {N} =
     ntuple(d -> F.corner[d] + (((b >> (d - 1)) & 1) == 1 ? (UNIT >> F.level[d]) : Int64(0)), Val(N))
 
-struct ReconstructionBuilder{N,D1,Nf,Nc,FT}
+mutable struct ReconstructionBuilder{N,D1,Nf,Nc,FT}
     tiny::SVector{Nf,FT}
-    mixed::Bool                               # n-cubes of different sizes are present
+    mixed::Bool                               # the current n-cube has a finer neighbour: its faces may be divided
     vface::Vector{Face{N}}                    # face on which a vertex lies
     cache::Dict{Face{N},Int}                  # face -> vertex index (0: no point)
     u::Vector{SVector{N,Float64}}             # vertices in grid coordinates
@@ -74,9 +68,9 @@ end
 @inline nodevalue(B::ReconstructionBuilder, core::MDBMCore, key) = (v = fval(B, core, key); ifelse.(abs.(v) .<= B.tiny, B.tiny, v))
 
 """
-Make sure that every corner of the half-size part `c` of the face `G` has function and
-constraint values. A corner that no n-cube has evaluated (a mid-point of `G` next to which
-there is no finer n-cube) gets the multilinear interpolant of the corner values of `G`.
+Make sure that every corner of the part `c` of the face `G` has function and
+constraint values. A corner that no n-cube has evaluated (where the edges of n-cubes of
+different shape cross) gets the multilinear interpolant of the corner values of `G`.
 The coarse n-cube then sees on that part exactly its own model, and a finer neighbour, where
 there is one, sees the evaluated values; every point has one value for all n-cubes.
 """
@@ -197,31 +191,82 @@ function newvertex!(B::ReconstructionBuilder{N}, F::Face{N}, u::SVector{N,Float6
     return length(B.u)
 end
 
-"A finer n-cube has already used a half-size part of this face."
-function isrefined(B::ReconstructionBuilder{N}, F::Face{N}) where {N}
-    B.mixed || return false
-    F.free == 0 && return false
-    any(d -> isfree(F, d) && F.level[d] >= MAXLEVEL - 1, 1:N) && return false
+"""
+The part of the face `F` that contains its unit cell with the lower corner `x` and that no leaf of the
+split tree around `F` divides. Along every free axis it has the finest level of the leaves that
+touch the cell. The leaves fill the grid, so every n-cube that shares the cell finds the same part.
+"""
+function facepart(core::MDBMCore{N}, F::Face{N}, x::NTuple{N,Int64}) where {N}
+    lev = ntuple(_ -> Int8(0), Val(N))
     fixed = ~Int(F.free)
-    for b in 0:(1<<N)-1
-        (b & fixed) == 0 || continue
-        haskey(B.cache, childface(F, b)) && return true
+    for b in 0:(1<<N)-1                                  # the cells on both sides along the fixed axes
+        b & fixed == b || continue
+        y = x
+        inside = true
+        for d in 1:N
+            isfree(F, d) && continue
+            c = x[d] - ((b >> (d - 1)) & 1)
+            span = Int64(ncells(core.axes[d])) << MAXLEVEL
+            core.axes[d].periodic && (c = mod(c, span))
+            inside &= 0 <= c < span
+            y = Base.setindex(y, c, d)
+        end
+        inside && (lev = max.(lev, leafat(core.splits, y).level))
+    end
+    lev = ntuple(d -> isfree(F, d) ? lev[d] : Int8(0), Val(N))
+    return Face{N}(ntuple(d -> isfree(F, d) ? (x[d] >> (MAXLEVEL - lev[d])) << (MAXLEVEL - lev[d]) : x[d], Val(N)), lev, F.free)
+end
+
+"A leaf of the split tree that touches `nc` is finer along some axis."
+function hasfinerneighbour(core::MDBMCore{N}, nc::NCube{N}) where {N}
+    for I in CartesianIndices(ntuple(_ -> -1:1, Val(N)))
+        off = Tuple(I)
+        all(==(0), off) && continue
+        nb = shifted(core, nc, off)
+        nb === nothing && continue
+        haskey(core.splits, nb) && return true
+        nb in core.visited && continue                       # a leaf of the same shape
+        # any leaf inside `nb` that is finer, or one that contains it: the first one tells which
+        all(leafat(core.splits, nb.corner).level .<= nc.level) || return true
     end
     return false
 end
 
+"N-cubes around the face divide it (then `faceparts` gives its parts)."
+function isrefined(B::ReconstructionBuilder{N}, core::MDBMCore{N}, F::Face{N}) where {N}
+    (B.mixed && F.free != 0 && facedim(F) < N) || return false
+    haskey(B.cache, F) && return false                   # has a point of its own: it was not divided
+    return facepart(core, F, F.corner) != F
+end
+
+"The parts of a face that `isrefined`; the values at their corners are made available."
+function faceparts(B::ReconstructionBuilder{N}, core::MDBMCore{N}, F::Face{N}) where {N}
+    parts = faceparts!(Face{N}[], core, F, F)
+    foreach(c -> ensurechild!(B, core, F, c), parts)
+    return parts
+end
+function faceparts!(parts::Vector{Face{N}}, core::MDBMCore{N}, F::Face{N}, R::Face{N}) where {N}
+    c = facepart(core, F, R.corner)
+    if all(d -> c.level[d] <= R.level[d], 1:N)
+        c in parts || push!(parts, c)                    # a part may be larger than R along one axis
+        return parts
+    end
+    lev = ntuple(d -> Int8(R.level[d] + (c.level[d] > R.level[d])), Val(N))
+    for b in 0:(1<<N)-1
+        all(d -> (b >> (d - 1)) & 1 == 0 || lev[d] > R.level[d], 1:N) || continue
+        cor = ntuple(d -> R.corner[d] + ((b >> (d - 1)) & 1 == 1 ? UNIT >> lev[d] : Int64(0)), Val(N))
+        faceparts!(parts, core, F, Face{N}(cor, lev, F.free))
+    end
+    return parts
+end
+
 """
-Points of a face of the lowest dimension (`Nf`). A face of which finer n-cubes have used a
-half-size part is replaced by its parts, so that a coarse n-cube ends in the points of its
-finer neighbours.
+Points of a face of the lowest dimension (`Nf`). A face that the n-cubes around it divide is
+replaced by its parts, so that n-cubes of different size or shape end in the same points.
 """
 function leaf!(out::Vector{Int}, B::ReconstructionBuilder{N}, core::MDBMCore{N,Nf}, F::Face{N}) where {N,Nf}
-    if isrefined(B, F)
-        fixed = ~Int(F.free)
-        for b in 0:(1<<N)-1
-            (b & fixed) == 0 || continue
-            c = childface(F, b)
-            ensurechild!(B, core, F, c)
+    if isrefined(B, core, F)
+        for c in faceparts(B, core, F)
             leaf!(out, B, core, c)
         end
         return out
@@ -238,7 +283,7 @@ end
 
 """
 Sum and number of the points that represent the facet `G` of a face: its own point, or, if
-finer n-cubes have subdivided it, the points of its parts.
+the n-cubes around it divide it, the points of its parts.
 """
 function facetpoints!(B::ReconstructionBuilder{N}, core::MDBMCore{N,Nf}, G::Face{N}, tmp::Vector{Int}) where {N,Nf}
     acc = zero(SVector{N,Float64})
@@ -250,12 +295,8 @@ function facetpoints!(B::ReconstructionBuilder{N}, core::MDBMCore{N,Nf}, G::Face
             acc += B.u[w]
             n += 1
         end
-    elseif isrefined(B, G)
-        fixed = ~Int(G.free)
-        for b in 0:(1<<N)-1
-            (b & fixed) == 0 || continue
-            c = childface(G, b)
-            ensurechild!(B, core, G, c)
+    elseif isrefined(B, core, G)
+        for c in faceparts(B, core, G)
             a, m = facetpoints!(B, core, c, tmp)
             acc += a
             n += m
@@ -317,16 +358,12 @@ function chains!(B::ReconstructionBuilder{N,D1}, core::MDBMCore{N,Nf}, F::Face{N
     return
 end
 
-# A facet that finer n-cubes have subdivided is replaced by its parts, so that the coarse n-cube
-# joins the simplices of its finer neighbours on that facet.
+# A facet that the n-cubes around it divide is replaced by its parts, so that n-cubes of different
+# size or shape have the same simplices on their common part.
 function descend!(B::ReconstructionBuilder{N,D1}, core::MDBMCore{N,Nf}, G::Face{N}, buf::MVector{D1,Int}, depth::Int,
     icube::Int, tmp::Vector{Int}, tmp2::Vector{Int}) where {N,Nf,D1}
-    if facedim(G) > Nf && isrefined(B, G)
-        fixed = ~Int(G.free)
-        for b in 0:(1<<N)-1
-            (b & fixed) == 0 || continue
-            c = childface(G, b)
-            ensurechild!(B, core, G, c)
+    if facedim(G) > Nf && isrefined(B, core, G)
+        for c in faceparts(B, core, G)
             descend!(B, core, c, buf, depth, icube, tmp, tmp2)
         end
     else
@@ -427,17 +464,18 @@ function _reconstruct(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, ::Val{D1}, constraints:
         md = partialsort!(a, (length(a) + 1) >> 1)
         md > 0 ? md : maximum(a)
     end)
-    lo, hi = isempty(core.ncubes) ? (0, 0) : extrema(nc -> Int(maximum(nc.level)), core.ncubes)
-    B = ReconstructionBuilder{N,D1,Nf,Nc,FT}(FT(1e-12) * scale, lo != hi, Face{N}[], Dict{Face{N},Int}(), SVector{N,Float64}[], Int8[],
+    mixed = any(nc -> nc.level != core.ncubes[1].level, core.ncubes)
+    B = ReconstructionBuilder{N,D1,Nf,Nc,FT}(FT(1e-12) * scale, false, Face{N}[], Dict{Face{N},Int}(), SVector{N,Float64}[], Int8[],
         NTuple{D1,Int}[], Int[], Dict{PointKey{N},SVector{Nf,FT}}(), Dict{PointKey{N},SVector{Nc,FT}}())
     sizehint!(B.cache, 4 * length(core.ncubes))
     buf = zero(MVector{D1,Int})
     tmp = Int[]
     tmp2 = Int[]
-    # finer n-cubes first: their points on shared faces are adopted by the coarser n-cubes
-    order = B.mixed ? sortperm(core.ncubes; by=nc -> -Int(maximum(nc.level))) : collect(eachindex(core.ncubes))
+    # finer n-cubes first: the values that are not known are interpolated over the smallest faces
+    order = mixed ? sortperm(core.ncubes; by=nc -> -sum(Int, nc.level)) : collect(eachindex(core.ncubes))
     for i in order
         core.fitted[i] || continue
+        B.mixed = mixed && hasfinerneighbour(core, core.ncubes[i])
         chains!(B, core, cubeface(core.ncubes[i]), buf, 1, i, tmp, tmp2)
     end
     u, vdim, simplices, cube = B.u, B.vdim, B.simplices, B.cube

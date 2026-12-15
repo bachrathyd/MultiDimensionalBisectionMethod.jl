@@ -141,10 +141,18 @@ follows poles and jumps. Two consequences:
 - The n-cubes it finds have no stored ancestors, and the jump test cannot judge them until they
   have been split five times. With `jumpcheck = 0` it can rebuild a pole that the linear fit had
   dropped, at the finest level and n-cube by n-cube: for `(x+y+1)/(x−y+1) = 0` (adaptive,
-  `abstol = 1e-5`) 199 911 n-cubes on the pole `x − y + 1 = 0` and 411 295 evaluations, against
+  `abstol = 1e-5`, `directions = :all`) 199 911 n-cubes on the pole `x − y + 1 = 0` and 411 295 evaluations, against
   9 869 evaluations with the default and 11 696 with `jumpcheck = 0, neighbourcheck = :never`.
   `jumpcubes` afterwards flags only 191 of them. With `jumpcheck = 0` and possible poles, use
   `neighbourcheck = :never`.
+
+### Oscillation that is too fast for the grid
+
+Where a smooth function changes by its full range within one cell of the first levels, the range of the
+corner values does not shrink there either, and the test can flag smooth n-cubes. For `y = sin(1/x)` with
+steps of 0.05 in `x` this happens at `x ≈ 0.05` with uniform refinement and `directions = :all`
+(95–111 n-cubes, whose points then keep an error of about 3·10⁻⁴). `solve!` warns about flagged n-cubes. If the
+function has no jump, use a finer initial grid or `jumpcheck = 0`.
 
 ### Cost of the jump test
 
@@ -159,7 +167,7 @@ of the run time, and the result was identical. The table and the two stored rang
 
 ![False sign changes](../assets/fig_false_signchange.png)
 
-| problem (adaptive, `abstol = 1e-5`) | `jumpcheck = 0`: evaluations | of the n-cubes on the false branch | `jumpcheck = 4` | reformulated or constrained |
+| problem (adaptive, `abstol = 1e-5`, `directions = :all`) | `jumpcheck = 0`: evaluations | of the n-cubes on the false branch | `jumpcheck = 4` | reformulated or constrained |
 |:--|--:|--:|--:|--:|
 | `tan(x) - y = 0` | 324 005 | 92 % | 38 291 | 9 984 (`sin(x) - y cos(x) = 0`) |
 | `arg(z + 1 + i) = 1` | 113 626 | 95 % | 6 863 | 6 010 (half-plane constraint) |

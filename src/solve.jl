@@ -10,8 +10,9 @@ problem is modified and returned; calling `solve!` again continues from the pres
 
 With the default keywords every bracketing n-cube is halved in every step (uniform
 refinement). With `abstol` (and `refinementratio`, `selection`) only the n-cubes whose
-estimated error is above the tolerance are halved, and `steps` is the upper limit of the number
-of steps: the refinement stops earlier when no n-cube is above the tolerance.
+estimated error is above the tolerance are halved, each along the axes that need it
+(`directions`), and `steps` is the upper limit of the number of steps: the refinement stops
+earlier when no n-cube is above the tolerance.
 
 This is the method of `CommonSolve.solve!` for an [`MDBMProblem`](@ref).
 
@@ -28,14 +29,20 @@ This is the method of `CommonSolve.solve!` for an [`MDBMProblem`](@ref).
   units give one tolerance per parameter, `abstol = (0.01, 5.0)`, each in the unit of its
   parameter. The estimated error is then measured relative to these tolerances (use the
   same ones in later calls on the same problem);
-- refinement: `directions`, `refinementratio`, `abstol`, `selection`, `maxleveldiff`,
-  `globalleveldiff` (see [`refine!`](@ref));
-- level grading of an adaptive run: `balancecheck` = `:end` (default: no grading during the
+- `directions`: the axes that are halved. `:auto` (the default of an adaptive run): each n-cube is
+  halved along the axes whose halving reduces its error most, so that the n-cubes become long
+  where the solution needs a finer step in one parameter only; `directionratio` (default 0.5) is
+  the share of the best axis from which on an axis is halved too. `:all` (the default of a uniform
+  run): every axis. A list of axis numbers or names, `[2, 3]` or `[:w, :omega]`: only these, in
+  every n-cube; the error that only the other axes could reduce stays;
+- refinement: `refinementratio`, `abstol`, `selection`, `maxleveldiff`, `globalleveldiff` (see
+  [`refine!`](@ref));
+- level grading of an adaptive run with `directions = :all` (other n-cubes are not graded, and
+  [`reconstruct`](@ref) does not need it): `balancecheck` = `:end` (default: no grading during the
   refinement, one grading at the end; the final mesh is graded to `maxleveldiff`), `:every`
   (the n-cubes are graded in every step, which also acts as a safeguard of the error
   indicator; the behaviour of v1.0.0, up to 2× slower where the levels spread widely) or
-  `:never` (the same as `maxleveldiff = 0`; the reconstruction may then
-  have gaps where neighbouring n-cubes differ by more than one level);
+  `:never` (the same as `maxleveldiff = 0`);
 - false sign changes: `jumpcheck = :auto` (default: 4 with interpolation order 1 and 2, 0 with
   order 0), `k` or `0` (off): an n-cube whose sign change comes from a jump or a pole of the
   function is not refined any more, see [`jumpcubes`](@ref). The n-cubes stay in the result,
@@ -93,7 +100,7 @@ See also [`MDBMProblem`](@ref), [`getinterpolatedsolution`](@ref), [`reconstruct
 [`solvelevels`](@ref).
 """
 function solve!(m::MDBMProblem{N}, iteration::Integer;
-    directions=1:N, refinementratio::Real=1.0, abstol::Union{Real,Tuple,AbstractVector}=0.0, selection::Symbol=:minmax,
+    directions=nothing, refinementratio::Real=1.0, abstol::Union{Real,Tuple,AbstractVector}=0.0, selection::Symbol=:minmax,
     maxleveldiff::Integer=1, globalleveldiff::Integer=0, balancecheck::Symbol=:end, jumpcheck::Union{Integer,Symbol}=:auto,
     neighbourcheck::Symbol=:end, neighbourmode::Symbol=:signchange, maxneighbouriteration::Integer=0,
     timelimit::Real=Inf, evaluationlimit::Real=Inf, predictionthreshold::Real=5.0,
@@ -103,7 +110,12 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
     balancecheck in (:end, :every, :never) || throw(ArgumentError("unknown balancecheck $balancecheck"))
     (jumpcheck === :auto || (jumpcheck isa Integer && jumpcheck >= 0)) ||
         throw(ArgumentError("jumpcheck must be :auto, 0 (off) or the number of levels of the test"))
+    adaptive = refinementratio < 1 || any(>(0), abstol)
+    directions === nothing && (directions = adaptive ? :auto : :all)
+    rounds = splitrounds(m, directions)
+    isotropic(m.core, rounds) || (maxleveldiff = 0)
     steplevel = balancecheck === :every ? maxleveldiff : 0        # grading inside the refinement loop
+    kwargs = (; directional=rounds === :auto, kwargs...)
     if abstol isa Real
         opt = fitoptions(; also=SOLVEKEYWORDS, kwargs...)
     else
@@ -133,7 +145,6 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
         report(m, verbosity, 0, log0)
         draw!(live, m.core)
     end
-    adaptive = refinementratio < 1 || abstol > 0
     k = 0
     stopped = false                         # budget exhausted
     while true
@@ -187,7 +198,7 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
     if balancecheck === :end && maxleveldiff > 0
         # grade the final mesh: each pass reduces the largest level difference by one
         logk = length(m.log)
-        while (s = balancestep!(m.core; maxleveldiff=maxleveldiff, directions=directions)) > 0
+        while (s = balancestep!(m.core; maxleveldiff=maxleveldiff)) > 0
             graded += s
             interpolate!(m, opt; kind=:balance)
         end

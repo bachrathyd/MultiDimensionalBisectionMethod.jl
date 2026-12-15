@@ -1,10 +1,17 @@
 """
-    refine!(mdbm; directions = 1:N, refinementratio = 1.0, abstol = 0.0, selection = :minmax,
+    refine!(mdbm; directions = :all, refinementratio = 1.0, abstol = 0.0, selection = :minmax,
             maxleveldiff = 1, globalleveldiff = 0, jumpcheck = 0)
 
-Halve the selected cubes along `directions` (a direction may be repeated). The children
-are not evaluated; call [`interpolate!`](@ref) afterwards. Returns the number of cubes
-that were split.
+Halve the selected cubes along `directions`. The children are not evaluated; call
+[`interpolate!`](@ref) afterwards. Returns the number of cubes that were split.
+
+`directions`:
+- `:all` — every axis;
+- `:auto` — for each cube the axes whose halving reduces its error most. Needs the option
+  `directional = true` in `interpolate!` and `checkneighbour!` (`solve!` sets it); a cube without
+  that information is halved along every axis;
+- a list of axes, as numbers or names (`[2, 3]`, `[:w, :omega]`) — these axes in every selected
+  cube (an axis may be repeated). The error along the other axes is not reduced.
 
 With `refinementratio = 1` and `abstol = 0` every cube is split. Otherwise a cube is split
 if its error indicator is at least `abstol` and at least the threshold of the rule
@@ -20,6 +27,7 @@ if its error indicator is at least `abstol` and at least the threshold of the ru
 (see [`jumpcubes`](@ref), with `levels = k`) is not split.
 
 Level balancing (only relevant when not every cube is split):
+Grading needs n-cubes that are halved along every axis; it is switched off for other `directions`.
 - `maxleveldiff > 0`: a cube that touches a cube more than `maxleveldiff` levels finer is
   split as well (`1` gives the usual 2:1 grading); `0` switches it off;
 - `globalleveldiff > 0`: no cube stays more than that many levels behind the finest one.
@@ -33,14 +41,20 @@ for _ in 1:4
 end
 refine!(problem; directions = [1])          # halve along the first parameter only
 interpolate!(problem)
+for _ in 1:4                                # only the axes that need it
+    refine!(problem; directions = :auto, abstol = 1e-3)
+    interpolate!(problem; directional = true)
+end
 ```
 
 See also [`solve!`](@ref), [`interpolate!`](@ref), [`checkneighbour!`](@ref).
 """
 refine!(m::MDBMProblem; kwargs...) = refine!(m.core; kwargs...)
-function refine!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}; directions=1:N, refinementratio::Real=1.0, abstol::Real=0.0,
+function refine!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}; directions=:all, refinementratio::Real=1.0, abstol::Real=0.0,
     selection::Symbol=:minmax, maxleveldiff::Integer=1, globalleveldiff::Integer=0,
     also::Union{Nothing,AbstractVector{Bool}}=nothing, jumpcheck::Integer=0) where {N,Nf,Nc,Nfc,NL,FT}
+    rounds = splitrounds(m, directions)
+    isotropic(m, rounds) || (maxleveldiff = 0)
     n = length(m.ncubes)
     sel = copy(m.fitted)
     if refinementratio < 1 || abstol > 0
@@ -83,46 +97,64 @@ function refine!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}; directions=1:N, refinementratio
             end
         end
     end
-    for i in 1:n
-        sel[i] && any(d -> m.ncubes[i].level[d] >= MAXLEVEL, directions) && (sel[i] = false)
+    if rounds === :auto
+        # the axes found by the fit; a cube selected by the side data is halved along every axis
+        masks = UInt16[m.data[i].axes for i in 1:n]
+        also === nothing || (masks[also] .= allaxes(Val(N)))
+        for i in 1:n
+            sel[i] && !cansplit(m.ncubes[i], masks[i]) && (sel[i] = false)
+        end
+        idx = findall(sel)
+        return splitcubes!(m, idx, masks[idx]; each=true)
     end
-    return splitcubes!(m, findall(sel), directions)
+    for i in 1:n
+        sel[i] && !all(mask -> cansplit(m.ncubes[i], mask), rounds) && (sel[i] = false)
+    end
+    return splitcubes!(m, findall(sel), rounds)
 end
 
-"""
-Halve the n-cubes `idx` along `directions`. The children replace them, carry the parent's
-model in their local coordinates and are not evaluated yet. Returns the number of cubes split.
-"""
-function splitcubes!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, idx::Vector{Int}, directions) where {N,Nf,Nc,Nfc,NL,FT}
-    isempty(idx) && return 0
+@inline cansplit(nc::NCube{N}, mask::UInt16) where {N} = all(d -> !hasaxis(mask, d) || nc.level[d] < MAXLEVEL, 1:N)
 
-    # Every child carries, in its own local coordinate, the interpolated point and the
-    # linear model of its parent: ξ_parent = (ξ_child ∓ 1)/2 along a split direction.
+"`directions` as `:auto` or a list of bit masks of axes that are halved one after the other (a repeated axis needs several)."
+splitrounds(m::MDBMProblem, directions) = splitrounds(m.core, directions)
+function splitrounds(m::MDBMCore{N}, directions) where {N}
+    directions === :auto && return :auto
+    directions === :all && return UInt16[allaxes(Val(N))]
+    (directions isa Symbol || directions isa Integer) && (directions = (directions,))
+    directions isa AbstractString && (directions = (Symbol(directions),))
+    rounds = UInt16[]
+    for a in directions
+        d = a isa Integer ? Int(a) : findfirst(ax -> ax.name === Symbol(a), collect(m.axes))
+        (d !== nothing && 1 <= d <= N) || throw(ArgumentError("directions: there is no axis $a; use :auto, :all, or a list of " *
+                                                             "axis numbers (1 to $N) or names ($(join([ax.name for ax in m.axes], ", ")))"))
+        k = findfirst(r -> !hasaxis(r, d), rounds)
+        k === nothing ? push!(rounds, UInt16(1) << (d - 1)) : (rounds[k] |= UInt16(1) << (d - 1))
+    end
+    isempty(rounds) && throw(ArgumentError("directions is empty"))
+    return rounds
+end
+"Every axis is halved equally often."
+isotropic(::MDBMCore{N}, rounds) where {N} = rounds !== :auto && all(==(allaxes(Val(N))), rounds)
+
+"""
+Halve the n-cubes `idx`. `masks` are the rounds of axes that are halved, one after the other, in all
+of them; with `each = true` there is one round and `masks[k]` belongs to the n-cube `idx[k]`
+(`directions = :auto`). The children replace the n-cubes, carry the parent's model in their local
+coordinates and are not evaluated yet. Returns the number of n-cubes split.
+"""
+function splitcubes!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, idx::Vector{Int}, masks::Vector{UInt16}; each::Bool=false) where {N,Nf,Nc,Nfc,NL,FT}
+    isempty(idx) && return 0
     children = NCube{N}[]
     seeds = CubeData{N,Nfc,FT,NL}[]
-    work = [(m.ncubes[i], m.data[i].p, m.data[i].fbar, m.data[i].g, m.data[i].err) for i in idx]
-    for dir in directions
-        next = similar(work, 0)
-        sizehint!(next, 2 * length(work))
-        for (nc, ξ, fb, G, pe) in work
-            lev = Base.setindex(nc.level, Int8(nc.level[dir] + 1), dir)
-            row = SVector{Nfc,FT}(ntuple(j -> G[dir, j] / 2, Val(Nfc)))
-            Gh = SMatrix{N,Nfc,FT,NL}(ntuple(i -> (i - 1) % N + 1 == dir ? G[i] / 2 : G[i], Val(NL)))
-            push!(next, (NCube{N}(nc.corner, lev), setindex(ξ, 2 * ξ[dir] + 1, dir), fb - row, Gh, pe))
-            upper = Base.setindex(nc.corner, nc.corner[dir] + (UNIT >> lev[dir]), dir)
-            push!(next, (NCube{N}(upper, lev), setindex(ξ, 2 * ξ[dir] - 1, dir), fb + row, Gh, pe))
-        end
-        work = next
-    end
-    blank = blankdata(m)
-    for (nc, ξ, fb, G, pe) in work
-        push!(children, nc)
-        push!(seeds, CubeData{N,Nfc,FT,NL}(blank.p, blank.fbar, blank.g, blank.active, ξ, fb, G, pe, FT(NaN), blank.rng, blank.trng))
-    end
-
-    for i in idx                                # the children's jump test needs these ranges
-        d = m.data[i]
-        all(isfinite, d.rng) && (m.ranges[m.ncubes[i]] = (d.rng, d.trng))
+    sizehint!(children, length(idx) << N)
+    sizehint!(seeds, length(idx) << N)
+    for (k, i) in enumerate(idx)
+        nc, dt = m.ncubes[i], m.data[i]
+        # every child carries the point, the linear model and the second differences of this n-cube
+        seed = CubeData{N,Nfc,FT,NL}(dt.p, dt.fbar, dt.g, dt.active, dt.p, dt.fbar, dt.g, dt.err, FT(NaN), dt.rng, dt.trng, dt.dd, dt.axes, dt.origin)
+        splitinto!(children, seeds, m.splits, nc, seed, masks, each ? k : 1, each ? k : length(masks))
+        # the jump test of the children needs these ranges
+        all(isfinite, dt.rng) && (m.ranges[nc] = (dt.rng, dt.trng))
     end
     deleteat!(m.ncubes, idx)
     deleteat!(m.data, idx)
@@ -131,6 +163,34 @@ function splitcubes!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, idx::Vector{Int}, direction
     append!(m.data, seeds)
     append!(m.fitted, fill(false, length(children)))
     return length(idx)
+end
+
+# Children of `nc` after halving the axes masks[k], …, masks[last] one after the other. The point and the
+# linear model of the parent are given in the local coordinate of the child: ξ_parent = (ξ_child ∓ 1)/2 along a halved axis.
+function splitinto!(children, seeds, splits::SplitTree{N}, nc::NCube{N}, s::CubeData{N,Nfc,FT,NL}, masks::Vector{UInt16}, k::Int, last::Int) where {N,Nfc,FT,NL}
+    mask = masks[k]
+    splits[nc] = (mask, s.origin)
+    lev = ntuple(d -> Int8(nc.level[d] + hasaxis(mask, d)), Val(N))
+    Gh = SMatrix{N,Nfc,FT,NL}(ntuple(i -> hasaxis(mask, (i - 1) % N + 1) ? s.pg[i] / 2 : s.pg[i], Val(NL)))
+    blank = blankdata(Val(N), Val(Nfc), FT)
+    for r in 0:(1<<N)-1
+        side = ntuple(d -> (r >> (N - d)) & 1, Val(N))             # the first axis changes slowest
+        any(d -> side[d] == 1 && !hasaxis(mask, d), 1:N) && continue
+        cor = ntuple(d -> nc.corner[d] + (side[d] == 1 ? UNIT >> lev[d] : Int64(0)), Val(N))
+        sgn = SVector{N,FT}(ntuple(d -> !hasaxis(mask, d) ? zero(FT) : side[d] == 1 ? one(FT) : -one(FT), Val(N)))
+        ξ = SVector{N,FT}(ntuple(d -> hasaxis(mask, d) ? 2 * s.parent[d] - sgn[d] : s.parent[d], Val(N)))
+        fb = s.pfbar + Gh' * sgn
+        child = NCube{N}(cor, lev)
+        cs = CubeData{N,Nfc,FT,NL}(blank.p, blank.fbar, blank.g, blank.active, ξ, fb, Gh, s.perr, FT(NaN), blank.rng, blank.trng,
+            s.dd, allaxes(Val(N)), mask)
+        if k < last
+            splitinto!(children, seeds, splits, child, cs, masks, k + 1, last)
+        else
+            push!(children, child)
+            push!(seeds, cs)
+        end
+    end
+    return
 end
 
 """
@@ -181,22 +241,23 @@ function balance!(sel::Vector{Bool}, m::MDBMCore{N}, maxdiff::Integer) where {N}
 end
 
 """
-    balancestep!(mdbm; maxleveldiff = 1, directions = 1:N) -> number of n-cubes split
+    balancestep!(mdbm; maxleveldiff = 1) -> number of n-cubes split
 
 One pass of level grading on its own: split every evaluated n-cube that touches an n-cube
 more than `maxleveldiff` levels finer (no error criterion). The children are not evaluated;
 call [`interpolate!`](@ref) afterwards, and repeat until it returns 0 (a pass reduces a
-level difference by one). Used by `solve!` with `balancecheck = :end`.
+level difference by one). Used by `solve!` with `balancecheck = :end`. For n-cubes that were
+always halved along every axis.
 """
 balancestep!(m::MDBMProblem; kwargs...) = balancestep!(m.core; kwargs...)
-function balancestep!(m::MDBMCore{N}; maxleveldiff::Integer=1, directions=1:N) where {N}
+function balancestep!(m::MDBMCore{N}; maxleveldiff::Integer=1) where {N}
     maxleveldiff > 0 || return 0
     sel = fill(false, length(m.ncubes))
     balance!(sel, m, maxleveldiff)
     for i in eachindex(sel)
-        sel[i] && any(d -> m.ncubes[i].level[d] >= MAXLEVEL, directions) && (sel[i] = false)
+        sel[i] && !cansplit(m.ncubes[i], allaxes(Val(N))) && (sel[i] = false)
     end
-    return splitcubes!(m, findall(sel), directions)
+    return splitcubes!(m, findall(sel), [allaxes(Val(N))])
 end
 
 """
@@ -252,12 +313,67 @@ function rangeratio(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, rc, nc::NCube{N}, levels::In
 end
 rangeratio(m::MDBMCore, nc::NCube, levels::Integer) = rangeratio(m, storedrange(m, nc, false), nc, levels)
 
-"The range of the function over the corners has not halved in `levels` levels, neither for the `i`-th n-cube nor for its parent."
-function isjump(m::MDBMCore, i::Integer, levels::Integer)
+"""
+The range of the function over the corners has not halved in `levels` levels, neither for the
+`i`-th n-cube nor for its parent.
+"""
+function isjump(m::MDBMCore{N}, i::Integer, levels::Integer) where {N}
     nc = m.ncubes[i]
     rc = m.data[i].rng
     all(isfinite, rc) || (rc = cornerrange(m, nc))
+    if !all(==(nc.level[1]), nc.level)
+        rc === nothing && return false
+        flatrange(m, rc, nc, m.data[i].origin, levels) || return false
+        s = get(m.splits, parentof(nc, m.data[i].origin), nothing)
+        s === nothing && return false
+        p = parentof(nc, m.data[i].origin)
+        rp = storedrange(m, p, false)
+        return rp !== nothing && flatrange(m, rp, p, s[2], levels)
+    end
     rangeratio(m, rc, nc, levels) >= 0.5 || return false
     p = ancestor(nc, 1)
     return p !== nothing && rangeratio(m, p, levels) >= 0.5
+end
+
+# The same question for an n-cube whose axes were not halved equally often. Halving an axis along which
+# the function hardly changes does not reduce the range, so the number of halvings says nothing: the
+# n-cube is compared with the closest ancestor for which a linear function with the ancestor's own
+# gradient predicts at most 2^-levels of its range (with equally halved axes: `levels` levels up).
+function flatrange(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, rc, nc::NCube{N}, origin::UInt16, levels::Integer) where {N,Nf,Nc,Nfc,NL,FT}
+    a = nc
+    k = 0
+    while origin != 0
+        a = parentof(a, origin)
+        s = get(m.splits, a, nothing)
+        s === nothing && return false
+        origin = s[2]
+        k += 1
+        k * N >= levels || continue
+        ra = storedrange(m, a, true)
+        ra === nothing && continue
+        flat = false                                     # a smooth function: the range has shrunk, here already
+        for j in 1:Nf
+            (isfinite(rc[j]) && isfinite(ra[j]) && ra[j] > 0 && rc[j] >= ra[j] / 2) && (flat = true)
+        end
+        flat || return false
+        share = cornergradient(m, a)
+        share === nothing && return false
+        done = true
+        for j in 1:Nf
+            total = sum(abs, share[:, j])
+            left = sum(ntuple(d -> ldexp(abs(share[d, j]), a.level[d] - nc.level[d]), Val(N)))
+            left <= ldexp(total, -levels) * (1 + FT(1e-6)) || (done = false)
+        end
+        done && return true
+    end
+    return false
+end
+function cornergradient(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}) where {N,Nf,Nc,Nfc,NL,FT}
+    G = zero(SMatrix{N,Nf,FT})
+    for b in 0:(1<<N)-1
+        v = get(m.fcache, cornerkey(nc, b), nothing)
+        v === nothing && return nothing
+        G += cornersign(Val(N), FT, b) * v'
+    end
+    return G
 end

@@ -27,21 +27,25 @@ function connect(m::MDBMCore{N}; mode::Symbol=:signchange) where {N}
         index[nc] = i
     end
     edges = Tuple{Int,Int}[]
+    found = NCube{N}[]
     for (i, nc) in enumerate(m.ncubes)
         for d in 1:N, upper in (false, true)
             mode === :signchange && !facesignchange(m, nc, d, upper) && continue
             nb = shifted(m, nc, ntuple(k -> k == d ? (upper ? 1 : -1) : 0, Val(N)))
             nb === nothing && continue
             j = get(index, nb, 0)
-            k = 1
-            while j == 0
-                a = ancestor(nb, k)
-                a === nothing && break
-                j = get(index, a, 0)
-                k += 1
+            if j != 0
+                j == i || push!(edges, minmax(i, j))
+                continue
             end
-            (j == 0 || j == i) && continue
-            push!(edges, minmax(i, j))
+            # n-cubes of another size or shape; the ones inside `nb` find this one from their side
+            s = cubesize(nb)
+            lo = ntuple(k -> k == d && !upper ? nb.corner[k] + s[k] - 1 : nb.corner[k], Val(N))
+            hi = ntuple(k -> k == d && upper ? nb.corner[k] + 1 : nb.corner[k] + s[k], Val(N))
+            for leaf in leavesin!(empty!(found), m.splits, rootcube(nb.corner), lo, hi)
+                j = contains(nb, leaf) ? 0 : get(index, leaf, 0)
+                (j == 0 || j == i) || push!(edges, minmax(i, j))
+            end
         end
     end
     return unique!(sort!(edges))

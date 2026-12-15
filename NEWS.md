@@ -1,5 +1,22 @@
 # MultiDimensionalBisectionMethod.jl (unreleased)
 
+## Changed defaults
+
+- Adaptive runs halve each n-cube only along the axes that reduce its error (`directions = :auto`).
+  `directions = :all` restores the previous behaviour. Uniform runs are unchanged.
+
+## New
+
+- `directions` of `solve!` and `refine!`: `:auto`, `:all`, or a list of axis numbers or names (`[:w, :omega]`).
+  Options `directional` and `directionratio`.
+- `reconstruct` has no gaps between n-cubes of any size and shape; level grading is no longer needed for it.
+
+## Fixed
+
+- An adaptive run with a list of axes (`directions = [2, 3]`) could create overlapping n-cubes.
+
+## Output
+
 - `verbosity = 2` in a terminal: the histogram of the error indicators is redrawn in place after
   every step. `errorhistogram` has a `limits` keyword for a fixed range.
 - `warnings = false` for `solve!` switches off its warnings (jumps and poles, errors thrown by the

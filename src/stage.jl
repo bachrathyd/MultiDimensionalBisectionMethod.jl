@@ -48,6 +48,14 @@ Options of the in-cube interpolation.
   still finds them if the solution does pass through them. Fewer evaluations, at the
   risk of missing a part that the neighbour check cannot reach. Equations only
   (ignored for constraint-only problems).
+- `directional`: find for every n-cube the axes whose halving reduces its error, as needed by
+  `directions = :auto`. Set by [`solve!`](@ref); give it to [`interpolate!`](@ref) and
+  [`checkneighbour!`](@ref) if the steps are written out with `refine!(m; directions = :auto)`.
+  The error indicator `:model` is then the sum of the errors along the axes (see
+  "Halving only the axes that need it" in the documentation), with order 0 the size of the n-cube
+  across the solution.
+- `directionratio`: with `directional`, an axis is halved if this removes at least this fraction
+  of the error that the best axis removes (default 0.5; 0 halves every axis, 1 only the best one).
 """
 Base.@kwdef struct FitOptions
     interpolationorder::Int = 1
@@ -62,6 +70,8 @@ Base.@kwdef struct FitOptions
     inheritederror::Float64 = 0.25
     predictive::Bool = false
     predictivetolerance::Float64 = 1.0
+    directional::Bool = false
+    directionratio::Float64 = 0.5
 end
 
 # A hyperplane that cuts the n-cube [-1,1]^N has its closest point to the centre within
@@ -127,6 +137,7 @@ function fitoptions(; also=(), kwargs...)
     opt.errorindicator in (:model, :parent, :residual, :max) || throw(ArgumentError("errorindicator = :$(opt.errorindicator): it must be :model, :parent, :residual or :max"))
     opt.constraintpinning in (:auto, :closest, :mixed) || throw(ArgumentError("constraintpinning = :$(opt.constraintpinning): it must be :auto, :closest or :mixed"))
     (isnan(opt.ncubetolerance) || opt.ncubetolerance >= 0) || throw(ArgumentError("ncubetolerance must not be negative"))
+    0 <= opt.directionratio <= 1 || throw(ArgumentError("directionratio must be between 0 and 1"))
     em = opt.errormetric
     if em isa AbstractMatrix
         isempty(opt.errorscale) || throw(ArgumentError("give either `abstol` per parameter or `errormetric`, not both"))
@@ -466,7 +477,7 @@ function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,
         ok0, ξ0, _, _, mask0 = closestfeasible(G, fbar, zero(SVector{Nfc,Bool}), Val(Nf))
         ok0 || return false, blank
         norm(ξ0, opt.normp) < 1 + tol || return false, blank
-        ok || return true, CubeData{N,Nfc,FT,NL}(ξ0, fbar, G, mask0, parent, seed.pfbar, seed.pg, seed.perr, FT(NaN), rng, trng)
+        ok || return true, CubeData{N,Nfc,FT,NL}(ξ0, fbar, G, mask0, parent, seed.pfbar, seed.pg, seed.perr, FT(NaN), rng, trng, seed.dd, allaxes(Val(N)), seed.origin)
     else
         ok || return false, blank
         norm(ξ, opt.normp) < 1 + tol || return false, blank
@@ -477,33 +488,147 @@ function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,
     # with a tolerance per parameter the distances are measured in units of these tolerances
     isempty(opt.errorscale) || (half = half ./ SVector{N,FT}(ntuple(d -> FT(opt.errorscale[d]), Val(N))))
     metric = opt.errormetric
-    e_res, e_par, e_mod = if metric === nothing
-        errorestimates(G, fbar, ss, errmask, ξ, Ghat, A, parent, seed, half, G ./ half, norm, norm)
+    dd = opt.directional ? seconddifferences(m, nc, seed, FT(opt.inheritederror)) : seed.dd
+    # An n-cube of the initial grid has only a rough estimate, which limits that of its children from below
+    parts = opt.directional && all(isfinite, seed.dd) | (seed.origin != 0) ? axisparts(m, nc, G, dd, opt) : nothing
+    e_res, e_par, e_mod, best = if metric === nothing
+        Gm = G ./ half
+        (errorestimates(G, fbar, ss, errmask, ξ, Ghat, A, parent, seed, half, Gm, norm, norm)...,
+            axischoice(Gm, parts, errmask, norm, opt))
     elseif metric isa AbstractMatrix
         # W = UᵀU: lengths ‖UΔx‖, closest points in the coordinates y = Ux (gradients U⁻ᵀ∇f)
         U = SMatrix{N,N,FT}(opt.errorfactor)
-        errorestimates(G, fbar, ss, errmask, ξ, Ghat, A, parent, seed, half, transpose(U) \ (G ./ half), norm, dx -> norm(U * dx))
+        Gm = transpose(U) \ (G ./ half)
+        (errorestimates(G, fbar, ss, errmask, ξ, Ghat, A, parent, seed, half, Gm, norm, dx -> norm(U * dx))...,
+            axischoice(Gm, parts, errmask, norm, opt))
     else
-        usermetricestimates(m, nc, metric, G, fbar, ss, errmask, ξ, Ghat, A, parent, seed, half)
+        usermetricestimates(m, nc, metric, G, fbar, ss, errmask, ξ, Ghat, A, parent, seed, half, parts, opt)
     end
+    isfinite(best[1]) && (e_mod = best[1])
     ind = opt.errorindicator
     err = ind === :model ? e_mod : ind === :parent ? e_par : ind === :residual ? e_res : max(e_mod, e_par, e_res)
-    if ind !== :residual && isfinite(seed.perr)
+    # with an estimate per axis the second differences carry this lower limit (`seconddifferences`)
+    if ind !== :residual && isfinite(seed.perr) && !(ind === :model && isfinite(best[1]))
         err = max(err, FT(opt.inheritederror) * seed.perr)
     end
     # nothing is fitted in an n-cube without an equation and without a pinned constraint (the
     # interior of the feasible region of a constraint-only problem): there is nothing to refine
     nactive == 0 && (err = zero(FT))
     p = opt.interpolationorder == 0 ? closestfeasible(G, fbar, zero(SVector{Nfc,Bool}), Val(Nf))[2] : ξ
-    return true, CubeData{N,Nfc,FT,NL}(p, fbar, G, mask, parent, seed.pfbar, seed.pg, seed.perr, err, rng, trng)
+    return true, CubeData{N,Nfc,FT,NL}(p, fbar, G, mask, parent, seed.pfbar, seed.pg, seed.perr, err, rng, trng, dd, best[2], seed.origin)
+end
+
+"""
+Expected |second difference| `|f(-1) + f(1) - 2f(0)|` of the equations and constraints along each axis
+of the n-cube. Along an axis that was just halved it is measured over the parent (this n-cube and
+the one next to it) and divided by 4, the reduction of a smooth function; along the other axes
+that of the parent is kept. `keep` is the part of the parent's value below which it never falls.
+"""
+@inline function seconddifferences(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,Nfc,FT,NL}, keep::FT) where {N,Nf,Nc,Nfc,NL,FT}
+    (seed.origin == 0 || isnan(seed.pfbar[1])) && return griddifferences(m, nc, seed)
+    dd = MMatrix{N,Nfc,FT,NL}(seed.dd)
+    for d in 1:N
+        hasaxis(seed.origin, d) || continue
+        s = UNIT >> nc.level[d]
+        lower = (nc.corner[d] & s) == 0                 # the n-cube is the lower half of its parent
+        q = SVector{Nfc,FT}(ntuple(_ -> FT(-1), Val(Nfc)))
+        for b in 0:(1<<N)-1
+            ((b >> (d - 1)) & 1) == 0 || continue
+            k0 = cornerkey(nc, b)
+            k1 = Base.setindex(k0, k0[d] + s, d)
+            kf = Base.setindex(k0, k0[d] + (lower ? 2s : -s), d)
+            far = storedvalue(m, kf)
+            far === nothing && continue
+            v0, v1 = vcat(fvalue(m, k0), cvalue(m, k0)), vcat(fvalue(m, k1), cvalue(m, k1))
+            a = abs.(lower ? far + v0 - 2 * v1 : far + v1 - 2 * v0)
+            q = ifelse.(a .> q, a, q)                    # not evaluated or not finite (NaN): skipped
+        end
+        for j in 1:Nfc
+            p = dd[d, j]
+            q[j] >= 0 && isfinite(q[j]) || continue        # nothing to compare with: keep the parent's value
+            dd[d, j] = isfinite(p) ? max(q[j] / 4, keep * p) : q[j] / 4
+        end
+    end
+    return SMatrix{N,Nfc,FT,NL}(dd)
+end
+# The same for an n-cube without a fitted parent, over the n-cube and the next one on either side, as far as
+# they were evaluated. An n-cube found by the neighbour check starts with the values of the n-cube next to it.
+function griddifferences(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,Nfc,FT,NL}) where {N,Nf,Nc,Nfc,NL,FT}
+    dd = MMatrix{N,Nfc,FT,NL}(seed.dd)
+    for d in 1:N
+        s = UNIT >> nc.level[d]
+        q = SVector{Nfc,FT}(ntuple(_ -> FT(-1), Val(Nfc)))
+        for b in 0:(1<<N)-1
+            k0 = cornerkey(nc, b)
+            out = ((b >> (d - 1)) & 1) == 0 ? -s : s
+            far = storedvalue(m, Base.setindex(k0, k0[d] + out, d))
+            far === nothing && continue
+            k1 = Base.setindex(k0, k0[d] - out, d)
+            a = abs.(far + vcat(fvalue(m, k1), cvalue(m, k1)) - 2 * vcat(fvalue(m, k0), cvalue(m, k0)))
+            q = ifelse.(a .> q, a, q)
+        end
+        for j in 1:Nfc
+            q[j] >= 0 && isfinite(q[j]) && (dd[d, j] = isfinite(dd[d, j]) ? max(dd[d, j], q[j] / 4) : q[j] / 4)
+        end
+    end
+    return SMatrix{N,Nfc,FT,NL}(dd)
+end
+@inline function storedvalue(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, key) where {N,Nf,Nc,Nfc,NL,FT}
+    f = Nf > 0 ? get(m.fcache, key, nothing) : zero(SVector{Nf,FT})
+    c = Nc > 0 ? get(m.ccache, key, nothing) : zero(SVector{Nc,FT})
+    (f === nothing || c === nothing) && return nothing
+    return vcat(f - m.flevel, c - m.clevel)
+end
+
+# Error of the linear fit that each axis contributes and what one halving of that axis removes, as
+# changes of the function values (rows: axes, columns: equations and constraints). With
+# f = f̄ + Σ g_d ξ_d + Σ ½ δ_d ξ_d² + Σ_{i<j} t_ij ξ_i ξ_j a halving along d leaves ¼ of δ_d and ½ of t_dj.
+# With order 0 the point is the centre, and its error is also the size of the n-cube across the set.
+@inline function axisparts(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, G::SMatrix{N,Nfc,FT,NL}, dd::SMatrix{N,Nfc,FT,NL}, opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
+    t = zeros(MMatrix{N,N,SVector{Nfc,FT}})
+    for b in 0:(1<<N)-1
+        k = cornerkey(nc, b)
+        v = SVector{Nfc,FT}(vcat(fvalue(m, k), cvalue(m, k))) / (1 << N)
+        for i in 1:N, j in i+1:N
+            t[i, j] += ((b >> (i - 1)) & 1) == ((b >> (j - 1)) & 1) ? v : -v
+        end
+    end
+    mix = zeros(MMatrix{N,Nfc,FT})                      # Σ_j |t_dj|
+    for i in 1:N, j in i+1:N, e in 1:Nfc
+        a = abs(t[i, j][e])
+        mix[i, e] += a
+        mix[j, e] += a
+    end
+    M = SMatrix{N,Nfc,FT,NL}(mix)
+    opt.interpolationorder == 0 && return (abs.(G) + (dd + M) / 2, abs.(G) / 2 + 3 * dd / 8 + M / 2)
+    return ((dd + M) / 2, 3 * dd / 8 + M / 2)
+end
+
+# Error of the n-cube (a distance in the given metric) and the axes to halve. Without second
+# differences (Inf) there is no estimate, and every axis is halved.
+@inline axischoice(Gm, ::Nothing, mask, measure::F, opt) where {F} = (eltype(Gm)(NaN), UInt16((1 << size(Gm, 1)) - 1))
+@inline function axischoice(Gm::SMatrix{N,M,FT}, parts::Tuple, mask::SVector{M,Bool}, measure::F, opt::FitOptions) where {N,M,FT,F}
+    err, gain = parts
+    all(ntuple(j -> !mask[j] || all(isfinite, err[:, j]), Val(M))) || return FT(NaN), allaxes(Val(N))
+    total = modeldistance(Gm, SVector{M,FT}(ntuple(j -> mask[j] ? sum(err[:, j]) : zero(FT), Val(M))), mask, measure)
+    g = SVector{N,FT}(ntuple(d -> modeldistance(Gm, SVector{M,FT}(ntuple(j -> mask[j] ? gain[d, j] : zero(FT), Val(M))), mask, measure), Val(N)))
+    top = maximum(g)
+    top > 0 || return total, allaxes(Val(N))
+    axes = UInt16(0)
+    for d in 1:N
+        g[d] >= FT(opt.directionratio) * top && (axes |= UInt16(1) << (d - 1))
+    end
+    return total, axes
 end
 
 # A function barrier: the type of the user's metric is not known to the compiler, the result is.
 @noinline function usermetricestimates(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc, metric, G, fbar, ss, errmask, ξ, Ghat, A, parent, seed,
-    half)::NTuple{3,FT} where {N,Nf,Nc,Nfc,NL,FT}
+    half, parts, opt)::Tuple{FT,FT,FT,Tuple{FT,UInt16}} where {N,Nf,Nc,Nfc,NL,FT}
     x = physicalpoint(m, nc, ξ)
     measure = dx -> FT(metric(dx, x))::FT
-    return errorestimates(G, fbar, ss, errmask, ξ, Ghat, A, parent, seed, half, G ./ half, measure, measure)
+    Gm = G ./ half
+    return (errorestimates(G, fbar, ss, errmask, ξ, Ghat, A, parent, seed, half, Gm, measure, measure)...,
+        axischoice(Gm, parts, errmask, measure, opt))
 end
 
 # The three error indicators of an n-cube. `measure` is the size of a displacement given in the
@@ -787,7 +912,7 @@ function quadraticpoints!(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, cubes::Vector{NCube
             end
         end
         (converged && modelfeasible(dt.g, dt.fbar, ξ, Val(Nf))) || continue
-        data[i] = CubeData{N,Nfc,FT,NL}(ξ, dt.fbar, dt.g, dt.active, dt.parent, dt.pfbar, dt.pg, dt.perr, dt.err, dt.rng, dt.trng)
+        data[i] = CubeData{N,Nfc,FT,NL}(ξ, dt.fbar, dt.g, dt.active, dt.parent, dt.pfbar, dt.pg, dt.perr, dt.err, dt.rng, dt.trng, dt.dd, dt.axes, dt.origin)
     end
     return data
 end

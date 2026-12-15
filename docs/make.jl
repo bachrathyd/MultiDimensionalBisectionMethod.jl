@@ -2,11 +2,19 @@
 # First use: julia --project=docs -e 'using Pkg; Pkg.develop(PackageSpec(path=pwd())); Pkg.instantiate()'
 using MultiDimensionalBisectionMethod
 using Documenter
+using Literate
 using CairoMakie                       # loads the Makie extension, so that mdbmplot is documented
 
 const MakieExt = Base.get_extension(MultiDimensionalBisectionMethod, :MultiDimensionalBisectionMethodMakieExt)
 
 DocMeta.setdocmeta!(MultiDimensionalBisectionMethod, :DocTestSetup, :(import MultiDimensionalBisectionMethod as MDBM; using MultiDimensionalBisectionMethod); recursive=true)
+
+# the case studies are runnable scripts; their pages are generated, figures included, at every build
+const CASES = ["cusp_catastrophe", "turning_lobes", "delayed_mathieu", "shimmy", "two_delays", "four_bar_linkage"]
+for c in CASES
+    Literate.markdown(joinpath(@__DIR__, "..", "examples", "case_studies", c * ".jl"), joinpath(@__DIR__, "src", "case_studies");
+        documenter=true, credit=false, repo_root_url="https://github.com/bachrathyd/MultiDimensionalBisectionMethod.jl/blob/main")
+end
 
 pages = [
     "Home" => "index.md",
@@ -30,6 +38,15 @@ pages = [
     ],
     "Examples" => [
         "Stability chart of a delayed oscillator" => "examples/delayed_oscillator.md",
+    ],
+    "Case studies" => [
+        "Overview" => "case_studies.md",
+        "Cusp catastrophe" => "case_studies/cusp_catastrophe.md",
+        "Stability lobes of turning" => "case_studies/turning_lobes.md",
+        "Delayed Mathieu equation" => "case_studies/delayed_mathieu.md",
+        "Shimmy of a towed wheel" => "case_studies/shimmy.md",
+        "Two delays: crossing curves" => "case_studies/two_delays.md",
+        "Four-bar linkage" => "case_studies/four_bar_linkage.md",
     ],
     "How it works" => "method.md",
     "Reference" => [

@@ -1,3 +1,12 @@
+# MultiDimensionalBisectionMethod.jl (unreleased)
+
+## Documentation
+
+- Six case studies in `examples/case_studies`, with pages generated from them and tests of their
+  results: cusp catastrophe, stability lobes of turning, delayed Mathieu equation, shimmy of a towed
+  wheel, two delays, four-bar linkage.
+- Isolated points (as many equations as parameters): recommended settings.
+
 # MultiDimensionalBisectionMethod.jl v1.3.0
 
 ## Changed defaults

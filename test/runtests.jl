@@ -1338,3 +1338,4 @@ end
     @test all(≈(log10(0.5 * 0.25 / 64)), MDBM.cubequantity(m, :cubesize).values)
     @test MDBM.cubequantity(m, :red) === nothing && MDBM.cubequantity(m, nothing) === nothing
 end
+include("case_studies.jl")

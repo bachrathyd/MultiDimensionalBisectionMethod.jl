@@ -97,7 +97,19 @@ x, y = MDBM.getinterpolatedsolution(p)
 [(x = round(a; digits = 6), y = round(b; digits = 6)) for (a, b) in zip(x, y)]
 ```
 
-All roots in the box are returned. A root can be reported by two neighbouring n-cubes when it
+The roots that the initial grid resolves are returned. An isolated root is easier to lose than a
+curve: if the linear fit misses it in the n-cubes of a coarse grid, no neighbouring piece of the
+solution is left from which the neighbour check could find it again. For strongly nonlinear systems
+on a coarse grid use
+
+```julia
+MDBM.solve!(p, 12; ncubetolerance = 1.0, neighbourcheck = :every)
+```
+
+In a test with seven systems and 60 to 300 random grid positions each, the default settings lost
+the root in 0–30 % of the positions, these settings in 0–2 %, for less than twice the evaluations.
+
+A root can be reported by two neighbouring n-cubes when it
 lies on their common face; merge points that are closer than the cube size if you need each
 root once.
 

@@ -115,6 +115,7 @@ Runnable scripts in [examples/](examples):
 | `07_continuation_and_range_extension.jl` | step-by-step use, extending the range, continuation |
 | `08_vectorized_evaluation.jl` | one call per step |
 | `sidedata_delayed_oscillator.jl` | stability region of a delayed oscillator with the response amplitude as side data |
+| `case_studies/` | cusp catastrophe, turning lobes, delayed Mathieu equation, tyre shimmy, two delays, four-bar linkage; each checked against an independent reference ([pages with figures](https://bachrathyd.github.io/MultiDimensionalBisectionMethod.jl/dev/case_studies/)) |
 
 ## Main functions
 

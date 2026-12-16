@@ -3,7 +3,6 @@
 isfigure(ex) = ex isa Expr && ((ex.head === :(=) && ex.args[1] === :fig) || (ex.head === :using && occursin("CairoMakie", string(ex))))
 function runcase(name)
     M = Module(Symbol(name))
-    Core.eval(M, :(using Base; include(args...) = Base.include($M, args...)))
     Base.include(ex -> isfigure(ex) ? nothing : ex, M, joinpath(@__DIR__, name * ".jl"))
     return M
 end

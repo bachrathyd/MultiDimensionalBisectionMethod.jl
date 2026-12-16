@@ -15,7 +15,7 @@ of nonlinear equations with inequality constraints,
 inside a box of the parameter space: isolated points, curves, surfaces, volumes or regions,
 including all the separate branches that the initial grid resolves. It needs **function values
 only**, so `f` may be an iteration, an eigenvalue computation, a simulation or measured data,
-and it evaluates the function near the solution only — not on a full grid.
+and it evaluates the function near the solution only — not on a brute-force grid.
 
 ```@example home
 import MultiDimensionalBisectionMethod as MDBM
@@ -34,7 +34,7 @@ fig
 ```
 
 The black dots are the points where `f` was evaluated: 626 of them, instead of 20 769 on the
-full grid of the same resolution.
+brute-force grid of the same resolution.
 
 ## Is it the right tool?
 
@@ -45,7 +45,7 @@ full grid of the same resolution.
 | problems where *all* branches are wanted and no starting point is known | problems where one accurate root from a good initial guess is enough |
 | stability charts, bifurcation curves, design boundaries, level sets | |
 
-The method detects **sign changes**: a jump or a pole (`1/x` at zero) is found like a root.
+The method detects **sign changes**: a jump or a pole (`1/x` at zero) brackets like a root. `solve!` recognizes most of them, stops refining them and warns, see [Non-smooth and fractal sets](@ref).
 
 ## Installation
 

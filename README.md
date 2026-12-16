@@ -14,7 +14,7 @@ inside a box of the parameter space. It needs only function values: `f` may be a
 
 **Intended for** functions that are expensive to evaluate, solution sets of dimension 1–2 (curves, surfaces; also regions), and up to about 5–6 parameters.
 **Not intended for** isolated points in many dimensions (use Newton-type or swarm methods) or curves in very high-dimensional spaces (use continuation).
-It detects **sign changes**: a jump or a pole (1/x at 0) is found like a root.
+It detects **sign changes**: a jump or a pole (1/x at 0) brackets like a root. `solve!` recognizes most of them from the stored values, stops refining them and warns; `jumpcubes` and `dropcubes!` remove them.
 
 ## Installation
 
@@ -40,7 +40,7 @@ x, y  = MDBM.getinterpolatedsolution(problem)   # one point per bracketing n-cub
 curve = MDBM.reconstruct(problem)               # line segments, cut at the constraint boundary
 ```
 
-626 evaluations of `f` (and 638 of the cheap constraint) instead of 20 769 on the full grid of the same resolution.
+626 evaluations of `f` (and 638 of the cheap constraint) instead of 20 769 on the brute-force grid of the same resolution.
 
 Plotting — with Makie (`using GLMakie` for interactive windows, or `CairoMakie`):
 
@@ -67,7 +67,7 @@ For curves and surfaces (up to 3 parameters) `mdbmplot(problem)` and `plot(probl
 | Side data | `sidedata = s`: `s(x...)` stored at the feasible grid points only |
 | Adaptive refinement | `solve!(p, 80; abstol = 1e-4, refinementratio = 0.5)`: small n-cubes only where needed |
 | Lost parts | neighbour check (`neighbourcheck`, `neighbourmode`), also usable as a continuation from a known piece |
-| Reconstruction | `reconstruct(p)`: segments / triangles built inside the n-cubes, gap-free also for mixed cube sizes |
+| Reconstruction | `reconstruct(p)`: segments / triangles built inside the n-cubes, also for mixed cube sizes and shapes |
 | Non-smooth functions | `interpolationorder = 0` uses sign changes only |
 | Cost control | `predictstep(p)`, `timelimit`, `evaluationlimit`: the next step is predicted from the running box-counting dimension |
 | Batched evaluation | threaded by default; `vectorized = fv` hands all new points of a step to one call (GPU, cluster) |
@@ -81,7 +81,7 @@ For curves and surfaces (up to 3 parameters) `mdbmplot(problem)` and `plot(probl
 
 The defaults are the robust choice: order-1 interpolation with a generous acceptance region, every child of a refined n-cube evaluated, neighbour check at the end. The alternatives trade robustness for evaluations or accuracy.
 
-| Situation | Setting | What it changes (measured, see `paper/results.md`) |
+| Situation | Setting | What it changes (measured) |
 |---|---|---|
 | `f` is not smooth (iteration count, noise, jumps), or the initial grid is coarse compared with the features | `interpolationorder = 0` | keeps every n-cube with a sign change; point error is first order in the cube size |
 | the points themselves must be accurate (not only the lines between them) | `interpolationorder = 2` | third-order points for 27–57 % more evaluations (the halo of each n-cube is evaluated) |

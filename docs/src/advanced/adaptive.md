@@ -146,7 +146,7 @@ diagonally to the axes.
 | sine wave along the diagonal of the box | 10⁻⁵ | 11 219 | 13 673 |
 
 The n-cubes have different shapes after such a run. They still fill the region around the solution without
-overlap, and [`reconstruct`](@ref) joins them without gaps.
+overlap, and [`reconstruct`](@ref) joins them across the different sizes.
 
 ## Parameters of different units: the error metric
 
@@ -229,7 +229,7 @@ the error you need where no single point may exceed it.
 Grading belongs to `directions = :all`; the n-cubes of `:auto` or of a list of axes are not graded.
 `maxleveldiff = 1` (default) splits an n-cube that touches one more than one level finer, so
 neighbouring n-cubes differ by at most a factor of two in size. This gives a mesh that changes
-gradually and costs a few per cent more evaluations. The reconstruction has no gaps either way. `0` switches
+gradually and costs a few per cent more evaluations. The reconstruction does not need it. `0` switches
 it off. `globalleveldiff = k` additionally keeps every n-cube within `k` levels of the finest
 one.
 

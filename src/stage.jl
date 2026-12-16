@@ -1,7 +1,7 @@
 """
 Options of the in-cube interpolation.
 
-- `interpolationorder`: `0` keeps every cube with a sign change of all equations and uses
+- `interpolationorder` (default 1, with as many equations as parameters 0): `0` keeps every cube with a sign change of all equations and uses
   its midpoint; `1` fits a hyperplane to every equation and takes the fitted solution
   point closest to the cube centre; `2` selects the n-cubes as order 1 and then improves
   the point with a quadratic fit on the `4^N` points of the n-cube and its halo (one more
@@ -58,7 +58,7 @@ Options of the in-cube interpolation.
   of the error that the best axis removes (default 0.5; 0 halves every axis, 1 only the best one).
 """
 Base.@kwdef struct FitOptions
-    interpolationorder::Int = 1
+    interpolationorder::Int = 1                 # `solve!` and the stepwise functions: `defaultorder`
     normp::Float64 = 20.0
     ncubetolerance::Float64 = NaN
     errorscale::Vector{Float64} = Float64[]
@@ -154,12 +154,7 @@ function fitoptions(; also=(), kwargs...)
 end
 
 function missingkeys(cache::Dict{PointKey{N},V}, cubes::Vector{NCube{N}}) where {N,V}
-    miss = Set{PointKey{N}}()
-    for nc in cubes, b in 0:(1<<N)-1
-        k = cornerkey(nc, b)
-        haskey(cache, k) || push!(miss, k)
-    end
-    return sort!(collect(miss))
+    return cornerswhere(k -> !haskey(cache, k), cubes)
 end
 
 function evaluate_f!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, keys::Vector{PointKey{N}}) where {N,Nf,Nc,Nfc,NL,FT}
@@ -240,13 +235,10 @@ end
 
 "Corner points of the cubes at which component `j` of the constraint vector is not known yet."
 function missingckeys(cache::Dict{PointKey{N},V}, cubes::Vector{NCube{N}}, j::Int) where {N,V}
-    miss = Set{PointKey{N}}()
-    for nc in cubes, b in 0:(1<<N)-1
-        k = cornerkey(nc, b)
+    return cornerswhere(cubes) do k
         v = get(cache, k, nothing)
-        (v === nothing || isnan(v[j])) && push!(miss, k)
+        v === nothing || isnan(v[j])
     end
-    return sort!(collect(miss))
 end
 
 function evaluate_side!(m::MDBMProblem{N}, cubes::Vector{NCube{N}}) where {N}
@@ -313,11 +305,14 @@ end
     return true, Ghat * y, Ghat, A, y
 end
 
+"A threshold for round-off: `tol`, but not below what the number type can resolve (`Float32`)."
+@inline roundoff(::Type{FT}, tol) where {FT} = max(FT(tol), 10 * eps(FT))
+
 "Every constraint of the linear model holds at ξ (up to round-off)."
 @inline function modelfeasible(G::SMatrix{N,M,FT}, fbar::SVector{M,FT}, ξ::SVector{N,FT}, ::Val{Nf}) where {N,M,FT,Nf}
     for j in Nf+1:M
         gj = G[:, j]
-        fbar[j] + dot(gj, ξ) < -1e-10 * (abs(fbar[j]) + norm(gj)) && return false
+        fbar[j] + dot(gj, ξ) < -roundoff(FT, 1e-10) * (abs(fbar[j]) + norm(gj)) && return false
     end
     return true
 end
@@ -343,7 +338,7 @@ function closestfeasible(G::SMatrix{N,M,FT}, fbar::SVector{M,FT}, eqmask::SVecto
             gj = G[:, j]
             gn = norm(gj)
             v = fbar[j] + dot(gj, ξ)
-            v < -1e-10 * (abs(fbar[j]) + gn) || continue
+            v < -roundoff(FT, 1e-10) * (abs(fbar[j]) + gn) || continue
             gn > 0 || return false, ξ, Ghat, A, mask        # a constraint that is negative everywhere in the model
             if v / gn < worstdist
                 worst, worstdist = j, v / gn
@@ -564,7 +559,9 @@ function griddifferences(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::Cub
             far = storedvalue(m, Base.setindex(k0, k0[d] + out, d))
             far === nothing && continue
             k1 = Base.setindex(k0, k0[d] - out, d)
-            a = abs.(far + vcat(fvalue(m, k1), cvalue(m, k1)) - 2 * vcat(fvalue(m, k0), cvalue(m, k0)))
+            w = cellratio(m.axes[d], k0[d], out)
+            f0, f1 = vcat(fvalue(m, k0), cvalue(m, k0)), vcat(fvalue(m, k1), cvalue(m, k1))
+            a = w == 1 ? abs.(far + f1 - 2 * f0) : abs.(2 / (1 + FT(w)) * ((far - f0) / FT(w) + f1 - f0))
             q = ifelse.(a .> q, a, q)
         end
         for j in 1:Nfc
@@ -572,6 +569,16 @@ function griddifferences(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::Cub
         end
     end
     return SMatrix{N,Nfc,FT,NL}(dd)
+end
+# Width of the initial cell on the side `out` of the grid coordinate `I`, divided by that on the other side:
+# 1 unless `I` is an initial tick at which the spacing changes. A linear function then has no second difference.
+@inline function cellratio(ax::GridAxis{T}, I::Int64, out::Int64) where {T}
+    (T <: Real && I & (UNIT - 1) == 0) || return 1.0
+    c = I >> MAXLEVEL
+    1 <= c < ncells(ax) || return 1.0
+    @inbounds lower, upper = ax.ticks[c+1] - ax.ticks[c], ax.ticks[c+2] - ax.ticks[c+1]
+    stepsequal(lower, upper) && return 1.0
+    return Float64(out > 0 ? upper / lower : lower / upper)
 end
 @inline function storedvalue(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, key) where {N,Nf,Nc,Nfc,NL,FT}
     f = Nf > 0 ? get(m.fcache, key, nothing) : zero(SVector{Nf,FT})
@@ -701,7 +708,7 @@ function stage!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, pare
 end
 
 function dropinfeasible(core::MDBMCore{N}, cands::Vector{NCube{N}}, parents, rng::UnitRange{Int}) where {N}
-    keep = [feasible(core, nc, rng) for nc in cands]
+    keep = reduce(vcat, overblocks(b -> Bool[feasible(core, cands[i], rng) for i in b], length(cands)))
     return cands[keep], parents[keep]
 end
 
@@ -709,16 +716,20 @@ function fitstage(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, pa
     opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
     (opt.errormetric isa AbstractMatrix && size(opt.errorfactor) != (N, N)) &&
         throw(ArgumentError("errormetric: the matrix must be $N×$N, one row and column per parameter"))
-    outc = NCube{N}[]
-    outd = CubeData{N,Nfc,FT,NL}[]
-    for i in eachindex(cands)
-        ok, d = fitcube(core, cands[i], parents[i], opt)
-        if ok
-            push!(outc, cands[i])
-            push!(outd, d)
+    parts = overblocks(length(cands)) do block
+        outc = NCube{N}[]
+        outd = CubeData{N,Nfc,FT,NL}[]
+        for i in block
+            ok, d = fitcube(core, cands[i], parents[i], opt)
+            if ok
+                push!(outc, cands[i])
+                push!(outd, d)
+            end
         end
+        (outc, outd)
     end
-    return outc, outd
+    length(parts) == 1 && return parts[1]
+    return reduce(vcat, first.(parts)), reduce(vcat, last.(parts))
 end
 
 """
@@ -736,7 +747,7 @@ interpolate!(problem; refit = true, interpolationorder = 0)   # the same n-cubes
 ```
 """
 function interpolate!(m::MDBMProblem; refit::Bool=false, kwargs...)
-    interpolate!(m, fitoptions(; also=(:refit,), kwargs...); refit=refit)
+    interpolate!(m, fitoptions(; also=(:refit,), interpolationorder=defaultorder(m), kwargs...); refit=refit)
 end
 function interpolate!(m::MDBMProblem, opt::FitOptions; refit::Bool=false, kind::Symbol=:interpolate)
     cands, parents = takeunfitted!(m.core, refit)
@@ -906,7 +917,7 @@ function quadraticpoints!(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, cubes::Vector{NCube
             okk || break
             ξ += step
             maximum(abs, ξ - dt.p) < 0.5 || break            # the correction of an accepted point must be small
-            if maximum(abs, step) < 1e-13
+            if maximum(abs, step) < roundoff(FT, 1e-13)
                 converged = true
                 break
             end

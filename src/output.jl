@@ -54,6 +54,8 @@ G = getinterpolatedgradient(problem)
 G[1]                                         # ≈ (2x, 2y) at the first point
 ```
 
+To draw the gradients as arrows use the keyword `gradient` of [`mdbmplot`](@ref).
+
 See also [`getinterpolatedsolution`](@ref).
 """
 function getinterpolatedgradient(m::MDBMCore)
@@ -156,13 +158,14 @@ values[1].r
 See also [`interpolatesidedata`](@ref) for the values at the points of a reconstruction.
 """
 function getsidedata(m::MDBMProblem{N}) where {N}
-    ks = sort!(collect(keys(m.sidecache)))
+    # problems of several levels (`solvelevels`) share the stored values: only the points feasible for this one
+    ks = sort!([k for k in keys(m.sidecache) if all(>=(0), cvalue(m.core, k))])
     pts = [coordinates(m.core, k) for k in ks]
     return ntuple(d -> [p[d] for p in pts], Val(N)), [m.sidecache[k] for k in ks]
 end
 
 """
-    jumpcubes(mdbm; levels = 4) -> Vector{Bool}
+    jumpcubes(mdbm; levels = 4, shallow = false) -> Vector{Bool}
 
 Flags the n-cubes whose sign change comes from a jump or a pole of the function rather than
 from a root: one flag per n-cube, in the order of [`getinterpolatedsolution`](@ref).
@@ -175,6 +178,10 @@ at a pole it grows. An n-cube is flagged if this range has not halved over `leve
 the n-cube and for its parent. (The range of the ancestor is taken without its most extreme
 corner, which may lie right next to a pole.) It needs the corners of the ancestors, so n-cubes less than
 `levels + 1` levels deep, and those found by the neighbour check, are never flagged.
+
+With `shallow = true` the n-cubes over which the range has *grown* since one of their ancestors are
+flagged too. This finds poles, not jumps, after one or two halvings already, e.g. where a loose tolerance was
+reached before the test above applies. Where the initial grid does not resolve the function it can also flag a root.
 
 A root of a function that is continuous but not Lipschitz (a cusp like `|x|^p`, `p < 1`) shrinks
 the range only by `2^(-p·levels)`; with `levels = 4` no such root was flagged down to `p = 0.2`
@@ -193,12 +200,12 @@ MDBM.dropcubes!(p, jump)                     # only y = tan(x) is left
 ```
 """
 jumpcubes(m::MDBMProblem; kwargs...) = jumpcubes(m.core; kwargs...)
-function jumpcubes(m::MDBMCore{N,Nf}; levels::Integer=4) where {N,Nf}
+function jumpcubes(m::MDBMCore{N,Nf}; levels::Integer=4, shallow::Bool=false) where {N,Nf}
     levels >= 1 || throw(ArgumentError("levels must be positive"))
     out = zeros(Bool, length(m.ncubes))
     Nf == 0 && return out
     Threads.@threads for i in eachindex(m.ncubes)
-        @inbounds out[i] = isjump(m, i, levels)
+        @inbounds out[i] = isjump(m, i, levels) || (shallow && growsrange(m, i))
     end
     return out
 end
@@ -248,6 +255,8 @@ function errorhistogram(io::IO, m::MDBMCore; abstol::Real=0.0, width::Integer=52
         lo, hi = min(lo, log10(abstol)), max(hi, log10(abstol))
     end
     if limits !== nothing
+        (length(limits) == 2 && all(x -> isfinite(x) && x > 0, limits)) ||
+            throw(ArgumentError("limits = $limits: two positive numbers are needed (the axis is logarithmic)"))
         lo, hi = min(lo, log10(limits[1])), max(hi, log10(limits[2]))
     end
     hi - lo < 1e-9 && (lo -= 0.5; hi += 0.5)

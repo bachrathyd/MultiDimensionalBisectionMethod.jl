@@ -38,6 +38,7 @@ What is drawn for a problem:
 | `points = true` | add the interpolated points of the n-cubes |
 | `evaluated = true` | add the points where the function was evaluated |
 | `cubes = true` | add the outlines of the n-cubes (2 parameters) |
+| `gradient = :all`, `:scaled`, `:normal` | add arrows of the fitted gradients, see [below](@ref gradient-arrows) |
 | `dims = (1, 3)` | which parameters to plot, for problems with more than 3 parameters or for projections |
 
 Everything else (`color`, `linewidth`, …) goes to the Makie plot. A
@@ -111,6 +112,57 @@ axis whose ticks are not numbers the unit is the cell of the initial grid.
 ```@example plt
 MDBM.mdbmplot(a; color = :cubesize, linewidth = 3, axis = (aspect = DataAspect(), xlabel = "x [–]", ylabel = "y [–]"))
 ```
+
+## [Gradient arrows](@id gradient-arrows)
+
+The method fits a linear model in every n-cube, so the gradients are known at every point of the
+solution without further evaluations ([`getinterpolatedgradient`](@ref)). `gradient` draws them:
+
+```@example plt
+fig = Figure(size = (900, 400))
+for (k, mode) in enumerate((:all, :scaled))
+    ax = Axis(fig[1, k]; title = "gradient = :$mode", aspect = DataAspect(), xlabel = "x [–]", ylabel = "y [–]")
+    MDBM.mdbmplot!(ax, a; gradient = mode)
+end
+fig
+```
+
+| `gradient` | Arrows |
+|---|---|
+| `:none` (default) | none |
+| `:all` | one per equation and active constraint, all of the same length |
+| `:scaled` | the same, with lengths proportional to the norm of the gradient |
+| `:normal` | one per point, normal to the solution set in the plotted parameters |
+
+The arrows point to larger values of the function: on a curve ``f=0`` to the side ``f>0``, on the
+boundary of a region into the region. They are perpendicular to the curve *in the figure*, also if the two
+axes have different units or a logarithmic scale; the physical components are returned by
+`getinterpolatedgradient`.
+
+For two equations every point has two gradients. If a parameter is left out of the figure, they are in
+general not normal to the projected curve; `:normal` combines them into the vector that is:
+
+```@example plt
+system(x, y, z) = (x^2 + y^2 + z^2 - 1, z - x * y)
+axes3 = (:x => -2:1.0:2, :y => -2:1.0:2, :z => -2:1.0:2)
+c = MDBM.solve!(MDBM.MDBMProblem(system, axes3), 4; verbosity = 0)
+fig = Figure(size = (900, 400))
+ax1 = Axis3(fig[1, 1]; aspect = :data, title = "gradient = :all", xlabel = "x [–]", ylabel = "y [–]", zlabel = "z [–]")
+ax2 = Axis(fig[1, 2]; aspect = DataAspect(), title = "gradient = :normal, dims = (1, 2)", xlabel = "x [–]", ylabel = "y [–]")
+MDBM.mdbmplot!(ax1, c; gradient = :all, arrowlength = 0.2, arrowspacing = 0.1)
+MDBM.mdbmplot!(ax2, c; dims = (1, 2), gradient = :normal)
+axislegend(ax1)
+fig
+```
+
+Its sign depends on the order of the equations. For a characteristic equation ``D(\mathrm{i}\omega)=0``,
+written as ``(\mathrm{Re}\,D, \mathrm{Im}\,D)`` and plotted without ``\omega``, it points to the side with
+more unstable roots; see [Stability lobes of turning](../case_studies/turning_lobes.md).
+
+`arrowlength` and `arrowspacing` (the smallest distance between two arrows; `0` for an arrow at every n-cube)
+are fractions of the shorter side of the axis. `arrowcolor` is one colour, or a vector with one per
+equation. `connection = false, points = false` draws the arrows alone, for example on top of a
+curve with its own colours. The arrows need the problem; a `Reconstruction` does not contain the gradients.
 
 ## Plots.jl
 

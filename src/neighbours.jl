@@ -66,7 +66,7 @@ added = checkneighbour!(problem; neighbourmode = :all)    # a wider one, if part
 See also [`solve!`](@ref) (keywords `neighbourcheck`, `neighbourmode`).
 """
 function checkneighbour!(m::MDBMProblem; neighbourmode::Symbol=:signchange, maxiteration::Integer=0, jumpcheck::Integer=0, kwargs...)
-    checkneighbour!(m, fitoptions(; also=(:neighbourmode, :maxiteration, :jumpcheck), kwargs...); neighbourmode=neighbourmode,
+    checkneighbour!(m, fitoptions(; also=(:neighbourmode, :maxiteration, :jumpcheck), interpolationorder=defaultorder(m), kwargs...); neighbourmode=neighbourmode,
         maxiteration=maxiteration, jumpcheck=jumpcheck)
 end
 function checkneighbour!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, opt::FitOptions; neighbourmode::Symbol=:signchange,
@@ -155,8 +155,13 @@ function neighbourcandidates(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, front::Vector{NC
             consider(i, off)
         end
     else
+        # bit 2(d-1) + upper: the neighbour on that side is examined
+        sides = reduce(vcat, overblocks(length(front)) do block
+            UInt32[sum(UInt32(mode === :facing || facesignchange(core, front[i], d, upper)) << (2 * (d - 1) + upper) for d in 1:N for upper in (false, true))
+                   for i in block]
+        end)
         for i in eachindex(front), d in 1:N, upper in (false, true)
-            mode === :signchange && !facesignchange(core, front[i], d, upper) && continue
+            (sides[i] >> (2 * (d - 1) + upper)) & 0x1 == 0x1 || continue
             consider(i, ntuple(k -> k == d ? (upper ? 1 : -1) : 0, Val(N)))
         end
     end

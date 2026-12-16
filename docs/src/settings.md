@@ -1,6 +1,6 @@
 # Choosing the settings
 
-The defaults are the robust choice: order-1 interpolation with a generous acceptance region, every child of a refined n-cube evaluated, neighbour check at the end. The alternatives trade robustness for evaluations or accuracy.
+The defaults are the robust choice: order-1 interpolation with a generous acceptance region, every child of a refined n-cube evaluated, neighbour check at the end. (With as many equations as parameters, isolated points: order 0 and a neighbour check after every step, see [Curves, surfaces and points](tutorials/curves_surfaces.md).) The alternatives trade robustness for evaluations or accuracy.
 
 | Situation | Setting | What it changes (measured) |
 |---|---|---|
@@ -17,7 +17,8 @@ The defaults are the robust choice: order-1 interpolation with a generous accept
 | a smooth picture, or more accurate points, from a coarse result | `MDBM.smooth(reconstruct(p), p)` | the points are corrected with the second differences of the stored values (third order instead of second, no evaluation) and joined by cubic Bézier pieces |
 | parameters of different units or scales, with a tolerance | `abstol = (tol₁, tol₂, …)` | one tolerance per parameter, each in its own unit; the mesh no longer depends on the choice of units |
 | single precision, extended precision | `Float32` / `BigFloat` ticks and function | parameters, stored values and points keep the type; other types are compiled at first use (a few seconds) |
-| long runs | `verbosity = 1`, `timelimit`, `evaluationlimit` | a step predicted to take more than 5 s is announced; the run stops before a step that exceeds the budget |
+| long runs | `verbosity = 1`, `timelimit`, `evaluationlimit` | a step predicted to take more than 5 s is announced; the run stops before a step that exceeds the budget. There is no time limit by default |
+| the tolerance may be unreachable (noise, fractal set) | nothing: `memorylimit` is half of the memory of the computer | the run stops with a warning before a step that would exceed it; the result up to there is complete, and another `solve!` continues |
 
-Number of parameters, equations and constraints: all functions work for any of them; the tests cover curves, surfaces and volumes in 2 to 6 parameters with up to 5 equations. The cost per n-cube grows as 3ⁿ (new points of a refined n-cube), which is what limits the number of parameters in practice.
+Number of parameters, equations and constraints: all functions work for any of them; the tests cover points, curves, surfaces and volumes in 1 to 6 parameters with up to 5 equations. The cost per n-cube grows as 3ⁿ (new points of a refined n-cube), which is what limits the number of parameters in practice.
 

@@ -37,7 +37,7 @@ fig
 ```
 
 The number of n-cubes grows by `2^(n−m)` per step — with the dimension of the solution set —
-while a full grid grows by `2ⁿ`. This is where the saving comes from, and why it grows with
+while a brute-force grid grows by `2ⁿ`. This is where the saving comes from, and why it grows with
 the resolution.
 
 ## What is guaranteed, and what is not
@@ -81,8 +81,10 @@ the known values, and an n-cube is halved only along the axes that reduce it; se
 The points of the n-cubes are not connected directly. Instead, inside each n-cube the
 solution of the multilinear interpolant is located on the edges (or faces) of the n-cube, and
 these points are joined into segments, triangles or higher simplices. A point on a shared face
-is computed once and used by both neighbours, so the pieces fit without gaps — also between
-n-cubes of different size and shape.
+is computed once and used by both neighbours, so the pieces of neighbouring n-cubes fit — also between
+n-cubes of different size and shape. Two kinds of small gaps are possible: an n-cube whose corner is only just cut
+by a surface may be rejected by the linear fit, and for two or more equations a face carries only one point of the
+solution. [The surface has small holes](@ref) shows how to find and close them.
 
 ## Storage
 

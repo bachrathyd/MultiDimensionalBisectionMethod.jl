@@ -24,6 +24,7 @@ export MDBMProblem, GridAxis, NCube,
 include("grid.jl")
 include("problem.jl")
 include("tree.jl")
+include("parallel.jl")
 include("stage.jl")
 include("refine.jl")
 include("neighbours.jl")

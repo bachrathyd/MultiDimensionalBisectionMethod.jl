@@ -1,11 +1,52 @@
-# MultiDimensionalBisectionMethod.jl (unreleased)
+# MultiDimensionalBisectionMethod.jl v1.3.1
+
+## Changed defaults
+
+- As many equations as parameters (isolated points, two or more parameters): `interpolationorder = 0` and
+  `neighbourcheck = :every`. A linear fit could reject the only n-cube that contains the root. In a test with 299 roots
+  in three parameters the old defaults lost 62, the new ones none, for 2.3 times the evaluations. The points are the centres of
+  the n-cubes; `interpolate!(p; refit = true, interpolationorder = 1)` moves them to the fitted root.
+  `interpolationorder = 1, neighbourcheck = :end` restores the previous behaviour. Worked example with a final Newton step:
+  "Curves, surfaces and points" in the tutorials.
+- `solve!` stops before a step that is predicted to exceed half of the memory of the computer
+  (`memorylimit`), with a warning. The result up to there is complete. There is still no default time limit.
+
+## New
+
+- The number of steps can be left out with a tolerance or a limit: `solve!(problem; abstol = 1e-3)`.
+- A warning if the steps or a limit end a run before the tolerance is reached.
+- Several threads also share the bookkeeping (fit, search for missing points, neighbour search), from 1000 n-cubes on. 12 threads
+  are 2 times faster on surfaces with a cheap function; before, it made almost no difference. The result does
+  not depend on the number of threads. A function given as `errormetric` must be thread-safe.
+- `jumpcubes(p; shallow = true)` also finds poles after one or two halvings, and `solve!` warns about them: with a
+  loose tolerance the false branches of `tan(x)` were returned without a warning.
+- `mdbmplot` and the Plots.jl recipes draw problems with one parameter.
+- `mdbmplot`: arrows of the fitted gradients with the keyword `gradient`: `:all` (equal lengths),
+  `:scaled` (length proportional to the norm), `:normal` (normal of the solution set in the plotted
+  parameters, e.g. the direction of the crossing roots on a stability boundary). Options `arrowlength`,
+  `arrowspacing`, `arrowcolor`.
+
+## Fixed
+
+- `smooth(R, p; subdivisions = 1)` returned the points uncorrected.
+- `interpolationorder = 2` had no effect with `Float32`.
+- Boundary edges on the seam of a periodic parameter where a constraint crosses it.
+- The choice of the axes (`directions = :auto`) on an initial grid with unequal cells.
+- `reconstruct` failed from about 35 halvings on.
+- `getsidedata` of a problem from `solvelevels` also returned points that violate the constraint of that level.
+- Error messages for `axesextend!` of a periodic axis or with infinite ticks, negative `abstol`, `refinementratio` outside 0 to 1, and
+  limits of `errorhistogram` that are not positive.
 
 ## Documentation
 
-- Six case studies in `examples/case_studies`, with pages generated from them and tests of their
+- Nine case studies in `examples/case_studies`, with pages generated from them and tests of their
   results: cusp catastrophe, stability lobes of turning, delayed Mathieu equation, shimmy of a towed
-  wheel, two delays, four-bar linkage.
-- Isolated points (as many equations as parameters): recommended settings.
+  wheel, two delays, four-bar linkage (with an animation of the mechanism), parallel manipulator, stirred tank
+  reactor, Fermi surface.
+- The reconstruction is not free of gaps in every case, as the notes of v1.3.0 said: small holes of surfaces and open ends for
+  several equations, with the remedies, are described in "The surface has small holes" of the FAQ.
+- A continuous but very steep place can be taken for a jump, and the neighbour check then does not start there:
+  "Non-smooth and fractal sets".
 
 # MultiDimensionalBisectionMethod.jl v1.3.0
 

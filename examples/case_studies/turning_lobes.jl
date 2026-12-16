@@ -4,12 +4,11 @@
 # In dimensionless form (time in units of the natural period divided by ``2\pi``)
 #
 # ```math
-# \ddot x + \left(2\zeta + c_\mathrm{p}\tau\right)\dot x + x = w\,\bigl(x(t-\tau) - x(t)\bigr),
+# \ddot x + 2\zeta\dot x + x = w\,\bigl(x(t-\tau) - x(t)\bigr),
 # \qquad \tau = 2\pi/\Omega ,
 # ```
 #
-# with the spindle speed ``\Omega``, the chip width ``w``, the damping ratio ``\zeta`` and the
-# process damping coefficient ``c_\mathrm{p}``. On the stability boundary a pair of characteristic
+# with the spindle speed ``\Omega``, the chip width ``w``, and the damping ratio ``\zeta``. On the stability boundary a pair of characteristic
 # roots ``\pm\mathrm{i}\omega`` lies on the imaginary axis: two real equations in the three unknowns
 # ``(\Omega, w, \omega)``.
 
@@ -18,19 +17,16 @@ using CairoMakie
 
 const ζ = 0.03
 
-function characteristic(Ω, w, ω; cp = 0.0)
+function characteristic(Ω, w, ω)
     τ = 2π / Ω
     λ = im * ω
-    D = λ^2 + (2ζ + cp * τ) * λ + 1 + w * (1 - exp(-λ * τ))
+    D = λ^2 + 2ζ * λ + 1 + w * (1 - exp(-λ * τ))
     return (real(D), imag(D))
 end
 
 box = (:Ω => 0.2:0.1:2.0, :w => 0.0:0.1:1.0, :ω => 0.95:0.1:1.75)
-function lobes(cp)
-    p = MDBM.MDBMProblem((Ω, w, ω) -> characteristic(Ω, w, ω; cp), box)
-    return MDBM.solve!(p, 40; abstol = 1e-3, refinementratio = 0.5, selection = :count, verbosity = 0)
-end
-problem = lobes(0.0)
+problem = MDBM.MDBMProblem(characteristic, box)
+MDBM.solve!(problem; abstol = 1e-3, refinementratio = 0.5, selection = :count, verbosity = 0)
 
 # ## Which side is stable?
 #
@@ -53,23 +49,34 @@ extrema(rootvelocity)
 # The real part grows with the chip width at every point of every lobe. The number of unstable root
 # pairs at ``(\Omega, w)`` is therefore the number of lobes below that point, and the region below
 # all the lobes is stable.
+#
+# The plot draws this direction as arrows with `gradient = :normal`. The gradients of
+# ``\mathrm{Re}\,D`` and ``\mathrm{Im}\,D`` themselves are not normal to the lobes, because they also
+# have a component along the axis ``\omega``, which is not plotted. The combination of the two without this component
+# is the normal vector of the lobe in the plane ``(\Omega, w)``, and it points to the side where the root
+# pair has a positive real part: its ``w`` component is ``|\partial D/\partial\omega|^2\,\mathrm{Re}\,\mathrm{d}\lambda/\mathrm{d}w``.
 
-fig = let fig = Figure(size = (900, 400))
+fig = let fig = Figure(size = (900, 450))
     ax = Axis(fig[1, 1]; xlabel = "spindle speed Ω [–]", ylabel = "chip width w [–]")
     R = MDBM.reconstruct(problem)
     ω = [(R.points[i][3] + R.points[j][3]) / 2 for (i, j) in R.simplices]
-    plt = MDBM.mdbmplot!(ax, R; dims = (1, 2), color = ω, linewidth = 2)
-    MDBM.mdbmplot!(ax, MDBM.reconstruct(lobes(0.003)); dims = (1, 2), color = (:black, 0.5), linewidth = 1)
+    MDBM.mdbmplot!(ax, problem; dims = (1, 2), connection = false, points = false,      # the arrows only
+        gradient = :normal, arrowlength = 0.05, arrowcolor = :gray30)
+    plt = MDBM.mdbmplot!(ax, R; dims = (1, 2), color = ω, linewidth = 3)
     text!(ax, 0.75, 0.02; text = "stable")
+    boundary = [LineElement(color = c, linewidth = 3, points = Point2f[((k - 1) / 5, 0.5), (k / 5, 0.5)])
+                for (k, c) in enumerate(cgrad(:viridis, 5; categorical = true))]
+    arrow = [LineElement(color = :gray30, linewidth = 1.2, points = Point2f[(0.5, 0), (0.5, 0.7)]),
+             MarkerElement(marker = :utriangle, color = :gray30, markersize = 8, points = Point2f[(0.5, 0.85)])]
+    Legend(fig[0, 1:2], [boundary, arrow], ["stability boundary (colour: frequency)", "side with one more unstable root pair"];
+        orientation = :horizontal, framevisible = false)
     Colorbar(fig[1, 2], plt; label = "chatter frequency ω [–]")
     fig
 end
 
-# Thin black lines: with process damping ``c_\mathrm{p}=0.003``, which lifts the lobes at low speed.
-#
 # ## Check
 #
-# Without process damping the lobes have a closed form with the chatter frequency as parameter:
+# The lobes have a closed form with the chatter frequency as parameter:
 # ``w=\frac{(1-\omega^2)^2+4\zeta^2\omega^2}{2(\omega^2-1)}``, and ``\omega\tau`` follows from the phase of
 # ``1+(1-\omega^2+2\mathrm{i}\zeta\omega)/w``. The lowest point of every lobe is ``w=2\zeta(1+\zeta)``.
 

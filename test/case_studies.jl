@@ -9,6 +9,8 @@ function checkcase(::Val{:turning_lobes}, M)
     @test M.error_lobes < 2.5e-3                                # two equations: up to twice the tolerance 1e-3
     @test M.lowest_w ≈ 2M.ζ * (1 + M.ζ) atol = 1e-3
     @test all(>(0), M.rootvelocity)                             # every lobe destabilizes
+    arrows = M.MDBM.gradientarrows(M.problem, (1, 2), :normal)[2][1]
+    @test all(g -> g[2] > 0, arrows)                            # the arrows of the figure say the same
 end
 function checkcase(::Val{:delayed_mathieu}, M)
     @test M.error_r40.largest < 3e-3 && M.error_r20.largest < 9e-3
@@ -35,6 +37,22 @@ function checkcase(::Val{:four_bar_linkage}, M)
     @test M.error_grashof < 1.5e-3 && M.error_nongrashof < 1.5e-3
     @test all(p -> M.transmission(p...) >= -1e-3, zip(M.MDBM.getinterpolatedsolution(M.good)...))
     @test 0 < length(M.good.ncubes) < length(M.grashof.ncubes)
+    for (circuits, r₂) in zip(M.moves, (3.5, 2.3)), X in circuits   # the animation: rigid links, closed and continuous motion
+        @test maximum(p -> maximum(abs, M.closure(p..., r₂)), X) < 1e-3
+        @test maximum(i -> hypot((X[mod1(i + 1, end)]-X[i])[1:2]...), eachindex(X)) < 0.15
+    end
+end
+function checkcase(::Val{:rpr_manipulator}, M)
+    @test M.error_surface < 0.05                                # tolerance 0.02; largest where the two parts intersect
+    @test M.smallest_stroke > -0.03
+end
+function checkcase(::Val{:stirred_tank}, M)
+    @test M.error_fold < 1.5 && M.error_hopf < 1.5              # in units of the tolerances
+end
+function checkcase(::Val{:fermi_surface}, M)
+    @test M.χ == [2, -4, 2]
+    @test M.open_edges == [0, 0, 0]
+    @test M.error_energy < 0.02
 end
 
 @testset "isolated points on coarse grids" begin
@@ -43,7 +61,7 @@ end
                (2, (x, y) -> (sin(1.5x) + 0.5y, cos(y) - 1 + x + 0.6y)))
     for (n, f) in systems, s in range(0.03, 0.97; length=25)     # position of the root in its first n-cube
         offset = ntuple(i -> mod(s * (1, 1.618, 2.414)[i], 1), n)
-        m = solve!(MDBMProblem(f, [(-2-o):1.0:3.0 for o in offset]), 8; ncubetolerance=1.0, neighbourcheck=:every, verbosity=0)
+        m = solve!(MDBMProblem(f, [(-2-o):1.0:3.0 for o in offset]), 8; verbosity=0)
         x = getinterpolatedsolution(m)
         @test any(k -> norm(getindex.(x, k)) < 0.02, eachindex(m.ncubes))
     end

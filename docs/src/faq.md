@@ -26,6 +26,17 @@ In the order to try:
 surface. For a closed solution inside the box it must be empty; a free end inside the box
 marks a gap.
 
+## The surface has small holes
+
+A surface can cut off a tiny corner of an n-cube that the fitted plane misses; the n-cube is then rejected and its
+triangle is missing. Of 100 random surfaces (`abstol = 1e-2`, mesh 0.2) 31 had such holes, the longest open edge was
+0.0185, usually far below the tolerance. They matter if the surface has to be closed, for example for a volume or a
+3D print. `ncubetolerance = 1` accepts more n-cubes: 1 of the 100 surfaces still had a hole, for 21 % more evaluations. For curves
+in the plane (60 random ones) no gap was found.
+
+With two equations in three parameters about 6–8 % of random curves had a gap, because a face carries only one point.
+One more uniform step, `solve!(p, 1)`, closed most of them, and so does another initial grid.
+
 ## There are scattered n-cubes that do not belong to the solution
 
 - **A function that is not thread-safe**, run with several threads: shared work arrays are
@@ -50,7 +61,7 @@ after `k` steps in any case; set `evaluationlimit` as well, and check
   what you expect, the time is spent in your function. Profile the function alone.
 - Start Julia with threads if the function is thread-safe and costs more than a few
   microseconds.
-- For a very cheap function in two parameters, a full grid may simply be faster
+- For a very cheap function in two parameters, a brute-force grid may simply be faster
   ([Expensive functions](@ref)).
 
 ## `mdbmplot` is not defined

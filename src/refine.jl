@@ -335,6 +335,24 @@ function isjump(m::MDBMCore{N}, i::Integer, levels::Integer) where {N}
     return p !== nothing && rangeratio(m, p, levels) >= 0.5
 end
 
+"""
+The range of the function over the corners of the `i`-th n-cube is at least 1.5 times the range over one of the
+n-cubes that were halved on the way to it, as at a pole. It needs one halving only, where `isjump` needs several.
+"""
+function growsrange(m::MDBMCore{N,Nf}, i::Integer) where {N,Nf}
+    a, origin, rc = m.ncubes[i], m.data[i].origin, m.data[i].rng
+    all(isfinite, rc) || return false
+    while origin != 0
+        a = parentof(a, origin)
+        s = get(m.splits, a, nothing)
+        s === nothing && return false
+        ra = storedrange(m, a, false)
+        ra !== nothing && any(j -> 0 < ra[j] <= rc[j] / 1.5, 1:Nf) && return true
+        origin = s[2]
+    end
+    return false
+end
+
 # The same question for an n-cube whose axes were not halved equally often. Halving an axis along which
 # the function hardly changes does not reduce the range, so the number of halvings says nothing: the
 # n-cube is compared with the closest ancestor for which a linear function with the ancestor's own

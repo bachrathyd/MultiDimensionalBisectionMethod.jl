@@ -119,6 +119,36 @@ end
     @test maximum(abs.(3 .* x .- 2 .* y .- 0.1)) < 1e-12
 end
 
+@testset "gradient arrows" begin
+    line = solve!(MDBMProblem((x, y) -> 3x - 2y - 0.1, [0.0:0.5:1.0, 0.0:0.25:1.0]), 2; verbosity=0)
+    for mode in (:all, :scaled, :normal)
+        p, v, labels = MDBM.gradientarrows(line, (1, 2), mode)
+        @test length(p) == length(v[1]) == length(line.ncubes) && length(v) == length(labels) == 1
+        @test all(g -> all(g .≈ (3.0, -2.0)), v[1])
+    end
+    # unit circle as projection of a curve in space: the normal is radial and never changes its side
+    curve = solve!(MDBMProblem((x, y, z) -> (z - x * y, x^2 + y^2 - 1), ax3), 5; verbosity=0)
+    p, v, _ = MDBM.gradientarrows(curve, (1, 2), :normal)
+    radial = [(q[1] * g[1] + q[2] * g[2]) / hypot(q...) / hypot(g...) for (q, g) in zip(p, v[1])]
+    @test all(>(0.999), radial) || all(<(-0.999), radial)
+    @test length(MDBM.gradientarrows(curve, (1, 2, 3), :all)[2]) == 2
+    # characteristic equation λ² + dλ + k = 0: the roots cross at d = 0 and are unstable for d < 0
+    D(d, k, ω) = (s = im * ω; z = s^2 + d * s + k; (real(z), imag(z)))
+    osc = solve!(MDBMProblem(D, (:d => -1.1:0.5:1.0, :k => 0.5:0.5:2.0, :ω => 0.3:0.5:1.8)), 4; verbosity=0)
+    @test all(g -> g[1] < 0 && abs(g[2]) < 5e-2 * abs(g[1]), MDBM.gradientarrows(osc, (1, 2), :normal)[2][1])    # fitted gradients: first order in the size of the n-cubes
+    # region: arrows only at the boundary, into the region
+    disc = solve!(MDBMProblem(nothing, ax2; constraint=(x, y) -> 1 - x^2 - y^2), 4; verbosity=0)
+    p, v, labels = MDBM.gradientarrows(disc, (1, 2), :all)
+    @test labels == ["∇c1"] && 0 < count(!isnothing, v[1]) < length(p)
+    @test all(i -> v[1][i] === nothing || sum(p[i] .* v[1][i]) < 0, eachindex(p))
+    @test_throws ArgumentError MDBM.gradientarrows(line, (1, 2), :foo)
+    @test_throws ArgumentError MDBM.gradientarrows(curve, (1, 2, 3), :normal)
+    @test_throws ArgumentError MDBM.gradientarrows(disc, (1, 2), :normal)
+    u = [(x, 0.0) for x in 0:0.1:1]
+    @test MDBM.thinpoints(u, trues(11), 0.25) == [1, 4, 7, 10]
+    @test MDBM.thinpoints(u, u .!= Ref((0.0, 0.0)), 0) == 2:11
+end
+
 @testset "constraints" begin
     circ(x, y) = x^2 + y^2 - 4.0
     axc = [-5.0:2.5:5.0, -5.0:2.0:5.0]
@@ -1252,7 +1282,7 @@ end
     solve!(p, 4; verbosity=0)
     s = sprint(show, p)
     @test occursin("finest step 0.0625 (level 4)", s)
-    @test occursin("equivalent full grid: 9409 points", s)       # (6·16 + 1)²
+    @test occursin("equivalent brute-force grid: 9409 points", s)       # (6·16 + 1)²
     @test !occursin(", c ", s)
     @test MDBM.bruteforcepoints(p.core) == 97.0^2
     q = MDBMProblem((x, y) -> x^2 + y^2 - 4.0, (-3:1.0:3, -3:1.0:3); constraint=(x, y) -> x)
@@ -1269,7 +1299,7 @@ end
         flush(io)
         read(path, String)
     end
-    @test occursin("equivalent full grid", out) && occursin("error indicator, log scale", out)
+    @test occursin("equivalent brute-force grid", out) && occursin("error indicator, log scale", out)
 
     f(x, y) = abs(x)^0.1 + abs(sin(y))^0.1 + sin(1.0 / x) - 1.2
     e = MDBMProblem(f, (:x => -5:2.5:5, :y => -3:1.5:3))
@@ -1339,3 +1369,4 @@ end
     @test MDBM.cubequantity(m, :red) === nothing && MDBM.cubequantity(m, nothing) === nothing
 end
 include("case_studies.jl")
+include("review.jl")

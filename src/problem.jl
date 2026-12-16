@@ -300,7 +300,7 @@ end
 finestlevels(core::MDBMCore{N}) where {N} =
     ntuple(d -> isempty(core.ncubes) ? 0 : Int(maximum(c -> c.level[d], core.ncubes)), Val(N))
 
-"Number of points of the full grid that has the finest step of the n-cubes along every axis."
+"Number of points of the brute-force grid that has the finest step of the n-cubes along every axis."
 bruteforcepoints(core::MDBMCore) =
     prod(Float64(ncells(ax)) * 2.0^L + !ax.periodic for (ax, L) in zip(core.axes, finestlevels(core)); init=1.0)
 
@@ -308,7 +308,7 @@ function efficiencyline(io::IO, core::MDBMCore, nc::Int)
     bf = bruteforcepoints(core)
     ev = length(core.fcache) + (nc > 0 ? length(core.ccache) : 0)
     pct = 100 * length(core.fcache) / bf
-    print(io, "  equivalent full grid: ", fmtcount(bf), " points; f evaluations ", length(core.fcache),
+    print(io, "  equivalent brute-force grid: ", fmtcount(bf), " points; f evaluations ", length(core.fcache),
         " = ", round(pct; sigdigits=3), " % of it (", round(bf / max(length(core.fcache), 1); sigdigits=3), "× fewer)")
     nc > 0 && print(io, ", c evaluations ", length(core.ccache))
     return ev
@@ -361,11 +361,13 @@ function axesextend!(m::MDBMProblem{N}, axis; prepend=(), append=(), initialcube
     d = axis isa Integer ? Int(axis) : findfirst(a -> a.name == Symbol(axis), core.axes)
     (d !== nothing && 1 <= d <= N) || throw(ArgumentError("no axis $axis"))
     ax = core.axes[d]
+    ax.periodic && throw(ArgumentError("axis $(ax.name) is periodic: its range is the whole period and cannot be extended"))
     T = eltype(ax.ticks)
     pre = T[x for x in prepend]
     post = T[x for x in append]
     new = vcat(pre, ax.ticks, post)
     if T <: Real
+        all(isfinite, new) || throw(ArgumentError("the new ticks must be finite"))
         (issorted(new) && allunique(new)) || (issorted(new; rev=true) && allunique(new)) ||
             throw(ArgumentError("the extended axis must be strictly monotonic"))
     end

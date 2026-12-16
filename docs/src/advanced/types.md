@@ -49,7 +49,7 @@ poses[1], r[1]
 
 (`ncubetolerance = 0` keeps the points inside their n-cubes, so that nothing is extrapolated
 across a corner of the path.) For such an axis the method has no notion of length: a
-tolerance (`abstol`) counts one initial cell of that axis as two units.
+tolerance (`abstol`) counts one initial cell of that axis as one unit of length.
 
 ## The values: which type is stored
 

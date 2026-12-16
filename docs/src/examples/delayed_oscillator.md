@@ -108,7 +108,7 @@ points_c2 = count(v -> !isnan(v[2]), values(problem.ccache))
 (gain_limit = points_c1, eigenvalue_problems = points_c2, amplitudes = length(problem.sidecache))
 ```
 
-A full grid with the cell size of the smallest n-cubes would need
+A brute-force grid with the cell size of the smallest n-cubes would need
 
 ```@example dl
 finest = maximum(MDBM.getcubelevel(problem))

@@ -71,6 +71,64 @@ end
 # Coupler curves; the colours are the circuits, the yellow parts have a transmission angle of at
 # least 45°, the triangles are the fixed pivots.
 #
+# ## The linkage in motion
+#
+# `polylines` returns every circuit as a chain of points in order, so the position along the chain is a phase
+# that moves the linkage. The phase is proportional to the distance in ``(x,y,\theta)``, with 1 rad counted as 1 m.
+
+function motion(R, line, frames)
+    X = [collect(R.points[i]) for i in line]
+    for k in 2:length(X)                                 # θ without the jumps at ±π
+        X[k][3] += 2π * round((X[k-1][3] - X[k][3]) / 2π)
+    end
+    s = cumsum([0.0; [hypot(d...) for d in diff(X)]])
+    return map(s[end] .* (0:frames-1) ./ frames) do t
+        k = searchsortedlast(s, t)
+        X[k] + (X[k+1] - X[k]) * (t - s[k]) / (s[k+1] - s[k])
+    end
+end
+function motions(m, frames)                              # all circuits in the same total number of frames
+    R = MDBM.reconstruct(m)
+    lines = MDBM.polylines(R)
+    return [motion(R, line, frames ÷ length(lines)) for line in lines]
+end
+moves = (motions(grashof, 240), motions(nongrashof, 240))
+
+#-
+
+animation = let fig = Figure(size = (900, 430))
+    frame = Observable(1)
+    for (k, (circuits, r₂)) in enumerate(zip(moves, (3.5, 2.3)))
+        ax = Axis(fig[1, k]; xlabel = "x [m]", ylabel = "y [m]", aspect = DataAspect(), title = "r₂ = $r₂ m",
+            limits = (-2.8, 7.2, -4.2, 4.6))
+        n = length(first(circuits))
+        colors = Makie.wong_colors()
+        for (q, X) in enumerate(circuits)
+            lines!(ax, [Point2f(p[1], p[2]) for p in [X; X[1:1]]]; color = (colors[q], 0.35), linewidth = 2)
+        end
+        now = @lift(fld1($frame, n))                     # the circuit and the position in it
+        X = @lift(circuits[$now][mod1($frame, n)])
+        plate = @lift(Point2f[joints($X...)..., ($X[1], $X[2])])
+        trace = @lift([Point2f(p[1], p[2]) for p in circuits[$now][1:mod1($frame, n)]])
+        poly!(ax, plate; color = (:gray, 0.35), strokecolor = :gray30, strokewidth = 2)
+        lines!(ax, @lift([Point2f(0, 0), $plate[1]]); color = :black, linewidth = 5)
+        lines!(ax, @lift([Point2f(g, 0), $plate[2]]); color = :black, linewidth = 5)
+        lines!(ax, trace; color = @lift(colors[$now]), linewidth = 3)
+        scatter!(ax, plate; color = [:white, :white, :crimson], strokecolor = :black, strokewidth = 1.5, markersize = 11)
+        scatter!(ax, [(0.0, 0.0), (g, 0.0)]; color = :black, marker = :utriangle, markersize = 16)
+    end
+    record(fig, "four_bar_linkage.gif", 1:240; framerate = 24, px_per_unit = 1) do i
+        frame[] = i
+    end
+end
+nothing #hide
+
+# ![The two linkages in motion](four_bar_linkage.gif)
+#
+# Left: the linkage runs through the first circuit, then jumps to the second one. The jump is not a
+# motion: the linkage has to be taken apart for it. Right: all positions belong to one continuous motion.
+# Black: crank and rocker, gray: the coupler, red: the coupler point.
+#
 # ## Check
 #
 # For a given crank angle the position follows from the intersection of two circles.

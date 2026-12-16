@@ -152,7 +152,10 @@ Where a smooth function changes by its full range within one cell of the first l
 corner values does not shrink there either, and the test can flag smooth n-cubes. For `y = sin(1/x)` with
 steps of 0.05 in `x` this happens at `x ≈ 0.05` with uniform refinement and `directions = :all`
 (95–111 n-cubes, whose points then keep an error of about 3·10⁻⁴). `solve!` warns about flagged n-cubes. If the
-function has no jump, use a finer initial grid or `jumpcheck = 0`.
+function has no jump, use a finer initial grid or `jumpcheck = 0`. A flagged n-cube does not start the
+neighbour check either, so a thin part behind a very steep place can stay lost: for a disc with an arm 0.14 wide
+(initial step 1, 6 steps, the arm given by an ellipse equation with slopes up to about 30) the search stops at
+the root of the arm with the default, and finds the whole arm with `jumpcheck = 0` or `neighbourcheck = :every`.
 
 ### Cost of the jump test
 

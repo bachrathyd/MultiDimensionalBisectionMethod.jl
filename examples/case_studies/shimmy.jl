@@ -71,6 +71,7 @@ double = MDBM.MDBMProblem((V, L, ω₁, ω₂) -> (D(V, L, ω₁, Σ, 0.02)..., 
                           (:V => 0.1:0.05:0.5, :L => 0.03:0.5:3.03, :ω₁ => 0.5:1.0:7.5, :ω₂ => 0.5:1.0:7.5);
                           constraint = (V, L, ω₁, ω₂) -> ω₂ - ω₁ - 1)
 MDBM.solve!(double, 8; verbosity = 0)
+MDBM.interpolate!(double; refit = true, interpolationorder = 1)      # from the centres of the n-cubes to the fitted points
 points = unique(p -> round.(p; digits = 2), collect(zip(MDBM.getinterpolatedsolution(double)...)))
 
 # ## Check

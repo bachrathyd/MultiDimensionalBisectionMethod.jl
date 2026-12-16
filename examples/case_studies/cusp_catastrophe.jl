@@ -29,16 +29,15 @@ foldcurve = MDBM.MDBMProblem(fold, box)
 MDBM.solve!(foldcurve, 40; abstol = 1e-3, refinementratio = 0.5, selection = :count, verbosity = 0)
 
 cusppoint = MDBM.MDBMProblem(cusp, box)
-MDBM.solve!(cusppoint, 12; ncubetolerance = 1.0, neighbourcheck = :every, verbosity = 0)
+MDBM.solve!(cusppoint, 12; verbosity = 0)
+MDBM.interpolate!(cusppoint; refit = true, interpolationorder = 1)   # from the centres of the n-cubes to the fitted points
 
 (surface = length(surface.ncubes), fold = length(foldcurve.ncubes), cusp = length(cusppoint.ncubes))
 
-# The two settings of the last call matter. A curve or a surface that is lost in one n-cube of a coarse
-# grid is found again from its neighbours; an isolated point has no neighbours. With as many equations
-# as parameters and a strongly nonlinear function, keep the n-cubes whose fitted point lies a little
-# further outside (`ncubetolerance = 1`) and check the neighbours after every step. With the default
-# settings this cusp is lost for more than a quarter of the positions of such a coarse grid, with the
-# settings above for none of 300 random positions, for twice the evaluations.
+# A curve or a surface that is lost in one n-cube of a coarse grid is found again from its neighbours; an
+# isolated point has no neighbours. With as many equations as parameters the solver therefore keeps every
+# n-cube in which all equations change sign (`interpolationorder = 0` is the default there) and returns its
+# centre. The last line of the cusp moves the points from the centres to the roots of the linear fit, without new evaluations.
 #
 # The surface is coloured by the state; the fold curve is drawn on it and in the plane of the two
 # parameters, where it is the boundary of the region with three equilibria.

@@ -43,7 +43,7 @@ call) reached 18× on 72 threads, because the two hyperthreads of a core share i
 floating-point units. Use all Julia threads with one BLAS thread
 (`LinearAlgebra.BLAS.set_num_threads(1)`); 1 Julia thread with 72 BLAS threads was slower than
 1 × 1. On a shared machine leave the busy cores free: with three cores used by another job,
-68 threads were 10–25 % faster than 72. Below about 5 µs per call a full grid evaluated on
+68 threads were 10–25 % faster than 72. Below about 5 µs per call a brute-force grid evaluated on
 72 threads can be faster than the method.
 
 ## One call per step: `vectorized`
@@ -139,7 +139,7 @@ With `verbosity ≥ 1` a step predicted to take more than `predictionthreshold` 
   parameters.
 - **Cheap constraints first** — an n-cube that a cheap constraint rules out is never passed to
   the expensive functions; see [Constraints and regions](@ref).
-- **A coarser initial grid** costs fewer points on the first, full grid, as long as it still
+- **A coarser initial grid** costs fewer points on the initial grid, as long as it still
   resolves every branch.
 
 ## Nothing is evaluated twice
@@ -163,5 +163,5 @@ length(xs), values[1]
 The bookkeeping costs about 1–2 µs per evaluated point. Measured against evaluating the same
 function on the full fine grid, the method was faster in every tested case once the function
 cost more than about **0.1 µs per call on one thread** (about 0.5 µs on 12 threads, because
-the full grid parallelises perfectly). For a function as cheap as a few floating-point
-operations in two parameters, a full grid and a contouring routine is the simpler tool.
+the brute-force grid parallelises perfectly). For a function as cheap as a few floating-point
+operations in two parameters, a brute-force grid and a contouring routine is the simpler tool.

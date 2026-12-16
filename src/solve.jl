@@ -1,8 +1,9 @@
 const SOLVEKEYWORDS = (:directions, :refinementratio, :abstol, :selection, :maxleveldiff, :globalleveldiff, :balancecheck, :jumpcheck, :neighbourcheck,
-    :neighbourmode, :maxneighbouriteration, :timelimit, :evaluationlimit, :predictionthreshold, :sidedatatol, :sidedatametric, :verbosity, :warnings)
+    :neighbourmode, :maxneighbouriteration, :timelimit, :evaluationlimit, :memorylimit, :predictionthreshold, :sidedatatol, :sidedatametric, :verbosity, :warnings)
 
 """
     solve!(problem::MDBMProblem, steps::Integer; kwargs...) -> problem
+    solve!(problem::MDBMProblem; abstol, kwargs...) -> problem
 
 Refine the n-cubes that bracket the solution `steps` times and run the neighbour check. The
 problem is modified and returned; calling `solve!` again continues from the present state
@@ -12,17 +13,20 @@ With the default keywords every bracketing n-cube is halved in every step (unifo
 refinement). With `abstol` (and `refinementratio`, `selection`) only the n-cubes whose
 estimated error is above the tolerance are halved, each along the axes that need it
 (`directions`), and `steps` is the upper limit of the number of steps: the refinement stops
-earlier when no n-cube is above the tolerance.
+earlier when no n-cube is above the tolerance. If the steps run out first, `solve!` warns. With `abstol`
+(or a `timelimit` or `evaluationlimit`) `steps` can be left out: the refinement then runs until the
+tolerance or the limit is reached.
 
 This is the method of `CommonSolve.solve!` for an [`MDBMProblem`](@ref).
 
 # Arguments
 - `problem`: the problem, see [`MDBMProblem`](@ref).
 - `steps`: number of refinement steps (upper limit in an adaptive run); `0` evaluates the
-  initial grid only.
+  initial grid only. Optional with `abstol`, `timelimit` or `evaluationlimit`.
 
 # Keywords
-- interpolation: `interpolationorder`, `normp`, `ncubetolerance`, `requiresignchange`,
+- interpolation: `interpolationorder` (default 1; 0 with as many equations as two or more parameters, where a
+  lost n-cube is a lost solution, see "Isolated points" in the documentation), `normp`, `ncubetolerance`, `requiresignchange`,
   `constraintpinning`, `errorindicator`, `inheritederror` (see [`FitOptions`](@ref));
 - `abstol`: requested accuracy of the points. A number is a distance in the parameter space
   and therefore assumes parameters of comparable scale and unit; for parameters of different
@@ -43,14 +47,14 @@ This is the method of `CommonSolve.solve!` for an [`MDBMProblem`](@ref).
   (the n-cubes are graded in every step, which also acts as a safeguard of the error
   indicator; the behaviour of v1.0.0, up to 2× slower where the levels spread widely) or
   `:never` (the same as `maxleveldiff = 0`);
-- false sign changes: `jumpcheck = :auto` (default: 4 with interpolation order 1 and 2, 0 with
-  order 0), `k` or `0` (off): an n-cube whose sign change comes from a jump or a pole of the
+- false sign changes: `jumpcheck = :auto` (default: 4; 0 if
+  `interpolationorder = 0` is given), `k` or `0` (off): an n-cube whose sign change comes from a jump or a pole of the
   function is not refined any more, see [`jumpcubes`](@ref). The n-cubes stay in the result,
   `solve!` warns about them (with `verbosity ≥ 1`); remove them with
   `dropcubes!(problem, jumpcubes(problem; levels = k))`. The test uses only stored values;
   it costs about 0.5 % of the run time of a cheap function;
-- neighbours: `neighbourcheck` = `:end` (once after the last step), `:every` (after every
-  step) or `:never`; `neighbourmode`, `maxneighbouriteration` (see [`checkneighbour!`](@ref));
+- neighbours: `neighbourcheck` = `:end` (once after the last step; default), `:every` (after every
+  step; default with as many equations as parameters) or `:never`; `neighbourmode`, `maxneighbouriteration` (see [`checkneighbour!`](@ref));
 - side data: with `sidedatatol > 0` an n-cube is refined in addition if the side data varies
   by more than `sidedatatol` over its corners (largest minus smallest value of
   `sidedatametric(s)`, by default the value itself or its first component). The default 0
@@ -58,19 +62,24 @@ This is the method of `CommonSolve.solve!` for an [`MDBMProblem`](@ref).
   adaptive rule (`abstol`, `refinementratio`);
 - budget: `timelimit` (seconds) and `evaluationlimit` for this call. Before a step the cost
   of the step is predicted from the previous ones (see [`predictstep`](@ref)); the
-  refinement stops if the prediction exceeds what is left of the budget;
+  refinement stops if the prediction exceeds what is left of the budget. There is no limit of the time
+  by default; a long step is announced (`predictionthreshold`);
+- `memorylimit` (bytes; default: half of the memory of the computer, `Inf` switches it off): safeguard
+  against a run that never reaches its tolerance (noise, a fractal set, a tolerance far too small). The refinement
+  stops *before* a step that is predicted to exceed it, with a warning. The result up to there is complete and
+  another `solve!` continues from it;
 - `errormetric`: how the error is measured for the adaptive refinement when the parameters
   have different units or scales: a symmetric positive definite matrix `W` (distance
   `√(Δxᵀ W Δx)`; `Diagonal(1 ./ tol.^2)` with `abstol = 1` is the same as `abstol = tol`) or
   a function `(Δx, x) -> distance` (for example a tolerance that depends on the position
   `x`); compared with the number `abstol`. See [`FitOptions`](@ref);
-- `verbosity`: `0` silent, `1` one summary line, `2` one line per step, the equivalent full
+- `verbosity`: `0` silent, `1` one summary line, `2` one line per step, the equivalent brute-force
   grid with the fraction of it that was evaluated, and a histogram of the error indicators
   ([`errorhistogram`](@ref); in a terminal it is redrawn in place after every step), `3` also one
   line per stage (no redrawing). From `verbosity = 1` on, a step that is predicted to take at least
   `predictionthreshold` seconds (default 5) is announced before it starts;
-- `warnings`: `false` switches off the warnings about jumps and poles and about errors thrown by
-  the function (default `true`; printed from `verbosity = 1` on). The result is the same and
+- `warnings`: `false` switches off the warnings about a tolerance that is not reached, jumps and poles, and
+  errors thrown by the function (default `true`; printed from `verbosity = 1` on, that of `memorylimit` always). The result is the same and
   the other output stays.
 # Examples
 ```julia
@@ -81,7 +90,7 @@ grid = (:x => -2:0.5:2, :y => -2:0.5:2)
 
 uniform = MDBM.solve!(MDBM.MDBMProblem(f, grid), 6)                 # six halvings everywhere
 
-adaptive = MDBM.solve!(MDBM.MDBMProblem(f, grid), 50;               # refine to a tolerance
+adaptive = MDBM.solve!(MDBM.MDBMProblem(f, grid);                   # refine to a tolerance
                        abstol = 1e-4, refinementratio = 0.5, selection = :count)
 
 MDBM.solve!(uniform, 2; verbosity = 2)                              # two more steps, one line per step
@@ -102,20 +111,24 @@ See also [`MDBMProblem`](@ref), [`getinterpolatedsolution`](@ref), [`reconstruct
 function solve!(m::MDBMProblem{N}, iteration::Integer;
     directions=nothing, refinementratio::Real=1.0, abstol::Union{Real,Tuple,AbstractVector}=0.0, selection::Symbol=:minmax,
     maxleveldiff::Integer=1, globalleveldiff::Integer=0, balancecheck::Symbol=:end, jumpcheck::Union{Integer,Symbol}=:auto,
-    neighbourcheck::Symbol=:end, neighbourmode::Symbol=:signchange, maxneighbouriteration::Integer=0,
-    timelimit::Real=Inf, evaluationlimit::Real=Inf, predictionthreshold::Real=5.0,
+    neighbourcheck::Symbol=defaultorder(m) == 0 ? :every : :end, neighbourmode::Symbol=:signchange, maxneighbouriteration::Integer=0,
+    timelimit::Real=Inf, evaluationlimit::Real=Inf, memorylimit::Real=Sys.total_memory() / 2, predictionthreshold::Real=5.0,
     sidedatatol::Real=0.0, sidedatametric=defaultsidemetric,
     verbosity::Integer=1, warnings::Bool=true, kwargs...) where {N}
     neighbourcheck in (:end, :every, :never) || throw(ArgumentError("unknown neighbourcheck $neighbourcheck"))
     balancecheck in (:end, :every, :never) || throw(ArgumentError("unknown balancecheck $balancecheck"))
     (jumpcheck === :auto || (jumpcheck isa Integer && jumpcheck >= 0)) ||
         throw(ArgumentError("jumpcheck must be :auto, 0 (off) or the number of levels of the test"))
+    0 <= refinementratio <= 1 || throw(ArgumentError("refinementratio = $refinementratio: it must be between 0 and 1"))
+    (abstol isa Real && !(0 <= abstol < Inf)) && throw(ArgumentError("abstol = $abstol: it must not be negative"))
+    iteration >= 0 || throw(ArgumentError("the number of steps must not be negative"))
     adaptive = refinementratio < 1 || any(>(0), abstol)
     directions === nothing && (directions = adaptive ? :auto : :all)
     rounds = splitrounds(m, directions)
     isotropic(m.core, rounds) || (maxleveldiff = 0)
     steplevel = balancecheck === :every ? maxleveldiff : 0        # grading inside the refinement loop
-    kwargs = (; directional=rounds === :auto, kwargs...)
+    ordergiven = haskey(kwargs, :interpolationorder)
+    kwargs = (; interpolationorder=defaultorder(m), directional=rounds === :auto, kwargs...)
     if abstol isa Real
         opt = fitoptions(; also=SOLVEKEYWORDS, kwargs...)
     else
@@ -125,8 +138,8 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
         opt = fitoptions(; also=SOLVEKEYWORDS, errorscale=collect(Float64, abstol), kwargs...)
         abstol = 1.0
     end
-    # order 1 and 2 find roots: n-cubes on a jump or a pole are not refined; order 0 keeps every sign change
-    jumpcheck === :auto && (jumpcheck = opt.interpolationorder == 0 ? 0 : 4)
+    # n-cubes on a jump or a pole are not refined; order 0, if asked for, keeps every sign change
+    jumpcheck === :auto && (jumpcheck = ordergiven && opt.interpolationorder == 0 ? 0 : 4)
     if opt.predictive && neighbourcheck === :end && (refinementratio < 1 || abstol > 0)
         # A child that was wrongly skipped must be found again before the next selection, otherwise
         # it re-enters only at the end, without a parent, and is not refined to the tolerance.
@@ -146,19 +159,31 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
         draw!(live, m.core)
     end
     k = 0
+    memory = memoryestimate(m)
     stopped = false                         # budget exhausted
+    reason = ""                             # ... which one
     while true
     while k < iteration
         k += 1
         p = predictstep(m)
+        bytes = memoryestimate(m)
         if p !== nothing
             if time() - t0 + p.seconds >= timelimit
                 verbosity >= 1 && (erase!(live); println("  stopped before step $k: predicted ", round(p.seconds; sigdigits=3), " s exceeds the time limit"))
-                stopped = true
+                stopped, reason = true, "the time limit stopped the refinement"
                 break
             elseif length(m.fcache) + length(m.ccache) - evals0 + p.evaluations > evaluationlimit
                 verbosity >= 1 && (erase!(live); println("  stopped before step $k: predicted ", p.evaluations, " evaluations exceed the evaluation limit"))
-                stopped = true
+                stopped, reason = true, "the evaluation limit stopped the refinement"
+                break
+            end
+            if bytes + (bytes - memory) * max(p.growth, 1) > memorylimit
+                erase!(live)
+                warnings && @warn string("`solve!` stopped before step ", k, ": with ", length(m.ncubes), " n-cubes the problem uses about ",
+                    Base.format_bytes(bytes), ", and the next step would exceed the memory limit of ", Base.format_bytes(round(Int, memorylimit)),
+                    ". The result up to here is complete. Is the solution set noisy or fractal, or the tolerance too small? ",
+                    "Otherwise continue with another `solve!` and a larger `memorylimit` (bytes).")
+                stopped, reason = true, "the memory limit stopped the refinement"
                 break
             end
             if verbosity >= 1 && p.seconds >= predictionthreshold
@@ -168,6 +193,7 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
                 draw!(live, m.core)
             end
         end
+        memory = bytes
         logk = length(m.log)
         also = sidedatatol > 0 && m.sidedata !== nothing ? sideselection(m, sidedatatol, sidedatametric) : nothing
         nsplit = refine!(m.core; directions=directions, refinementratio=refinementratio, abstol=abstol, selection=selection,
@@ -232,15 +258,50 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
         end
         nbad = count(v -> !all(isfinite, v), values(m.fcache))
         nbad > 0 && println("  note: the function is NaN or Inf at ", nbad, " of the evaluated points; n-cubes with such a corner are not kept")
-        if warnings && jumpcheck > 0
-            nj = count(jumpcubes(m.core; levels=jumpcheck))
+        jumps = jumpcheck > 0 ? jumpcubes(m.core; levels=jumpcheck) : fill(false, length(m.ncubes))
+        if warnings && abstol > 0 && (stopped || k >= iteration)
+            open = [i for i in eachindex(m.ncubes) if !(m.data[i].err < abstol) && !jumps[i] && cansplit(m.ncubes[i], m.data[i].axes)]
+            if !isempty(open)
+                worst = maximum(i -> (e = m.data[i].err; isfinite(e) ? e : zero(e)), open)
+                @warn string("the tolerance is not reached: ", stopped ? reason : "the $iteration steps ran out", " with ", length(open), " of the ",
+                    length(m.ncubes), " n-cubes above it", worst > 0 ? string(" (largest estimated error: ", round(worst / abstol; sigdigits=2), " times the tolerance)") :
+                    " (without an error estimate yet)", ". Continue with another `solve!`; without a number of steps it refines until the tolerance is reached.")
+            end
+        end
+        if warnings
+            nj = count(jumps)
             nj > 0 && @warn string(nj, " of the ", length(m.ncubes), " n-cubes look like a jump or a pole of the function (a sign change ",
                 "that does not shrink with the n-cube) and were not refined further. Remove them with ",
                 "`dropcubes!(problem, jumpcubes(problem))`; to keep and refine them use `interpolationorder = 0` or `jumpcheck = 0`. ",
                 "See \"Jumps and poles\" in the documentation.")
+            # poles that a loose tolerance left too coarse for this test
+            np = jumpcheck > 0 ? count(jumpcubes(m.core; levels=jumpcheck, shallow=true)) - nj : 0
+            np > 0 && @warn string(np, " of the ", length(m.ncubes), " n-cubes may lie on a pole of the function: the values at their corners grew ",
+                "while the n-cubes became smaller. They are too coarse for a certain answer; refine further, or remove them with ",
+                "`dropcubes!(problem, jumpcubes(problem; shallow = true))`.")
         end
     end
     return m
+end
+
+# without a number of steps: until the tolerance or a limit is reached (MAXLEVEL halvings of every axis at most)
+function solve!(m::MDBMProblem{N}; abstol=0.0, timelimit::Real=Inf, evaluationlimit::Real=Inf, kwargs...) where {N}
+    (any(>(0), abstol) || isfinite(timelimit) || isfinite(evaluationlimit)) ||
+        throw(ArgumentError("give the number of refinement steps, `solve!(problem, 5)`, or a tolerance, `solve!(problem; abstol = 1e-3)`"))
+    return solve!(m, N * MAXLEVEL; abstol, timelimit, evaluationlimit, kwargs...)
+end
+
+# Isolated points: the linear fit can reject the one n-cube that contains the root; a sign change of every equation is safer.
+# With one parameter the fit accepts every sign change, so order 1 loses nothing and is more accurate.
+defaultorder(::MDBMProblem{N,Nf}) where {N,Nf} = N == Nf && N >= 2 ? 0 : 1
+
+"Approximate memory of the stored values and n-cubes in bytes (the arrays only, so `BigFloat` values count as pointers)."
+function memoryestimate(m::MDBMProblem)
+    table(d::Dict) = length(d.slots) * (1 + elsize(d.keys) + elsize(d.vals))
+    elsize(v) = isempty(v) ? 0 : sizeof(v) ÷ length(v)
+    c = m.core
+    return table(c.fcache) + table(c.ccache) + table(m.sidecache) + table(c.ranges) + table(c.splits) + table(c.visited.dict) +
+           sizeof(c.ncubes) + sizeof(c.data) + sizeof(c.fitted)
 end
 
 ncons(::MDBMProblem{N,Nf,Nc}) where {N,Nf,Nc} = Nc

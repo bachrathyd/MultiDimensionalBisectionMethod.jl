@@ -122,7 +122,7 @@ function facefit(B::ReconstructionBuilder{N,D1,Nf,Nc,FT}, core::MDBMCore{N}, F::
     ok, ξ, _, _ = minnormpoint(G / n, fbar / n, SVector{Nf,Bool}(ntuple(_ -> true, Val(Nf))))
     return ok, ξ
 end
-@inline insideface(ξ) = all(x -> abs(x) <= 1 + 1e-9, ξ)
+@inline insideface(ξ) = all(x -> abs(x) <= 1 + roundoff(eltype(ξ), 1e-9), ξ)
 
 "Value and gradients (columns) of the multilinear interpolant of the corner values of the face at ξ."
 function multilinear(B::ReconstructionBuilder{N,D1,Nf,Nc,FT}, core::MDBMCore{N}, F::Face{N}, ξ::SVector{N,FT}) where {N,D1,Nf,Nc,FT}
@@ -464,8 +464,21 @@ function _reconstruct(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, ::Val{D1}, constraints:
         md = partialsort!(a, (length(a) + 1) >> 1)
         md > 0 ? md : maximum(a)
     end)
+    # A value counts as zero below 1e-12 of it. After many halvings the values of a whole n-cube are that small:
+    # then the limit follows the smallest n-cubes, down to the round-off of the function.
+    tiny = FT(1e-12) * scale
+    if maximum(nc -> maximum(nc.level), core.ncubes; init=0) > 24
+        for nc in core.ncubes
+            big = zero(SVector{Nf,FT})
+            for b in 0:(1<<N)-1
+                v = get(core.fcache, facecorner(cubeface(nc), b), nothing)
+                v === nothing || (big = max.(big, abs.(SVector{Nf,FT}(v) - SVector{Nf,FT}(core.flevel))))
+            end
+            tiny = min.(tiny, max.(4 * eps(FT) .* scale, FT(1e-3) .* big))
+        end
+    end
     mixed = any(nc -> nc.level != core.ncubes[1].level, core.ncubes)
-    B = ReconstructionBuilder{N,D1,Nf,Nc,FT}(FT(1e-12) * scale, false, Face{N}[], Dict{Face{N},Int}(), SVector{N,Float64}[], Int8[],
+    B = ReconstructionBuilder{N,D1,Nf,Nc,FT}(tiny, false, Face{N}[], Dict{Face{N},Int}(), SVector{N,Float64}[], Int8[],
         NTuple{D1,Int}[], Int[], Dict{PointKey{N},SVector{Nf,FT}}(), Dict{PointKey{N},SVector{Nc,FT}}())
     sizehint!(B.cache, 4 * length(core.ncubes))
     buf = zero(MVector{D1,Int})
@@ -500,8 +513,7 @@ function _reconstruct(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, ::Val{D1}, constraints:
         end
     end
     if Nc > 0 && constraints === :cut
-        simplices, cube = clipconstraints!(u, vdim, simplices, cube, core, B)
-        append!(twin, length(twin)+1:length(u))
+        simplices, cube = clipconstraints!(u, vdim, twin, simplices, cube, core, B)
     elseif Nc > 0 && constraints === :snap
         simplices, cube = snapconstraints!(u, simplices, cube, core, B)
     end
@@ -528,7 +540,9 @@ function weldpoints(u::Vector{SVector{N,Float64}}, vdim::Vector, simplices::Vect
     hmax = maximum(scale; init=0.0)
     hmax > 0 || return u, vdim, simplices, cube, twin
     rel = 1e-8
-    tolmax = rel * hmax
+    # at very deep levels the resolution of the grid coordinates themselves (Float64) is coarser
+    least = 4 * eps(maximum(x -> maximum(abs, x), u))
+    tolmax = max(rel * hmax, least)
     q = 4 * tolmax                                   # box size; grid planes fall on box centres
     parent = collect(1:n)
     root(i) = (while parent[i] != i; parent[i] = parent[parent[i]]; i = parent[i]; end; i)
@@ -544,7 +558,7 @@ function weldpoints(u::Vector{SVector{N,Float64}}, vdim::Vector, simplices::Vect
         for K in CartesianIndices(ntuple(d -> lo[d]:hi[d], Val(N)))
             j = get(head, Tuple(K), 0)
             while j != 0
-                if maximum(abs, u[j] - x) <= rel * max(scale[i], scale[j])
+                if maximum(abs, u[j] - x) <= max(rel * max(scale[i], scale[j]), least)
                     ri, rj = root(i), root(j)
                     if ri != rj
                         parent[max(ri, rj)] = min(ri, rj)
@@ -669,9 +683,9 @@ end
 Cut the simplices at the zero level of every constraint. A simplex with vertices on both sides
 is bisected at the zero of the linear interpolant on one of its sign-changing edges (the one
 with the smallest index pair, so that neighbouring simplices cut a common face in the same
-way), and the two parts are treated again; parts without a positive vertex are dropped.
+way, also across a periodic seam), and the two parts are treated again; parts without a positive vertex are dropped.
 """
-function clipconstraints!(u::Vector{SVector{N,Float64}}, vdim::Vector{Int8}, simplices::Vector{NTuple{D1,Int}}, cube::Vector{Int},
+function clipconstraints!(u::Vector{SVector{N,Float64}}, vdim::Vector{Int8}, twin::Vector{Int}, simplices::Vector{NTuple{D1,Int}}, cube::Vector{Int},
     core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, B::ReconstructionBuilder) where {N,Nf,Nc,Nfc,NL,FT,D1}
     cv = [constraintat(B, core, B.vface[i], u[i]) for i in eachindex(u)]
     stack = Tuple{NTuple{D1,Int},Int}[]
@@ -690,29 +704,51 @@ function clipconstraints!(u::Vector{SVector{N,Float64}}, vdim::Vector{Int8}, sim
                 continue
             end
             npos == 0 && continue
-            best = (typemax(Int), typemax(Int))
+            best = ((typemax(Int), typemax(Int)), (typemax(Int), typemax(Int)))
             jp = jq = 0
             for a in 1:D1, b in 1:D1
                 (cv[s[a]][l] > 0 && cv[s[b]][l] < 0) || continue
-                key = minmax(s[a], s[b])
+                key = (minmax(twin[s[a]], twin[s[b]]), minmax(s[a], s[b]))
                 if key < best
                     best, jp, jq = key, a, b
                 end
             end
-            m = get!(cuts, best) do
+            m = get!(cuts, best[2]) do
                 p, q = s[jp], s[jq]
                 t = cv[p][l] / (cv[p][l] - cv[q][l])
                 push!(u, u[p] + t * (u[q] - u[p]))
                 push!(cv, setindex(cv[p] + t * (cv[q] - cv[p]), zero(FT), l))
                 push!(vdim, Int8(-1))
+                push!(twin, length(u))
                 length(u)
             end
             push!(stack, (Base.setindex(s, m, jq), ic))
             push!(stack, (Base.setindex(s, m, jp), ic))
         end
+        jointwins!(twin, cuts, u, core)
         simplices, cube = out, outcube
     end
     return simplices, cube
+end
+
+# The new points on the far side of a periodic seam are the same as those on the near side: they lie on
+# edges between the same points (`twin`) and at the same position, up to the period.
+function jointwins!(twin::Vector{Int}, cuts::Dict{Tuple{Int,Int},Int}, u::Vector{SVector{N,Float64}}, core::MDBMCore{N}) where {N}
+    span = ntuple(d -> core.axes[d].periodic ? Float64(Int64(ncells(core.axes[d])) << MAXLEVEL) : Inf, Val(N))
+    any(isfinite, span) || return
+    near = Dict{Tuple{Int,Int},Vector{Int}}()
+    onfarside(x) = any(d -> x[d] == span[d], 1:N)
+    for ((p, q), m) in cuts
+        onfarside(u[m]) || push!(get!(() -> Int[], near, minmax(twin[p], twin[q])), m)
+    end
+    for ((p, q), m) in cuts
+        onfarside(u[m]) || continue
+        x = SVector{N,Float64}(ntuple(d -> u[m][d] == span[d] ? 0.0 : u[m][d], Val(N)))
+        for k in get(near, minmax(twin[p], twin[q]), ())
+            maximum(abs, u[k] - x) <= 1e-6 * UNIT && (twin[m] = k)
+        end
+    end
+    return
 end
 
 "Mean of the gradients (with respect to the grid coordinate) fitted in the n-cubes that use each point."
@@ -930,10 +966,14 @@ See also [`reconstruct`](@ref).
 """
 smooth(R::Reconstruction, m::MDBMProblem; kwargs...) = smooth(R, m.core; kwargs...)
 function smooth(R::Reconstruction{D1,PT,GT}, core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}; subdivisions::Integer=4, correct::Bool=true) where {D1,PT,GT,N,Nf,Nc,Nfc,NL,FT}
-    (Nf == 0 || D1 < 2 || D1 > 3 || subdivisions < 2) && return R
+    subdivisions >= 1 || throw(ArgumentError("subdivisions must be at least 1"))
+    (Nf == 0 || D1 < 2 || D1 > 3) && return R
     if correct
-        R = Reconstruction{D1,PT,GT}(R.points, R.facedim, R.simplices, R.cube, R.names, R.twin, correctedgrid(R, core))
+        grid = correctedgrid(R, core)
+        points = PT[ntuple(d -> axisvalue(core.axes[d], x[d]), Val(N)) for x in grid]
+        R = Reconstruction{D1,PT,GT}(points, R.facedim, R.simplices, R.cube, R.names, R.twin, grid)
     end
+    subdivisions == 1 && return R
     return smoothpatches(R, core, pointgradients(R, core), Int(subdivisions))
 end
 "`smooth` with given gradients `A[i]` (columns, any scaling, in the coordinates of the initial cells) at the points of `R`."

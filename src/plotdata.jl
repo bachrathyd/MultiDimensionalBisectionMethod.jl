@@ -4,6 +4,8 @@
 using RecipesBase
 
 _dims(n::Int, dims) = dims === nothing ? ntuple(identity, min(n, 3)) : Tuple(dims)
+# a set in one parameter is drawn on a horizontal line
+_online(xs::Tuple) = length(xs) == 1 ? (xs[1], [isnan(x) ? NaN : 0.0 for x in xs[1]]) : xs
 _npar(::Reconstruction{D1,PT}) where {D1,PT} = fieldcount(PT)
 
 """
@@ -106,11 +108,11 @@ autoconnection(m::MDBMProblem{N,Nf}) where {N,Nf} = 1 <= N - Nf <= 2 && N <= 3
         markerstrokewidth --> 0
         label --> ""
         xguide --> string(m.axes[d[1]].name)
-        yguide --> string(m.axes[d[2]].name)
+        yguide --> (length(d) > 1 ? string(m.axes[d[2]].name) : "")
         if length(d) == 3
             zguide --> string(m.axes[d[3]].name)
         end
-        ntuple(k -> sol[d[k]], length(d))
+        _online(ntuple(k -> sol[d[k]], length(d)))
     end
 end
 
@@ -121,7 +123,7 @@ end
     markersize --> 1
     markerstrokewidth --> 0
     label --> ""
-    ntuple(k -> pts[d[k]], length(d))
+    _online(ntuple(k -> pts[d[k]], length(d)))
 end
 
 @recipe function f(c::CubeOutlines; dims=(1, 2))
@@ -136,7 +138,7 @@ end
     d = _dims(_npar(R), dims)
     seriestype --> :scatter
     label --> ""
-    ntuple(k -> [p[d[k]] for p in R.points], length(d))
+    _online(ntuple(k -> [p[d[k]] for p in R.points], length(d)))
 end
 
 @recipe function f(R::Reconstruction{2}; dims=nothing)
@@ -144,8 +146,8 @@ end
     label --> ""
     d = _dims(_npar(R), dims)
     xguide --> string(R.names[d[1]])
-    yguide --> string(R.names[d[2]])
-    linecoordinates(R; dims=dims)
+    yguide --> (length(d) > 1 ? string(R.names[d[2]]) : "")
+    _online(linecoordinates(R; dims=dims))
 end
 
 @recipe function f(R::Reconstruction{3}; dims=nothing)
@@ -189,6 +191,57 @@ function cubequantity(m::MDBMProblem, color)
 end
 
 """
+Data of the arrows that `mdbmplot` draws with the keyword `gradient`, for the plotted parameters `d`:
+the points, for every kind of arrow one vector per point (`nothing` where there is no arrow), and
+their labels. The vectors are gradients in the units of the parameters, not displacements: the plot
+converts them with the scales of its axes.
+
+`:normal` eliminates the parameters that are not plotted. If `e` are those parameters, the combination
+`∇f⋅c` of the gradients with `(∇f⋅c)[e] = 0` is normal to the projected solution set. It is unique up to
+a factor if there is one equation more than eliminated parameters, and its components are the
+determinants of the rows `(e..., k)` of `∇f`, which also fix the sign.
+"""
+function gradientarrows(m::MDBMProblem{N,Nf}, d::NTuple{D,Int}, mode::Symbol) where {N,Nf,D}
+    mode in (:all, :scaled, :normal) ||
+        throw(ArgumentError("gradient = :$mode is not known; use :none, :all, :scaled or :normal"))
+    sol = getinterpolatedsolution(m)
+    points = [ntuple(k -> Float64(sol[d[k]][i]), D) for i in eachindex(m.ncubes)]
+    G = getinterpolatedgradient(m)
+    arrow(v) = all(isfinite, v) && any(!iszero, v) ? v : nothing
+    if mode === :normal
+        e = Tuple(setdiff(1:N, d))
+        Nf >= 1 && length(e) == Nf - 1 || throw(ArgumentError("gradient = :normal needs one equation more than parameters " *
+                "that are not plotted (here: equations: $Nf, not plotted: $(length(e))); use :all or :scaled"))
+        normal(g) = ntuple(k -> Float64(det(SMatrix{Nf,Nf}(ntuple(q -> g[(e..., d[k])[mod1(q, Nf)], fld1(q, Nf)], Val(Nf * Nf))))), D)
+        return points, [Union{Nothing,NTuple{D,Float64}}[arrow(normal(g)) for g in G]], ["normal"]
+    end
+    ncol = isempty(G) ? 0 : size(first(G), 2)
+    vectors = [Union{Nothing,NTuple{D,Float64}}[arrow(ntuple(k -> Float64(g[d[k], j]), D)) for g in G] for j in 1:ncol]
+    return points, vectors, [j <= Nf ? "∇f$j" : "∇c$(j - Nf)" for j in 1:ncol]
+end
+
+"""
+Positions of the points that get an arrow: no two of them are closer than `spacing` to each other.
+`shown[i] == false` excludes point `i`.
+"""
+function thinpoints(u::Vector{NTuple{D,Float64}}, shown::AbstractVector{Bool}, spacing::Real) where {D}
+    spacing > 0 || return findall(shown)
+    kept = Int[]
+    cells = Dict{NTuple{D,Int},Vector{Int}}()
+    for i in eachindex(u)
+        shown[i] || continue
+        c = map(x -> floor(Int, x / spacing), u[i])
+        near = any(CartesianIndices(ntuple(_ -> -1:1, D))) do o
+            any(j -> sum(abs2, u[i] .- u[j]) < spacing^2, get(cells, c .+ Tuple(o), ()))
+        end
+        near && continue
+        push!(kept, i)
+        push!(get!(() -> Int[], cells, c), i)
+    end
+    return kept
+end
+
+"""
     mdbmplot(x; kwargs...) -> figure, axis, plot
     mdbmplot!(axis, x; kwargs...)
 
@@ -207,6 +260,26 @@ bar in `mdbmplot`): `:error` — the error indicator ([`getcubeerror`](@ref)); `
 of the n-cube, the product of its edge lengths; the name of an axis, e.g. `:x` — the edge length
 along that axis. The parts without a value (n-cubes without an error estimate) are black; change it
 with `nan_color`.
+
+`gradient` adds arrows at the points of the n-cubes, from the stored fitted gradients
+([`getinterpolatedgradient`](@ref)), without further evaluations:
+
+- `:none` (default);
+- `:all` — the gradient of every equation, in one colour each, all arrows of the same length; also the
+  gradients of the constraints that are active in the n-cube;
+- `:scaled` — the same, with lengths proportional to the norm of the gradient (as displayed, i.e.
+  change of the value per length on the screen); the longest arrow of each equation has the length `arrowlength`;
+- `:normal` — one arrow per point, normal to the solution set *in the plotted parameters* `dims`. For one
+  equation it is its gradient. If parameters are not plotted, it is the combination of the gradients that
+  does not depend on them, which needs one equation more than such parameters. For a characteristic
+  equation ``D(\\mathrm{i}\\omega)=0`` with the equations ``(\\mathrm{Re}\\,D, \\mathrm{Im}\\,D)`` and ``\\omega`` not
+  plotted, the arrows point to the side with more unstable roots.
+
+The arrows are perpendicular to the level sets as they appear in the figure, for any scale or aspect
+ratio of the axes, and follow a zoom. `arrowlength = 0.07` and the smallest distance between
+two arrows, `arrowspacing = 0.05`, are fractions of the shorter side of the axis (`arrowspacing = 0`: an arrow at
+every n-cube). `arrowcolor` is one colour or a vector with one colour per equation and constraint. With
+`connection = false, points = false` only the arrows are drawn.
 
 For a reconstruction: segments, triangles, or, for a 3-dimensional set, the triangles of its
 boundary. Points on the two sides of the seam of a periodic parameter are separate points, so

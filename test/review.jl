@@ -186,6 +186,7 @@ end
     # the prediction counts the temporary arrays, and it works when the steps are called one by one
     @test MDBM.memoryneed(1e6, 2.0) == (6e6, 4e6)
     @test MDBM.memoryneed(1e6, 0.5) == (3e6, 0.0)
+    @test MDBM.freememory(Inf, 1e12) == Inf && MDBM.freememory(1e9, 1e6) == Inf
     stepwise = MDBM.MDBMProblem((x, y) -> x^2 + y^2 - 1 + 0.01 * sin(1e7x) * cos(1e7y), (-2:0.5:2, -2:0.5:2))
     warned = false
     for _ in 1:40

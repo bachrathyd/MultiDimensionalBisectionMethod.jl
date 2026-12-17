@@ -68,7 +68,8 @@ This is the method of `CommonSolve.solve!` for an [`MDBMProblem`](@ref).
   against a run that never reaches its tolerance (noise, a fractal set, a tolerance far too small). The memory that
   the process needs after the next step is predicted from the growth of the previous steps (stored values and
   n-cubes, times 3 for temporary arrays and the garbage collector). The refinement stops *before* a step whose
-  prediction exceeds `memorylimit`, or whose additional memory exceeds what is free on the computer, with a warning. The result up to there is complete and
+  prediction exceeds `memorylimit`, or whose additional memory (above 256 MiB) exceeds what is free on the computer, with a warning; on macOS only
+  `memorylimit` applies, because the free memory reported there leaves out what the system can reclaim. The result up to there is complete and
   another `solve!` continues from it;
 - `errormetric`: how the error is measured for the adaptive refinement when the parameters
   have different units or scales: a symmetric positive definite matrix `W` (distance
@@ -179,7 +180,7 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
                 break
             end
             need, extra = memoryneed(bytes, p.growth)
-            free = isfinite(memorylimit) ? Float64(Sys.free_memory()) : Inf
+            free = freememory(memorylimit, extra)
             if need > memorylimit || extra > free
                 erase!(live)
                 warnings && @warn string("`solve!` stopped before step ", k, ": with ", length(m.ncubes), " n-cubes the problem stores about ",
@@ -308,6 +309,13 @@ function memoryneed(bytes, growth)
     stored = bytes * max(growth, 1)
     return 3 * stored, 4 * (stored - bytes)
 end
+
+"""
+Free memory for the check of the next step; `Inf` where the check does not apply: with `memorylimit = Inf`, for a step
+that needs less than 256 MiB more, and on macOS, where `Sys.free_memory()` counts only unused pages and not the memory
+that the system can reclaim, so it is far smaller than what is available.
+"""
+freememory(memorylimit, extra) = (!isfinite(memorylimit) || extra < 2^28 || Sys.isapple()) ? Inf : Float64(Sys.free_memory())
 
 "Approximate memory of the stored values and n-cubes in bytes (the arrays only, so `BigFloat` values count as pointers)."
 function memoryestimate(m::MDBMProblem)

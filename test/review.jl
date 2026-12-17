@@ -183,6 +183,19 @@ end
     noisy = MDBM.MDBMProblem((x, y) -> x^2 + y^2 - 1 + 0.01 * sin(1e7x) * cos(1e7y), (-2:0.5:2, -2:0.5:2))
     @test_logs (:warn, r"memory limit") MDBM.solve!(noisy; abstol=1e-8, memorylimit=2e7, verbosity=0)
     @test 0 < MDBM.memoryestimate(noisy) < 4e7 && all(noisy.fitted)
+    # the prediction counts the temporary arrays, and it works when the steps are called one by one
+    @test MDBM.memoryneed(1e6, 2.0) == (6e6, 4e6)
+    @test MDBM.memoryneed(1e6, 0.5) == (3e6, 0.0)
+    stepwise = MDBM.MDBMProblem((x, y) -> x^2 + y^2 - 1 + 0.01 * sin(1e7x) * cos(1e7y), (-2:0.5:2, -2:0.5:2))
+    warned = false
+    for _ in 1:40
+        msgs = Test.collect_test_logs(() -> MDBM.solve!(stepwise, 1; abstol=1e-8, memorylimit=2e7, verbosity=0))[1]
+        if any(l -> occursin("memory limit", string(l.message)), msgs)
+            warned = true
+            break
+        end
+    end
+    @test warned && 3 * MDBM.memoryestimate(stepwise) < 2e7
 end
 
 @testset "isolated points: order 0 by default" begin

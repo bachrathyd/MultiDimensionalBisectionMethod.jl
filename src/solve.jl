@@ -65,8 +65,10 @@ This is the method of `CommonSolve.solve!` for an [`MDBMProblem`](@ref).
   refinement stops if the prediction exceeds what is left of the budget. There is no limit of the time
   by default; a long step is announced (`predictionthreshold`);
 - `memorylimit` (bytes; default: half of the memory of the computer, `Inf` switches it off): safeguard
-  against a run that never reaches its tolerance (noise, a fractal set, a tolerance far too small). The refinement
-  stops *before* a step that is predicted to exceed it, with a warning. The result up to there is complete and
+  against a run that never reaches its tolerance (noise, a fractal set, a tolerance far too small). The memory that
+  the process needs after the next step is predicted from the growth of the previous steps (stored values and
+  n-cubes, times 3 for temporary arrays and the garbage collector). The refinement stops *before* a step whose
+  prediction exceeds `memorylimit`, or whose additional memory exceeds what is free on the computer, with a warning. The result up to there is complete and
   another `solve!` continues from it;
 - `errormetric`: how the error is measured for the adaptive refinement when the parameters
   have different units or scales: a symmetric positive definite matrix `W` (distance
@@ -159,7 +161,6 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
         draw!(live, m.core)
     end
     k = 0
-    memory = memoryestimate(m)
     stopped = false                         # budget exhausted
     reason = ""                             # ... which one
     while true
@@ -177,12 +178,16 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
                 stopped, reason = true, "the evaluation limit stopped the refinement"
                 break
             end
-            if bytes + (bytes - memory) * max(p.growth, 1) > memorylimit
+            need, extra = memoryneed(bytes, p.growth)
+            free = isfinite(memorylimit) ? Float64(Sys.free_memory()) : Inf
+            if need > memorylimit || extra > free
                 erase!(live)
-                warnings && @warn string("`solve!` stopped before step ", k, ": with ", length(m.ncubes), " n-cubes the problem uses about ",
-                    Base.format_bytes(bytes), ", and the next step would exceed the memory limit of ", Base.format_bytes(round(Int, memorylimit)),
+                warnings && @warn string("`solve!` stopped before step ", k, ": with ", length(m.ncubes), " n-cubes the problem stores about ",
+                    Base.format_bytes(bytes), ", and the next step would need about ", Base.format_bytes(round(Int, need)),
+                    need > memorylimit ? string(", more than the memory limit of ", Base.format_bytes(round(Int, memorylimit))) :
+                    string(" (", Base.format_bytes(round(Int, extra)), " more), but only ", Base.format_bytes(round(Int, free)), " is free"),
                     ". The result up to here is complete. Is the solution set noisy or fractal, or the tolerance too small? ",
-                    "Otherwise continue with another `solve!` and a larger `memorylimit` (bytes).")
+                    "Otherwise free memory, or continue with another `solve!` and a larger `memorylimit` (bytes; `Inf` switches the check off).")
                 stopped, reason = true, "the memory limit stopped the refinement"
                 break
             end
@@ -193,7 +198,6 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
                 draw!(live, m.core)
             end
         end
-        memory = bytes
         logk = length(m.log)
         also = sidedatatol > 0 && m.sidedata !== nothing ? sideselection(m, sidedatatol, sidedatametric) : nothing
         nsplit = refine!(m.core; directions=directions, refinementratio=refinementratio, abstol=abstol, selection=selection,
@@ -294,6 +298,16 @@ end
 # Isolated points: the linear fit can reject the one n-cube that contains the root; a sign change of every equation is safer.
 # With one parameter the fit accepts every sign change, so order 1 loses nothing and is more accurate.
 defaultorder(::MDBMProblem{N,Nf}) where {N,Nf} = N == Nf && N >= 2 ? 0 : 1
+
+"""
+Memory that the process needs after the next step, and how much of it is new, from the stored bytes and the growth
+per step of the number of n-cubes. Measured on curves, surfaces and fractal sets: the peak of the process is 2.3–3 times
+the stored bytes, and one step adds up to 4 times the growth of the stored bytes (temporary arrays, garbage).
+"""
+function memoryneed(bytes, growth)
+    stored = bytes * max(growth, 1)
+    return 3 * stored, 4 * (stored - bytes)
+end
 
 "Approximate memory of the stored values and n-cubes in bytes (the arrays only, so `BigFloat` values count as pointers)."
 function memoryestimate(m::MDBMProblem)

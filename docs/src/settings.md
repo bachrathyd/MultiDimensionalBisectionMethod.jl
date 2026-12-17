@@ -18,7 +18,7 @@ The defaults are the robust choice: order-1 interpolation with a generous accept
 | parameters of different units or scales, with a tolerance | `abstol = (tol₁, tol₂, …)` | one tolerance per parameter, each in its own unit; the mesh no longer depends on the choice of units |
 | single precision, extended precision | `Float32` / `BigFloat` ticks and function | parameters, stored values and points keep the type; other types are compiled at first use (a few seconds) |
 | long runs | `verbosity = 1`, `timelimit`, `evaluationlimit` | a step predicted to take more than 5 s is announced; the run stops before a step that exceeds the budget. There is no time limit by default |
-| the tolerance may be unreachable (noise, fractal set) | nothing: `memorylimit` is half of the memory of the computer | the run stops with a warning before a step that would exceed it; the result up to there is complete, and another `solve!` continues |
+| the tolerance may be unreachable (noise, fractal set) | nothing: `memorylimit` is half of the memory of the computer, and a step that needs more than the free memory is not started | the run stops with a warning before a step that would exceed it; the result up to there is complete, and another `solve!` continues |
 
 Number of parameters, equations and constraints: all functions work for any of them; the tests cover points, curves, surfaces and volumes in 1 to 6 parameters with up to 5 equations. The cost per n-cube grows as 3ⁿ (new points of a refined n-cube), which is what limits the number of parameters in practice.
 

@@ -1,3 +1,14 @@
+# MultiDimensionalBisectionMethod.jl v1.3.2
+
+## Fixed
+
+- The memory safeguard of `solve!` (`memorylimit`) did not prevent an `OutOfMemoryError` in long runs: it counted only the
+  stored values, while a step needs about three times as much at its peak; it did not look at the memory that is free;
+  and it had no estimate of the growth in the first step of a `solve!` call, so `solve!(p, 1)` in a loop was not
+  protected. It now predicts the memory of the process after the next step from the growth of the previous steps and
+  stops before a step that exceeds `memorylimit` or needs more than the free memory, with a warning. The result up
+  to there is complete. `memorylimit = Inf` switches the check off.
+
 # MultiDimensionalBisectionMethod.jl v1.3.1
 
 ## Changed defaults

@@ -1,0 +1,2494 @@
+
+(A) Correctness Bugs and Edge Cases (Ranked by Severity)
+1. [HIGH — Sure] NaN / Inf corners are accepted for interpolationorder = 0 (in f) and for all orders (in c)
+
+Where: src/stage.jl, cornerstats and fitcube
+.
+source_tests_ci.txt
+
+Quoted code:
+
+Julia
+for b in 0:nco-1
+key = cornerkey(nc, b)
+v = SVector{Nfc,FT}(vcat(fvalue(m, key), cvalue(m, key)))
+...
+anypos = anypos .| (v .>= 0)
+anyneg = anyneg .| (v .<= 0)
+
+and in fitcube:
+
+Julia
+if opt.interpolationorder == 0
+signok || return false, blank
+ok0, ξ0, _, _, mask0 = closestfeasible(G, fbar, zero(SVector{Nfc,Bool}), Val(Nf))
+ok0 || return false, blank
+norm(ξ0, opt.normp) < 1 + tol || return false, blank
+ok || return true, CubeData{N,Nfc,FT,NL}(ξ0, fbar, G, mask0, ...)
+
+and in closestfeasible:
+
+Julia
+v = fbar[j] + dot(gj, ξ)
+v < -1e-10 * (abs(fbar[j]) + gn) || continue
+
+Consequence & reproducer:
+
+For f(x, y) = (x < 0 && y < 0) ? NaN : x + y - 0.5 with solve!(MDBMProblem(f, (-1:0.5:1, -1:0.5:1)), 3; interpolationorder=0): in a cube with corners (-0.5, +0.5, +0.5, NaN), anypos and anyneg are both true, ok is false, ok0 is true (because eqmask is zero and Nc == 0), so the cube is kept—violating the documented contract that cubes with NaN/Inf corners are dropped.
+
+For any order (including default order 1), MDBMProblem((x, y) -> x^2 + y^2 - 1, (-2:0.5:2, -2:0.5:2); constraint = (x, y) -> x < 0 ? NaN : 1.0): in a cube straddling x = 0, anypos[2] is true, fbar[2] and G[:, 2] are NaN, so v < -1e-10 * ... evaluates to false in closestfeasible, and the cube is accepted; reconstruct then keeps its simplices because nneg == 0 for NaN.
+
+Fix: Track finiteness in cornerstats and reject immediately in fitcube:
+
+Diff
+--- a/src/stage.jl
++++ b/src/stage.jl
+@@ -292,12 +292,15 @@
+anypos = zero(SVector{Nfc,Bool})
+anyneg = zero(SVector{Nfc,Bool})
+inf = SVector{Nfc,FT}(ntuple(_ -> FT(Inf), Val(Nfc)))
+lo1, lo2, hi1, hi2 = inf, inf, -inf, -inf
++ allfinite = true
+for b in 0:nco-1
+key = cornerkey(nc, b)
+v = SVector{Nfc,FT}(vcat(fvalue(m, key), cvalue(m, key)))
++ allfinite &= all(isfinite, v)
+fbar += v
+...
+end
+rng = hi1 - lo1
+trng = N >= 2 ? min.(hi2 - lo1, hi1 - lo2) : rng
+- return fbar / nco, ss, G / nco, anypos, anyneg, rng, trng
++ return fbar / nco, ss, G / nco, anypos, anyneg, rng, trng, allfinite
+end
+
+and in fitcube:
+
+Diff
+- fbar, ss, G, anypos, anyneg, rng, trng = cornerstats(m, nc)
++ fbar, ss, G, anypos, anyneg, rng, trng, allfinite = cornerstats(m, nc)
++ allfinite || return false, seed
+
+2. [HIGH — Sure] smooth(R, m; subdivisions = 1) returns R unchanged instead of corrected points
+
+Where: src/reconstruct.jl, smooth
+.
+source_tests_ci.txt
+
+Quoted code:
+
+Julia
+function smooth(R::Reconstruction{D1,PT,GT}, core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}; subdivisions::Integer=4, correct::Bool=true) where {D1,PT,GT,N,Nf,Nc,Nfc,NL,FT}
+(Nf == 0 || D1 < 2 || D1 > 3 || subdivisions < 2) && return R
+if correct
+R = Reconstruction{D1,PT,GT}(R.points, R.facedim, R.simplices, R.cube, R.names, R.twin, correctedgrid(R, core))
+end
+return smoothpatches(R, core, pointgradients(R, core), Int(subdivisions))
+end
+
+Consequence & reproducer: Both the docstring (P = smooth(R, problem; subdivisions = 1) # the corrected points only) and docs/src/advanced/accuracy.md promise that subdivisions = 1 returns the third-order corrected vertices without subdividing
+. Because of subdivisions < 2, calling smooth(R, p; subdivisions = 1) immediately returns R untouched (P === R).
+source_tests_ci.txt
++ 1
+
+Fix:
+
+Diff
+--- a/src/reconstruct.jl
++++ b/src/reconstruct.jl
+@@ -512,9 +512,15 @@
+function smooth(R::Reconstruction{D1,PT,GT}, core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}; subdivisions::Integer=4, correct::Bool=true) where {D1,PT,GT,N,Nf,Nc,Nfc,NL,FT}
+- (Nf == 0 || D1 < 2 || D1 > 3 || subdivisions < 2) && return R
++ subdivisions >= 1 || throw(ArgumentError("subdivisions must be ≥ 1"))
++ (Nf == 0 || D1 < 2 || D1 > 3) && return R
+if correct
+- R = Reconstruction{D1,PT,GT}(R.points, R.facedim, R.simplices, R.cube, R.names, R.twin, correctedgrid(R, core))
++ newgrid = correctedgrid(R, core)
++ pts = [ntuple(d -> axisvalue(core.axes[d], x[d]), Val(N)) for x in newgrid]
++ R = Reconstruction{D1,eltype(pts),GT}(pts, R.facedim, R.simplices, R.cube, R.names, R.twin, newgrid)
+end
++ subdivisions == 1 && return R
+return smoothpatches(R, core, pointgradients(R, core), Int(subdivisions))
+end
+
+3. [HIGH — Sure] reconstruct with constraints (:cut) on a periodic axis breaks twin at the seam
+
+Where: src/reconstruct.jl, _reconstruct
+.
+source_tests_ci.txt
+
+Quoted code:
+
+Julia
+if Nc > 0 && constraints === :cut
+simplices, cube = clipconstraints!(u, vdim, simplices, cube, core, B)
+append!(twin, length(twin)+1:length(u))
+
+Consequence & reproducer: For a periodic region or surface cut by a constraint across the seam—e.g. MDBMProblem(nothing, (GridAxis(range(0, 2π; length=9), :φ; periodic=true), :r => 0:0.5:3); constraint = (φ, r) -> 1.5 + 0.3*cos(φ) - r)—clipconstraints! cuts the edge on φ = 0 and the duplicate edge on φ = 2π, creating two new vertices m1 and m2 that are NOT paired in twin. Consequently boundaryfacets(R) reports two spurious open edges along the periodic seam right through the interior of the region, and polylines splits closed curves crossing the seam.
+
+Fix: After clipconstraints!, pair newly created seam vertices whose grid coordinates match modulo span:
+
+Diff
+--- a/src/reconstruct.jl
++++ b/src/reconstruct.jl
+@@ -267,6 +267,20 @@
+if Nc > 0 && constraints === :cut
++ n0 = length(u)
+simplices, cube = clipconstraints!(u, vdim, simplices, cube, core, B)
+append!(twin, length(twin)+1:length(u))
++ if any(>(0), span) && length(u) > n0
++ seam0 = Dict{NTuple{N,Int64},Int}()
++ for i in (n0+1):length(u)
++ any(d -> span[d] > 0 && u[i][d] == 0.0, 1:N) || continue
++ seam0[ntuple(d -> round(Int64, u[i][d]), Val(N))] = i
++ end
++ for i in (n0+1):length(u)
++ any(d -> span[d] > 0 && u[i][d] == span[d], 1:N) || continue
++ k = ntuple(d -> (span[d] > 0 && u[i][d] == span[d]) ? Int64(0) : round(Int64, u[i][d]), Val(N))
++ v0 = get(seam0, k, 0)
++ v0 > 0 && (twin[i] = v0)
++ end
++ end
+elseif Nc > 0 && constraints === :snap
+
+(Note: also path-compress tw in weldpoints after merging so R.twin[i] is always canonical in one hop for polylines and _boundaryfacets.)
+
+4. [HIGH — Sure] interpolationorder = 2 silently degrades to order 1 for Float32, and minnormpoint / leafpoint use Float64 tolerances
+
+Where: src/stage.jl (minnormpoint, quadraticpoints!) and src/reconstruct.jl (leafpoint)
+.
+source_tests_ci.txt
+
+Quoted code:
+
+src/stage.jl (quadraticpoints!): if maximum(abs, step) < 1e-13; converged = true; break; end
+
+src/stage.jl (minnormpoint): det(A) > 1e-12
+
+src/reconstruct.jl (leafpoint): maximum(abs, step) < 1e-13 && break and all(x -> abs(x) <= 1 + 1e-13, ξ)
+
+Consequence & reproducer: For p = solve!(MDBMProblem((x, y) -> x^2 + y^2 - 2f0, (-2f0:1f0:2f0, -2f0:1f0:2f0)), 3; interpolationorder=2): eps(Float32) ≈ 1.19e-7, so Newton steps bounce at ~1e-7 and never satisfy < 1e-13. converged stays false, silently discarding the quadratic fit while still paying for all halo evaluations. In minnormpoint, det(A) > 1e-12 fails to detect rank-deficient
+3
+×
+3
+3×3 Float32 systems whose round-off determinant is
+∼
+10
+−
+7
+∼10
+−7
+. In leafpoint, 1 + 1e-13 rejects Float32 face-boundary roots with ~1e-7 round-off.
+
+Fix: Scale tolerances with eps(FT):
+
+Diff
+--- a/src/stage.jl
++++ b/src/stage.jl
+@@ -233,7 +233,7 @@
+A = Ghat' * Ghat + SMatrix{M,M,FT}(Diagonal(SVector{M,FT}(ntuple(j -> mask[j] ? zero(FT) : one(FT), Val(M)))))
+- det(A) > 1e-12 || return false, zero(SVector{N,FT}), Ghat, A, zero(SVector{M,FT})
++ det(A) > max(FT(1e-12), FT(1e4) * eps(FT)) || return false, zero(SVector{N,FT}), Ghat, A, zero(SVector{M,FT})
+@@ -638,7 +638,7 @@
+ξ += step
+maximum(abs, ξ - dt.p) < 0.5 || break
+- if maximum(abs, step) < 1e-13
++ if maximum(abs, step) < max(FT(1e-13), FT(16) * eps(FT))
+converged = true
+break
+end
+
+and similarly tol = max(FT(1e-13), FT(16) * eps(FT)) in leafpoint.
+
+5. [MEDIUM — Sure] missingckeys re-evaluates NaN-returning or throwing constraints on every stage
+
+Where: src/stage.jl, missingckeys and stage! (order-2 halo)
+.
+source_tests_ci.txt
+
+Quoted code:
+
+Julia
+function missingckeys(cache::Dict{PointKey{N},V}, cubes::Vector{NCube{N}}, j::Int) where {N,V}
+...
+v = get(cache, k, nothing)
+(v === nothing || isnan(v[j])) && push!(miss, k)
+
+Consequence & reproducer: NaN is overloaded to mean both "not yet evaluated because an earlier constraint excluded this point" and "evaluated, returned NaN or threw an error". For MDBMProblem((x, y) -> x^2 + y^2 - 1, (-2:0.5:2, -2:0.5:2); constraint = (x, y) -> x == 0 ? error("boom") : y) with solve!(p, 3), every cube touching x = 0 in later stages or checkneighbour! re-evaluates c at x = 0, inflating core.failures[] and wasting evaluations (if c is expensive and returns NaN on a domain hole).
+
+Fix: Track which constraint groups were evaluated using a separate Dict{PointKey{N}, UInt16} bitmask (or only check isnan when length(m.c) > 1 with a BitSet/mask). For a single constraint (length(m.c) == 1), haskey(cache, k) is already exact.
+
+6. [MEDIUM — Sure] Int64 overflow and coarse-fine vertex collapse in weldpoints
+
+Where: src/reconstruct.jl, weldpoints
+.
+source_tests_ci.txt
+
+Quoted code:
+
+Julia
+hmax = maximum(scale; init=0.0)
+hmax > 0 || return u, vdim, simplices, cube, twin
+rel = 1e-8
+tolmax = rel * hmax
+q = 4 * tolmax
+...
+lo = ntuple(d -> round(Int64, (x[d] - tolmax) / q), Val(N))
+...
+if maximum(abs, u[j] - x) <= rel * max(scale[i], scale[j])
+
+Consequence & reproducer:
+
+Overflow: x[d] / q = (ncells * 2^40) / (4e-8 * 2^(40 - min_level)) = 2.5e7 * ncells * 2^min_level. Whenever min_level + log2(ncells) > 38.4 (e.g. ncells = 16, min_level = 35, legal since MAXLEVEL = 40), round(Int64, ...) throws InexactError.
+
+Coarse-fine collapse &
+𝑂
+(
+𝑘
+2
+)
+O(k
+2
+) slowdown: In a heavily adaptive mesh (e.g. a constraint-only region with level = 0 in the interior and level = 28 on the boundary), hmax = 2^40, tolmax ≈ 1.1e4, while the fine cubes have edge 2^12 = 4096 < tolmax. All fine vertices in a 4.4e4-wide box hash into the same bucket (quadratic scan), and any fine vertex near a coarse vertex has rel * max(scale[i], scale[j]) = 1.1e4 > 4096, collapsing entire fine simplices into the coarse vertex.
+
+Fix: Use min(scale[i], scale[j]) for the merge threshold, and hash in units of q = max(4 * rel * hmax, hmax / 1e7) or use per-level / relative-to-minimum(u) coordinates so round(Int64, ...) never overflows Int64:
+
+Diff
+--- a/src/reconstruct.jl
++++ b/src/reconstruct.jl
+@@ -292,7 +292,9 @@
+hmax = maximum(scale; init=0.0)
+hmax > 0 || return u, vdim, simplices, cube, twin
+rel = 1e-8
+tolmax = rel * hmax
+- q = 4 * tolmax
++ u0 = minimum(u)
++ span_u = maximum(maximum(abs, x - u0) for x in u)
++ q = max(4 * tolmax, span_u / 1e15)
+...
+- lo = ntuple(d -> round(Int64, (x[d] - tolmax) / q), Val(N))
+- hi = ntuple(d -> round(Int64, (x[d] + tolmax) / q), Val(N))
++ lo = ntuple(d -> round(Int64, (x[d] - u0[d] - tolmax) / q), Val(N))
++ hi = ntuple(d -> round(Int64, (x[d] - u0[d] + tolmax) / q), Val(N))
+for K in CartesianIndices(ntuple(d -> lo[d]:hi[d], Val(N)))
+j = get(head, Tuple(K), 0)
+while j != 0
+- if maximum(abs, u[j] - x) <= rel * max(scale[i], scale[j])
++ if maximum(abs, u[j] - x) <= rel * min(scale[i], scale[j])
+
+7. [MEDIUM — Sure] griddifferences computes invalid second differences on non-uniform initial grids
+
+Where: src/stage.jl, griddifferences
+.
+source_tests_ci.txt
+
+Quoted code:
+
+Julia
+k1 = Base.setindex(k0, k0[d] - out, d)
+a = abs.(far + vcat(fvalue(m, k1), cvalue(m, k1)) - 2 * vcat(fvalue(m, k0), cvalue(m, k0)))
+
+Consequence & reproducer: On a non-uniform initial grid such as (:x => [0.0, 0.1, 1.0], :y => [0.0, 1.0]) with a linear function f(x, y) = x - 0.05: far is at x = 1.0, k0 at 0.1, k1 at 0.0, so far + f(k1) - 2 f(k0) = 0.95 + (-0.05) - 2(0.05) = 0.8 != 0. For an initial-grid or neighbour-checked cube, griddifferences injects a large spurious curvature estimate that biases directions = :auto and inheritederror.
+
+Fix: Use divided differences in physical coordinates (just as seconddifference in src/reconstruct.jl already does) when eltype(ax.ticks) <: Real:
+
+Diff
+--- a/src/stage.jl
++++ b/src/stage.jl
+@@ -445,7 +445,14 @@
+far === nothing && continue
+k1 = Base.setindex(k0, k0[d] - out, d)
+- a = abs.(far + vcat(fvalue(m, k1), cvalue(m, k1)) - 2 * vcat(fvalue(m, k0), cvalue(m, k0)))
++ v0 = vcat(fvalue(m, k0), cvalue(m, k0))
++ v1 = vcat(fvalue(m, k1), cvalue(m, k1))
++ ax = m.axes[d]
++ if eltype(ax.ticks) <: Real
++ x0, x1, xf = FT(axisvalue(ax, k0[d])), FT(axisvalue(ax, k1[d])), FT(axisvalue(ax, k0[d] + out))
++ a = abs.(2 * ((far - v0) / (xf - x0) - (v0 - v1) / (x0 - x1)) / (xf - x1) * (x1 - x0)^2)
++ else
++ a = abs.(far + v1 - 2 * v0)
++ end
+q = ifelse.(a .> q, a, q)
+
+8. [MEDIUM — Sure] leafpoint for Nf = 1 bypasses nodevalue, breaking round-off zero consistency
+
+Where: src/reconstruct.jl, leafpoint
+.
+source_tests_ci.txt
+
+Quoted code:
+
+Julia
+if Nf == 1
+d = trailing_zeros(F.free) + 1
+a = fval(B, core, F.corner)[1]
+b = fval(B, core, facecorner(F, 1 << (d - 1)))[1]
+(a < 0) == (b < 0) && return false, zero(SVector{N,FT})
+
+Consequence & reproducer: facefit uses nodevalue (mapping |v| <= 1e-12 * scale to +B.tiny), while leafpoint for Nf == 1 uses raw fval. If a grid node has f = -1e-17 (e.g. sin(π) on 0:π/2:2π), leafpoint sees < 0 while facefit sees > 0, contradicting leafpoint's own docstring and creating degenerate vertices near the node.
+
+Fix:
+
+Diff
+- a = fval(B, core, F.corner)[1]
+- b = fval(B, core, facecorner(F, 1 << (d - 1)))[1]
++ a = nodevalue(B, core, F.corner)[1]
++ b = nodevalue(B, core, facecorner(F, 1 << (d - 1)))[1]
+
+9. [LOW–MEDIUM — Sure] Missing input validation in axesextend!, solve!, errorhistogram, and triangulation
+
+Where & quoted code:
+
+src/problem.jl (axesextend!): allows extending a periodic axis (silently corrupting the periodic seam) and does not check all(isfinite, new) (so axesextend!(m, :x; append=[Inf]) succeeds and injects Inf into ax.ticks)
+.
+source_tests_ci.txt
+
+src/solve.jl (solve!) & src/refine.jl (refine!): does not validate 0 < refinementratio <= 1 or abstol >= 0. Passing refinementratio = -0.5 with :minmax sets thr > maximum(e), splitting 0 cubes and silently stopping.
+
+src/output.jl (errorhistogram): limits = (0.0, 1.0) computes log10(0.0) = -Inf and throws InexactError in floor(Int, NaN)
+.
+source_tests_ci.txt
+
+src/connect.jl (triangulation): n = maximum(e -> e[2], edges) throws BoundsError if any user-supplied edge has e[1] > e[2]
+.
+source_tests_ci.txt
+
+Fix: Add guard checks:
+
+Diff
+# src/problem.jl (axesextend!)
++ ax.periodic && throw(ArgumentError("cannot extend a periodic axis ($(ax.name))"))
+...
+- (issorted(new) && allunique(new)) || (issorted(new; rev=true) && allunique(new)) ||
++ all(isfinite, new) || throw(ArgumentError("the ticks of axis $(ax.name) must be finite"))
++ (issorted(new) && allunique(new)) || (issorted(new; rev=true) && allunique(new)) ||
+# src/refine.jl (refine!)
++ 0 < refinementratio <= 1 || throw(ArgumentError("refinementratio must be in (0, 1], got $refinementratio"))
++ abstol >= 0 || throw(ArgumentError("abstol must be ≥ 0, got $abstol"))
+# src/output.jl (errorhistogram)
++ if limits !== nothing
++ (limits[1] > 0 && limits[2] > 0) || throw(ArgumentError("limits must be positive"))
+# src/connect.jl (triangulation)
+- n = maximum(e -> e[2], edges)
++ n = maximum(e -> max(e[1], e[2]), edges)
+
+10. [LOW — Sure] recreate / solvelevels shares sidecache across different constraint levels
+
+Where: src/problem.jl, recreate
+.
+source_tests_ci.txt
+
+Quoted code:
+
+Julia
+return MDBMProblem(m.f, m.c, m.fvec, m.cgroups, m.sidedata, m.sidecache, core)
+
+Consequence & reproducer: Calling solvelevels(reg, [0.0, 0.5], 3) on a constraint-only problem with sidedata populates sidecache for c >= 0.0, then getsidedata(rr[2]) returns points where 0.0 <= c < 0.5 (infeasible for level 0.5).
+
+Fix: Either document that sidecache is shared, or filter getsidedata(m) by all(>=(0), cvalue(m.core, k)) when Nc > 0 (or allocate a fresh sidecache when contour_level_c !== nothing && contour_level_c != m.clevel).
+
+11. [LOW — Verify by running] mdbmplot! crashes on empty problems and on 1D problems (N = 1); Plots.jl recipe drops dims
+
+Where: ext/MultiDimensionalBisectionMethodMakieExt.jl (_point, _axis, mdbmplot!) and src/plotdata.jl (@recipe f(m::MDBMProblem))
+.
+source_tests_ci.txt
+
+Consequence:
+
+mdbmplot(MDBMProblem(x -> x^2 - 1, (-2:0.5:2,))) throws MethodError because _point and _axis only have methods for NTuple{2,Int} and NTuple{3,Int} (Sure).
+
+mdbmplot(empty_problem) passes Any[] to Makie.scatter! / Makie.mesh! (Verify by running with CairoMakie).
+
+In src/plotdata.jl, @recipe function f(m::MDBMProblem; dims=nothing, connection=:auto) consumes dims and returns (reconstruct(m),) without re-injecting dims, so plot(m; dims=(1, 3)) ignores dims whenever connection is :auto or true (Verify by running with Plots.jl).
+
+Fix (Plots.jl recipe):
+
+Diff
+--- a/src/plotdata.jl
++++ b/src/plotdata.jl
+@@ -88,6 +88,7 @@
+@recipe function f(m::MDBMProblem; dims=nothing, connection=:auto)
+if connection === true || (connection === :auto && autoconnection(m))
++ dims !== nothing && (plotattributes[:dims] = dims)
+(reconstruct(m),)
+else
+
+(B) Performance Analysis (
+10
+5
+10
+5
+to
+10
+7
+10
+7
+Evaluations)
+
+At
+10
+5
+10
+5
+–
+10
+7
+10
+7
+evaluations, the package's own measurements (docs/src/advanced/highdim.md, expensive.md) show 1–2 µs/eval serial bookkeeping, ~200–400 B/eval in problem (~500 B/eval process RSS), and 2× solve memory for reconstruct (55 GB solve / 112 GB reconstruct at
+1.186
+×
+10
+8
+1.186×10
+8
+evals)
+. Here is where that time and memory go, and how to cut both substantially:
+readme_docs_examples.txt
+
+Redundant fcache/ccache hash lookups in fitcube (src/stage.jl) — 2–3× speedup in fitstage for adaptive runs [Sure]
+
+In fitcube, when opt.directional == true (default for adaptive runs!), cornerstats looks up all
+2
+𝑁
+2
+N
+corners, seconddifferences looks up k0 and k1 again for every axis
+𝑑
+∈
+1
+:
+𝑁
+d∈1:N, and axisparts looks up all
+2
+𝑁
+2
+N
+corners a third time. That is
+(
+𝑁
++
+2
+)
+⋅
+2
+𝑁
+(N+2)⋅2
+N
+Dict lookups per cube instead of
+2
+𝑁
+2
+N
+(+
+𝑁
+⋅
+2
+𝑁
+−
+1
+N⋅2
+N−1
+for far).
+
+Fix: For
+𝑁
+≤
+6
+N≤6, gather the
+2
+𝑁
+2
+N
+corner values once into a stack SVector or small MVector{1<<N, SVector{Nfc,FT}} in fitcube and pass it to cornerstats, seconddifferences, and axisparts.
+
+Expected gain: 35–55% reduction in fitcube wall time (especially for
+𝑁
+=
+3
+,
+4
+,
+5
+N=3,4,5).
+
+How to measure: BenchmarkTools.@btime MDBM.fitcube($m.core, $nc, $seed, $opt) with FitOptions(directional=true).
+
+Serial fitstage (src/stage.jl) — 4–12× speedup in bookkeeping on multi-core CPUs [Sure]
+
+fitstage only reads core.fcache and core.ccache and runs purely on 1 thread. For cheap functions (
+<
+10
+µs
+<10 µs/eval) on 8–36 cores, fitstage + missingkeys is the Amdahl bottleneck.
+
+Fix: Parallelize fitstage with Threads.@threads writing into preallocated ok::BitVector and data::Vector{CubeData} (or chunked per-task buffers), then compact serially to preserve deterministic order.
+
+Expected gain: 3–8× faster fitstage on 8+ threads for
+10
+5
+10
+5
+–
+10
+7
+10
+7
+cubes.
+
+How to measure: Run solve!(MDBMProblem(nsphere, ax3), 6) with JULIA_NUM_THREADS=1 vs 8 using @elapsed and Profile.
+
+Unnecessary core.ranges storage and Nfc width (src/problem.jl, src/refine.jl) — 10–30% memory savings [Sure]
+
+splitcubes! populates m.ranges[nc] = (dt.rng, dt.trng) even when jumpcheck == 0!
+
+Furthermore, rng and trng are SVector{Nfc, FT} even though isjump/rangeratio only ever inspects 1:Nf (equations, never constraints) and only compares ratios against 0.5 (Float32 is exact enough).
+
+Fix: Store SVector{Nf, Float32} in CubeData and core.ranges, and skip populating core.ranges when jumpcheck == 0 (pass record_ranges::Bool to splitcubes!).
+
+Expected gain: 10–25% lower peak RSS (and less GC pressure) on large runs.
+
+How to measure: Base.summarysize(m) and @time / GC.gc_live_bytes() on a 7-step 3D sphere.
+
+core.visited duplicates core.splits (src/problem.jl, src/stage.jl, src/neighbours.jl) — 15–25% memory savings [Sure]
+
+Every split cube is stored in both core.visited::Set{NCube{N}} and core.splits::Dict{NCube{N}, Tuple{UInt16,UInt16}}.
+
+Fix: Remove split cubes from core.visited inside splitcubes! (or check nc in core.visited || haskey(core.splits, nc) in neighbourcandidates and hasfinerneighbour). If neighbourcheck == :never, visited is not even needed during solve!.
+
+Expected gain: ~15–25% smaller problem memory for deep uniform/adaptive trees.
+
+reconstruct memory and allocations (src/reconstruct.jl) — 40–60% memory savings & 2–4× faster boundaryfacets / smooth [Sure]
+
+Interior faces in B.cache: vertexof! inserts N-dimensional cube faces (facedim(F) == N) into B.cache, even though an N-cube is never shared by any other cube! Skipping B.cache for facedim(F) == N removes ~25–35% of B.cache entries (tens of GB at
+10
+7
+10
+7
+cubes).
+
+B.vface: Populated for every vertex even when Nc == 0, despite only being read by clipconstraints! and snapconstraints!. Skip when Nc == 0.
+
+_boundaryfacets: sort!([R.twin[s[j]] for j in 1:D1 if j != skip]) allocates a heap Vector{Int} per facet per simplex (30M allocations for 10M triangles). Replace with Tuple(sort(SVector{D0,Int}(ntuple(k -> R.twin[s[k < skip ? k : k + 1]], Val(D0))))) (zero allocations).
+
+smoothpatches: idx = Dict{Tuple{Int,Int},Int}() is allocated per triangle. Replace with a single reused Matrix{Int}(undef, n+1, n+1).
+
+Expected gain: 30–50% lower peak RSS in reconstruct, 3–5× faster boundaryfacets and smooth.
+
+How to measure: @allocated boundaryfacets(R), @allocated reconstruct(m), @btime smooth($R, $m).
+
+CubeData layout & missingkeys sorting (src/problem.jl, src/stage.jl) [Verify by running]
+
+CubeData is ~184–424 B/cube, and seed is copied on every split even though parent, pfbar, pg, perr are only needed while fitted == false (or during fitcube), and dd is only needed when directional == true. Splitting hot/cold fields or omitting pfbar/pg after fitcube doesn't shrink the struct unless separated into an auxiliary vector, which is a bigger refactor—only worth it if targeting
+>
+10
+7
+>10
+7
+cubes.
+
+missingkeys uses Set + collect + sort!. Sorting
+10
+6
+10
+6
+NTuple{N,Int64} keys is only needed for vectorized (which documents "sorted"); for the threaded path, collect(miss) without sort! saves
+𝑂
+(
+𝑀
+log
+⁡
+𝑀
+)
+O(MlogM) serial time (measure with @btime MDBM.missingkeys(...)).
+
+(C) API and User Interface Polish
+
+What a new user stumbles on:
+
+abstol + refinementratio + selection interaction: The default selection is :minmax. If a user sets abstol = 1e-4, refinementratio = 0.5 (copying README.md without selection = :count), :minmax stalls whenever a single cube has a large error (cusp/kink), burning all steps on 1–2 cubes per step. Conversely, many users don't realize solve!(p, 40; abstol = 1e-4) works cleanly without refinementratio.
+
+No getevaluatedconstraintpoints(m): getevaluatedconstraintvalues(m) explicitly warns that its order is not that of getevaluatedpoints(m) when Nf > 0, yet there is no public function to retrieve the matching coordinates
+.
+source_tests_ci.txt
+
+Splatting f(x, y, z) vs vector f(x): Ergonomic in 2D/3D, awkward when wrapping 4D–6D models or SciML/ODE functions that accept u::AbstractVector.
+
+Generic exported names (connect, smooth): using Sockets, MultiDimensionalBisectionMethod immediately clashes on connect.
+
+1D and empty-result plotting: mdbmplot fails on 1D problems and empty problems, and mdbmplot!(ax, m; points=true, linewidth=3) silently discards kwargs on the reconstruction.
+
+Five most valuable API changes:
+
+# Proposed change Breaking? Rationale
+1 Add getevaluatedconstraintpoints(m) (returning (x1, …, xN) in ccache key order) Non-breaking Closes an obvious gap: getevaluatedconstraintvalues is currently unusable with Nf > 0 without accessing internal m.ccache.
+2 Change default selection from :minmax to :count (and validate 0 < refinementratio <= 1, abstol >= 0) Minor breaking (changes step count when refinementratio < 1 is passed without selection; same final mesh for :all) Eliminates the #1 adaptive-refinement footgun on functions with cusps/kinks, and lets users write solve!(p, 50; abstol=1e-4, refinementratio=0.5) cleanly.
+3 Add 1D support and empty-problem guards to mdbmplot / mdbmplot!, and forward dims in the Plots.jl MDBMProblem recipe Non-breaking Fixes real crashes/bugs for new users plotting 1D problems, empty results, or 2D projections in Plots.jl.
+4 Add a clear hint in firstoutput (src/problem.jl) when f(x0...) throws an exception, suggesting Nf = ... (or probe an interior point if x0 throws) Non-breaking Prevents MDBMProblem((x, y) -> sin(1/x) - y, (0:0.5:2, -2:0.5:2)) from crashing in the constructor when solve! is specifically designed to tolerate singularities.
+5 Stop exporting connect (and optionally smooth), or deprecate connect in favor of cubegraph / MDBM.connect Breaking (requires v2.0) Avoids namespace collision with Base/Sockets.connect when users do using MultiDimensionalBisectionMethod instead of import ... as MDBM.
+(D) Code Structure
+
+Dead code:
+
+src/reconstruct.jl: meancubegradients(R, core) is completely unused anywhere in src/, ext/, or test/
+. Remove it.
+
+src/output.jl: efficiencyline computes and returns ev, which is unused by both callers
+.
+
+src/reconstruct.jl: clip::Union{Nothing,Bool}=nothing in reconstruct is an undocumented legacy alias for constraints = :none
+; either deprecate with Base.depwarn or document it.
+
+source_tests_ci.txt
+
+Duplicated code to consolidate:
+
+src/stage.jl (fitcube): closestfeasible(G, fbar, zero(SVector{Nfc,Bool}), Val(Nf)) is called twice when interpolationorder == 0; store ξ0 and mask0 and reuse them.
+
+src/reconstruct.jl: multilinear, constraintat, ensurechild!, cubemodel, and multilinearvalue repeat the same
+2
+𝑘
+2
+k
+multilinear weight loop 5 times; extract a small @inline faceweight(F, b, t) / cubeweight(b, t) helper.
+
+src/refine.jl (cornerrange) and src/stage.jl (cornerstats): duplicate the lo1, lo2, hi1, hi2 trimmed-range update; extract an @inline updatetrimmed(lo1, lo2, hi1, hi2, v) helper.
+
+src/neighbours.jl (neighbourcandidates) and src/refine.jl (balance!): duplicate offsets = [Tuple(I) .- 2 for ...]; extract touching_offsets(::Val{N}).
+
+src/plotdata.jl (cubequantity) and src/refine.jl (splitrounds): both do findfirst(..., collect(m.axes)); findfirst works directly on Tuple without collect.
+
+Overly long functions to split:
+
+solve! (src/solve.jl, ~115 lines): extract check_budget(m, k, t0, evals0, ...) and print_summary(m, t0, ...) to separate driver control flow from logging/warnings.
+
+fitcube (src/stage.jl, ~95 lines): extract pin_mixed_constraints(G, fbar, eqmask, mixed, opt, tol, Val(Nf)) (~35 lines of nested loops).
+
+weldpoints (src/reconstruct.jl, ~85 lines): split into merge_coincident_vertices! (spatial hash + union-find) and filter_collapsed_simplices (fold detection).
+
+(E) Unit Tests
+
+Notable coverage gaps in test/runtests.jl:
+
+1D problems (N = 1, Nf = 1 and Nf = 0).
+
+smooth(R, m; subdivisions = 1).
+
+NaN/Inf in f with interpolationorder = 0, and NaN/Inf in constraint (all orders).
+
+interpolationorder = 2 with Float32.
+
+Constrained reconstruct across a periodic seam (boundaryfacets emptiness).
+
+Decreasing axis ticks (3:-1.0:-3).
+
+N = 6 and Nf = 5 (claimed in README.md and docs/src/settings.md as tested, but absent from test/).
+
+getevaluatedconstraintvalues (never called in test/).
+
+errorhistogram with limits, all-equal errors, and invalid refinementratio/abstol.
+
+Randomized / property-based tests (rotational & scale invariance, topological invariants of reconstruct and polylines).
+
+Twelve runnable @testset blocks:
+
+Julia
+using Test, LinearAlgebra, Random, StaticArrays
+import MultiDimensionalBisectionMethod as MDBM
+
+@testset "1D problems (N = 1)" begin
+# Roots of sin(x) on [0.5, 10.0]: exact roots at π, 2π, 3π
+p = MDBM.solve!(MDBM.MDBMProblem(sin, (:x => 0.5:0.5:10.0,)), 12; verbosity=0)
+(xs,) = MDBM.getinterpolatedsolution(p)
+roots = sort(unique(r -> round(r; digits=3), xs))
+@test length(roots) == 3
+@test maximum(abs.(roots .- [π, 2π, 3π])) < 1e-6
+R = MDBM.reconstruct(p)
+@test R isa MDBM.Reconstruction{1}
+@test length(R.simplices) == 3
+
+# 1D constraint-only interval: 1 - x^2 >= 0 -> [-1, 1]
+q = MDBM.solve!(MDBM.MDBMProblem(nothing, (:x => -2.0:0.5:2.0,); constraint=x -> 1 - x^2), 20;
+abstol=1e-4, verbosity=0)
+Rq = MDBM.reconstruct(q)
+len = sum(s -> abs(Rq.points[s[2]][1] - Rq.points[s[1]][1]), Rq.simplices)
+@test isapprox(len, 2.0; atol=1e-3)
+end
+
+@testset "smooth with subdivisions = 1 returns corrected points" begin
+circle(x, y) = hypot(x, y) - 1.5
+p = MDBM.solve!(MDBM.MDBMProblem(circle, (-2.0:1.0:2.0, -2.0:1.0:2.0)), 2; verbosity=0)
+R = MDBM.reconstruct(p)
+P = MDBM.smooth(R, p; subdivisions=1)
+@test length(P.simplices) == length(R.simplices)
+@test length(P.points) == length(R.points)
+@test maximum(q -> abs(circle(q...)), P.points) < maximum(q -> abs(circle(q...)), R.points) / 10
+end
+
+@testset "NaN and Inf corners dropped for order 0 and for constraints" begin
+# Order 0 with NaN in f
+f_nan(x, y) = (x < 0 && y < 0) ? NaN : x^2 + y^2 - 1.0
+p0 = MDBM.solve!(MDBM.MDBMProblem(f_nan, (-2.0:0.5:2.0, -2.0:0.5:2.0)), 4;
+interpolationorder=0, verbosity=0)
+@test all(nc -> all(b -> all(isfinite, MDBM.fvalue(p0.core, MDBM.cornerkey(nc, b))), 0:3), p0.ncubes)
+
+# Order 1 with NaN in constraint
+c_nan(x, y) = x < 0 ? NaN : 1.0
+p1 = MDBM.solve!(MDBM.MDBMProblem((x, y) -> x^2 + y^2 - 1.0, (-2.0:0.5:2.0, -2.0:0.5:2.0);
+constraint=c_nan), 4; verbosity=0)
+@test all(nc -> all(b -> all(isfinite, MDBM.cvalue(p1.core, MDBM.cornerkey(nc, b))), 0:3), p1.ncubes)
+x1, _ = MDBM.getinterpolatedsolution(p1)
+@test minimum(x1) >= 0.0
+end
+
+@testset "periodic axis with constraint cutting the seam" begin
+# Annulus-like region r <= 1.5 + 0.3 cos(φ) on periodic φ ∈ [0, 2π]
+axes = (MDBM.GridAxis(range(0, 2π; length=9), :φ; periodic=true), :r => 0.0:0.5:3.0)
+m = MDBM.solve!(MDBM.MDBMProblem(nothing, axes; constraint=(φ, r) -> 1.5 + 0.3 * cos(φ) - r), 3; verbosity=0)
+R = MDBM.reconstruct(m)
+bnd = MDBM.boundaryfacets(R)
+# Every boundary edge must lie on r = 0 or on r ≈ 1.5 + 0.3 cos(φ), NEVER along the interior seam φ = 0/2π
+for (i, j) in bnd
+p, q = R.points[i], R.points[j]
+on_bottom = (abs(p[2]) < 1e-9 && abs(q[2]) < 1e-9)
+on_top = (abs(1.5 + 0.3 * cos(p[1]) - p[2]) < 2e-2 && abs(1.5 + 0.3 * cos(q[1]) - q[2]) < 2e-2)
+@test on_bottom || on_top
+end
+end
+
+@testset "Float32 with interpolationorder = 2" begin
+f32(x, y) = (x - 0.1f0)^2 + (y + 0.07f0)^2 - 1.5f0^2
+ax32 = (-2.0f0:1.0f0:2.0f0, -2.0f0:1.0f0:2.0f0)
+p1 = MDBM.solve!(MDBM.MDBMProblem(f32, ax32), 3; interpolationorder=1, verbosity=0)
+p2 = MDBM.solve!(MDBM.MDBMProblem(f32, ax32), 3; interpolationorder=2, verbosity=0)
+err(p) = ((x, y) = MDBM.getinterpolatedsolution(p); maximum(abs, f32.(x, y)))
+@test eltype(MDBM.getinterpolatedsolution(p2)[1]) === Float32
+@test err(p2) < err(p1) / 5
+end
+
+@testset "decreasing axis ticks" begin
+f(x, y) = x^2 + y^2 - 1.5^2
+inc = MDBM.solve!(MDBM.MDBMProblem(f, (-2.0:0.5:2.0, -2.0:0.5:2.0)), 4; verbosity=0)
+dec = MDBM.solve!(MDBM.MDBMProblem(f, (2.0:-0.5:-2.0, -2.0:0.5:2.0)), 4; verbosity=0)
+@test length(dec.ncubes) == length(inc.ncubes)
+xd, yd = MDBM.getinterpolatedsolution(dec)
+@test maximum(abs.(hypot.(xd, yd) .- 1.5)) < 1e-3
+# Gradient in physical units must still be ≈ (2x, 2y)
+G = MDBM.getinterpolatedgradient(dec)
+@test maximum(i -> norm(G[i][:, 1] - SVector(2xd[i], 2yd[i])), eachindex(xd)) < 0.1
+@test isempty(MDBM.boundaryfacets(MDBM.reconstruct(dec)))
+end
+
+@testset "6 parameters and 5 equations (curve in R^6)" begin
+# Circle in (x1, x2) embedded in R^6 via 4 linear hyperplanes
+f6(x1, x2, x3, x4, x5, x6) = (x1^2 + x2^2 - 1.0, x3 - 0.2x1, x4 + 0.1x2, x5 - 0.15x1, x6 - 0.05)
+ax6 = ntuple(_ -> -1.5:1.5:1.5, 6)
+p6 = MDBM.solve!(MDBM.MDBMProblem(f6, ax6), 3; verbosity=0)
+@test !isempty(p6.ncubes)
+sol = MDBM.getinterpolatedsolution(p6)
+@test maximum(abs.(sol[1] .^ 2 .+ sol[2] .^ 2 .- 1.0)) < 5e-2
+@test maximum(abs.(sol[6] .- 0.05)) < 1e-12
+R6 = MDBM.reconstruct(p6)
+@test R6 isa MDBM.Reconstruction{2}
+@test isempty(MDBM.boundaryfacets(R6))
+end
+
+@testset "getevaluatedconstraintvalues and ordered constraints" begin
+c1(x, y) = 1.0 - x^2 - y^2
+c2(x, y) = x + y
+p = MDBM.solve!(MDBM.MDBMProblem(nothing, (-2.0:0.5:2.0, -2.0:0.5:2.0); constraint=(c1, c2)), 2; verbosity=0)
+cv = MDBM.getevaluatedconstraintvalues(p)
+xe, ye = MDBM.getevaluatedpoints(p)
+@test length(cv) == length(xe) == length(p.ccache)
+@test all(i -> cv[i][1] ≈ c1(xe[i], ye[i]), eachindex(cv))
+@test any(v -> isnan(v[2]), cv) # c2 skipped outside c1 >= 0
+@test all(i -> isnan(cv[i][2]) || cv[i][2] ≈ c2(xe[i], ye[i]), eachindex(cv))
+end
+
+@testset "axesextend! guards and errorhistogram limits" begin
+p = MDBM.solve!(MDBM.MDBMProblem((φ, r) -> r - 1.0, (MDBM.GridAxis(range(0, 2π; length=5), :φ; periodic=true), :r => 0.0:0.5:2.0)), 2; verbosity=0)
+@test_throws ArgumentError MDBM.axesextend!(p, :φ; append=[3π])
+@test_throws ArgumentError MDBM.axesextend!(p, :r; append=[Inf])
+@test_throws ArgumentError MDBM.solve!(p, 1; refinementratio=-0.5, verbosity=0)
+@test_throws ArgumentError MDBM.solve!(p, 1; abstol=-1e-3, verbosity=0)
+# errorhistogram with explicit limits
+s = sprint(io -> MDBM.errorhistogram(io, p; limits=(1e-6, 1.0), abstol=1e-3))
+@test occursin("error indicator", s)
+end
+
+@testset "randomized property-based: random ellipses (topology, length, error)" begin
+rng = MersenneTwister(2026)
+for _ in 1:10
+cx, cy = 0.2 * (rand(rng) - 0.5), 0.2 * (rand(rng) - 0.5)
+a, b = 0.5 + 0.6 * rand(rng), 0.5 + 0.6 * rand(rng)
+θ = π * rand(rng)
+sθ, cθ = sincos(θ)
+f(x, y) = begin
+u = cθ * (x - cx) + sθ * (y - cy)
+v = -sθ * (x - cx) + cθ * (y - cy)
+(u / a)^2 + (v / b)^2 - 1.0
+end
+p = MDBM.solve!(MDBM.MDBMProblem(f, (-2.0:0.5:2.0, -2.0:0.5:2.0)), 40;
+abstol=1e-3, refinementratio=0.5, selection=:count, verbosity=0)
+R = MDBM.reconstruct(p)
+@test isempty(MDBM.boundaryfacets(R))
+lines = MDBM.polylines(R)
+@test length(lines) == 1 && lines[1][1] == lines[1][end]
+@test length(lines[1]) - 1 == length(R.simplices)
+# Ramanujan perimeter approximation (accurate to < 1e-4 for these aspect ratios)
+h = ((a - b) / (a + b))^2
+perim_ref = π * (a + b) * (1 + 3h / (10 + sqrt(4 - 3h)))
+perim = sum(s -> hypot((R.points[s[2]] .- R.points[s[1]])...), R.simplices)
+@test isapprox(perim, perim_ref; rtol=2e-3)
+end
+end
+
+@testset "randomized property-based: axis scaling invariance" begin
+rng = MersenneTwister(42)
+f0(x, y) = y - 0.4 * sin(2.5x) - 0.5 * exp(-25 * (x - 0.2)^2)
+ref = MDBM.solve!(MDBM.MDBMProblem(f0, (-2.0:0.5:2.0, -2.0:0.5:2.0)), 50;
+abstol=(1e-3, 1e-3), refinementratio=0.5, selection=:count, verbosity=0)
+for _ in 1:5
+sx, sy = 10.0^(6 * rand(rng) - 3), 10.0^(6 * rand(rng) - 3)
+p = MDBM.solve!(MDBM.MDBMProblem((x, y) -> f0(x / sx, y / sy), ((-2.0:0.5:2.0) .* sx, (-2.0:0.5:2.0) .* sy)), 50;
+abstol=(1e-3 * sx, 1e-3 * sy), refinementratio=0.5, selection=:count, verbosity=0)
+@test Set(p.ncubes) == Set(ref.ncubes)
+end
+end
+
+@testset "threaded determinism" begin
+f(x, y, z) = x^2 + 2y^2 + 3z^2 - 1.5
+ax = (-2.0:0.5:2.0, -2.0:0.5:2.0, -2.0:0.5:2.0)
+a = MDBM.solve!(MDBM.MDBMProblem(f, ax), 3; verbosity=0)
+b = MDBM.solve!(MDBM.MDBMProblem(f, ax), 3; verbosity=0)
+@test Set(a.ncubes) == Set(b.ncubes)
+@test a.fcache == b.fcache
+end
+
+(F) Documentation and README
+
+False test-coverage claim (README.md and docs/src/settings.md): Both state "the tests cover curves, surfaces and volumes in 2 to 6 parameters with up to 5 equations"
+. The test suite currently only tests up to 5 parameters and 4 equations. Fix by adding the 6-parameter / 5-equation test from Section (E).
+readme_docs_examples.txt
+
+Broken link in README.md: The settings table header says "What it changes (measured, see paper/results.md)"
+, but paper/results.md is not in the repository. Remove the broken reference or link to the relevant documentation pages.
+readme_docs_examples.txt
+
+Outdated jump/pole statement (README.md, docs/src/index.md, docs/src/tutorials/function.md): These three pages still state "a jump or a pole (1/x at 0) is found like a root" without mentioning that since v1.1 jumpcheck = :auto freezes false branches by default and warns the user
+. Update them to align with docs/src/advanced/nonsmooth.md.
+readme_docs_examples.txt
+
+Unit inconsistency in docs/src/advanced/types.md: States "a tolerance (abstol) counts one initial cell of that axis as two units"
+. In src/stage.jl, _half(::Type{FT}, a, b, level) = ldexp(one(FT), -level - 1), so at level = 0 the half-width is 0.5 and the full initial cell is one unit (matching docs/src/advanced/adaptive.md)
+.
+readme_docs_examples.txt
++ 1
+
+Missing files in docs/src/api/internals.md: The source layout table omits tree.jl and precompile.jl
+.
+readme_docs_examples.txt
+
+Docstring/docs promise for smooth(...; subdivisions = 1): Once Bug #2 in Section (A) is fixed, this matches; also consider noting in docs/src/tutorials/plotting.md that mdbmplot requires
+𝑁
+≥
+2
+N≥2 (unless 1D support is added).
+
+(G) Four New Complex Engineering and Scientific Examples
+1. Planar 3-RPR Parallel Manipulator: Singularity Surface in
+(
+𝑥
+,
+𝑦
+,
+𝜙
+)
+(x,y,ϕ) & Workspace Constraints (Robotics)
+
+Strengths shown: 3D singularity surface with self-intersections, periodic orientation axis
+𝜙
+∈
+[
+−
+𝜋
+,
+𝜋
+]
+ϕ∈[−π,π], ordered leg-length constraints, and dexterity (1/cond(J)) as sidedata.
+
+Equations: Base pivots
+𝐴
+𝑖
+=
+𝑅
+𝑏
+(
+cos
+⁡
+𝛼
+𝑖
+,
+sin
+⁡
+𝛼
+𝑖
+)
+A
+i
+​
+
+=R
+b
+​
+
+(cosα
+i
+​
+
+,sinα
+i
+​
+
+) and platform vertices
+𝑏
+𝑖
+=
+𝑅
+𝑝
+(
+cos
+⁡
+𝛼
+𝑖
+,
+sin
+⁡
+𝛼
+𝑖
+)
+b
+i
+​
+
+=R
+p
+​
+
+(cosα
+i
+​
+
+,sinα
+i
+​
+
+) (
+𝛼
+𝑖
+=
+0
+,
+2
+𝜋
+3
+,
+4
+𝜋
+3
+α
+i
+​
+
+=0,
+3
+2π
+​
+
+,
+3
+4π
+​
+
+),
+𝑅
+𝑏
+=
+2.0
+R
+b
+​
+
+=2.0,
+𝑅
+𝑝
+=
+1.0
+R
+p
+​
+
+=1.0, leg limits
+𝐿
+𝑖
+∈
+[
+0.8
+,
+3.0
+]
+L
+i
+​
+
+∈[0.8,3.0]. With
+𝐵
+𝑖
+=
+(
+𝑥
+,
+𝑦
+)
++
+𝑅
+(
+𝜙
+)
+𝑏
+𝑖
+B
+i
+​
+
+=(x,y)+R(ϕ)b
+i
+​
+
+and
+𝑙
+𝑖
+=
+𝐵
+𝑖
+−
+𝐴
+𝑖
+l
+i
+​
+
+=B
+i
+​
+
+−A
+i
+​
+
+, the Type-II singularity locus is
+det
+⁡
+𝐽
+(
+𝑥
+,
+𝑦
+,
+𝜙
+)
+=
+0
+detJ(x,y,ϕ)=0 where row
+𝑖
+i of
+𝐽
+J is
+[
+𝑙
+𝑖
+𝑥
+,
+𝑙
+𝑖
+𝑦
+,
+(
+𝑅
+(
+𝜙
+)
+𝑏
+𝑖
+)
+×
+𝑙
+𝑖
+]
+[l
+ix
+​
+
+,l
+iy
+​
+
+,(R(ϕ)b
+i
+​
+
+)×l
+i
+​
+
+].
+
+Independent check: Exact closed form:
+
+det
+⁡
+𝐽
+(
+𝑥
+,
+𝑦
+,
+𝜙
+)
+=
+3
+3
+2
+𝑅
+𝑏
+𝑅
+𝑝
+sin
+⁡
+𝜙
+(
+𝑅
+𝑏
+2
++
+𝑅
+𝑝
+2
+−
+2
+𝑅
+𝑏
+𝑅
+𝑝
+cos
+⁡
+𝜙
+−
+𝑥
+2
+−
+𝑦
+2
+)
+=
+0
+,
+detJ(x,y,ϕ)=
+2
+3
+3
+​
+
+​
+
+R
+b
+​
+
+R
+p
+​
+
+sinϕ(R
+b
+2
+​
+
++R
+p
+2
+​
+
+−2R
+b
+​
+
+R
+p
+​
+
+cosϕ−x
+2
+−y
+2
+)=0,
+
+yielding the architectural singularity planes
+𝜙
+=
+0
+,
+±
+𝜋
+ϕ=0,±π intersecting the hourglass surface
+𝑥
+2
++
+𝑦
+2
+=
+𝑅
+𝑏
+2
++
+𝑅
+𝑝
+2
+−
+2
+𝑅
+𝑏
+𝑅
+𝑝
+cos
+⁡
+𝜙
+x
+2
++y
+2
+=R
+b
+2
+​
+
++R
+p
+2
+​
+
+−2R
+b
+​
+
+R
+p
+​
+
+cosϕ.
+
+Julia
+import MultiDimensionalBisectionMethod as MDBM
+using LinearAlgebra, StaticArrays
+
+const Rb, Rp = 2.0, 1.0
+const Lmin, Lmax = 0.8, 3.0
+const αs = (0.0, 2π / 3, 4π / 3)
+const As = SVector{3}(SVector(Rb * cos(a), Rb * sin(a)) for a in αs)
+const bs = SVector{3}(SVector(Rp * cos(a), Rp * sin(a)) for a in αs)
+
+function jacobian_3rpr(x, y, φ)
+s, c = sincos(φ)
+R = @SMatrix [c -s; s c]
+p = SVector(x, y)
+rows = ntuple(3) do i
+rb = R * bs[i]
+l = p + rb - As[i]
+SVector(l[1], l[2], rb[1] * l[2] - rb[2] * l[1])
+end
+return vcat(rows[1]', rows[2]', rows[3]')
+end
+
+function leg_bounds(x, y, φ)
+s, c = sincos(φ)
+R = @SMatrix [c -s; s c]
+p = SVector(x, y)
+m = Inf
+for i in 1:3
+L2 = sum(abs2, p + R * bs[i] - As[i])
+m = min(m, L2 - Lmin^2, Lmax^2 - L2)
+end
+return m
+end
+
+singularity(x, y, φ) = det(jacobian_3rpr(x, y, φ))
+
+box = (:x => -2.5:0.5:2.5, :y => -2.5:0.5:2.5,
+MDBM.GridAxis(range(-π, π; length=13), :φ; periodic=true))
+prob = MDBM.MDBMProblem(singularity, box; constraint=leg_bounds)
+MDBM.solve!(prob, 40; abstol=2e-2, refinementratio=0.5, selection=:count, verbosity=0)
+
+# Independent check against exact closed form
+x, y, φ = MDBM.getinterpolatedsolution(prob)
+err = maximum(eachindex(x)) do i
+r = hypot(x[i], y[i])
+r_exact = sqrt(Rb^2 + Rp^2 - 2Rb * Rp * cos(φ[i]))
+min(abs(sin(φ[i])), abs(r - r_exact))
+end
+println("3-RPR singularity: ", length(x), " n-cubes, max distance to exact locus = ", round(err; sigdigits=3))
+
+2. Non-Isothermal CSTR: Fold and Hopf Bifurcation Curves in
+(
+𝐷
+𝑎
+,
+𝐵
+)
+(Da,B) (Chemical Engineering)
+
+Strengths shown: Computing codimension-1 bifurcation curves (both saddle-node and Hopf) directly from the steady-state + Jacobian equations in
+(
+𝐷
+𝑎
+,
+𝐵
+,
+𝑥
+1
+)
+(Da,B,x
+1
+​
+
+) without algebraic elimination, using
+det
+⁡
+𝐽
+≥
+0
+detJ≥0 to separate true Hopf bifurcations from neutral saddles.
+
+Equations: Dimensionless Uppal–Ray–Poore CSTR (
+𝛾
+=
+20
+γ=20,
+𝛽
+=
+3.0
+β=3.0,
+𝑥
+2
+=
+𝐵
+1
++
+𝛽
+𝑥
+1
+x
+2
+​
+
+=
+1+β
+B
+​
+
+x
+1
+​
+
+,
+𝐸
+(
+𝑥
+2
+)
+=
+exp
+⁡
+(
+𝑥
+2
+1
++
+𝑥
+2
+/
+𝛾
+)
+E(x
+2
+​
+
+)=exp(
+1+x
+2
+​
+
+/γ
+x
+2
+​
+
+​
+
+)):
+
+𝑔
+(
+𝐷
+𝑎
+,
+𝐵
+,
+𝑥
+1
+)
+=
+−
+𝑥
+1
++
+𝐷
+𝑎
+(
+1
+−
+𝑥
+1
+)
+𝐸
+(
+𝑥
+2
+)
+=
+0
+,
+g(Da,B,x
+1
+​
+
+)=−x
+1
+​
+
++Da(1−x
+1
+​
+
+)E(x
+2
+​
+
+)=0,
+
+with Jacobian
+𝐽
+11
+=
+−
+1
+−
+𝐷
+𝑎
+𝐸
+J
+11
+​
+
+=−1−DaE,
+𝐽
+12
+=
+𝐷
+𝑎
+(
+1
+−
+𝑥
+1
+)
+𝐸
+′
+J
+12
+​
+
+=Da(1−x
+1
+​
+
+)E
+′
+,
+𝐽
+21
+=
+−
+𝐵
+𝐷
+𝑎
+𝐸
+J
+21
+​
+
+=−BDaE,
+𝐽
+22
+=
+−
+(
+1
++
+𝛽
+)
++
+𝐵
+𝐷
+𝑎
+(
+1
+−
+𝑥
+1
+)
+𝐸
+′
+J
+22
+​
+
+=−(1+β)+BDa(1−x
+1
+​
+
+)E
+′
+.
+Fold:
+(
+𝑔
+,
+det
+⁡
+𝐽
+)
+=
+(
+0
+,
+0
+)
+(g,detJ)=(0,0). Hopf:
+(
+𝑔
+,
+tr
+⁡
+𝐽
+)
+=
+(
+0
+,
+0
+)
+(g,trJ)=(0,0) with constraint
+det
+⁡
+𝐽
+≥
+0
+detJ≥0.
+
+Independent check: Exact parametric form in
+𝑥
+2
+x
+2
+​
+
+: for Hopf,
+𝑥
+1
+=
+1
+−
+[
+(
+1
++
+𝛽
+)
+(
+𝑥
+2
+/
+(
+1
++
+𝑥
+2
+/
+𝛾
+)
+2
+−
+1
+)
+]
+−
+1
+x
+1
+​
+
+=1−[(1+β)(x
+2
+​
+
+/(1+x
+2
+​
+
+/γ)
+2
+−1)]
+−1
+,
+𝐵
+=
+(
+1
++
+𝛽
+)
+𝑥
+2
+/
+𝑥
+1
+B=(1+β)x
+2
+​
+
+/x
+1
+​
+
+,
+𝐷
+𝑎
+=
+𝑥
+1
+1
+−
+𝑥
+1
+𝐸
+(
+𝑥
+2
+)
+−
+1
+Da=
+1−x
+1
+​
+
+x
+1
+​
+
+​
+
+E(x
+2
+​
+
+)
+−1
+; for Fold,
+𝑥
+1
+=
+1
+−
+(
+1
++
+𝑥
+2
+/
+𝛾
+)
+2
+/
+𝑥
+2
+x
+1
+​
+
+=1−(1+x
+2
+​
+
+/γ)
+2
+/x
+2
+​
+
+.
+
+Julia
+import MultiDimensionalBisectionMethod as MDBM
+
+const γ, β = 20.0, 3.0
+
+function cstr_state(Da, B, x1)
+x2 = B * x1 / (1 + β)
+d = 1 + x2 / γ
+E = exp(x2 / d)
+Ep = E / d^2
+g = -x1 + Da * (1 - x1) * E
+J11, J12 = -1 - Da * E, Da * (1 - x1) * Ep
+J21, J22 = -B * Da * E, -(1 + β) + B * Da * (1 - x1) * Ep
+return g, J11 + J22, J11 * J22 - J12 * J21
+end
+
+box = (:Da => 0.01:0.05:0.41, :B => 8.0:2.0:24.0, :x1 => 0.05:0.1:0.95)
+fold = MDBM.solve!(MDBM.MDBMProblem((Da, B, x1) -> (s = cstr_state(Da, B, x1); (s[1], s[3])), box), 40;
+abstol=(1e-4, 1e-2, 1e-3), refinementratio=0.5, selection=:count, verbosity=0)
+hopf = MDBM.solve!(MDBM.MDBMProblem((Da, B, x1) -> (s = cstr_state(Da, B, x1); (s[1], s[2])), box;
+constraint=(Da, B, x1) -> cstr_state(Da, B, x1)[3]), 40;
+abstol=(1e-4, 1e-2, 1e-3), refinementratio=0.5, selection=:count, verbosity=0)
+
+# Independent check: plug computed x2 = B*x1/(1+β) into exact parametric formulas
+function check_cstr(prob, ishopf)
+Da, B, x1 = MDBM.getinterpolatedsolution(prob)
+maximum(eachindex(Da)) do i
+x2 = B[i] * x1[i] / (1 + β)
+ϕ = 1 / (1 + x2 / γ)^2
+x1_ex = ishopf ? 1 - 1 / ((1 + β) * (x2 * ϕ - 1)) : 1 - 1 / (x2 * ϕ)
+B_ex = (1 + β) * x2 / x1_ex
+Da_ex = (x1_ex / (1 - x1_ex)) * exp(-x2 / (1 + x2 / γ))
+max(abs(Da[i] - Da_ex), abs(B[i] - B_ex) / 100, abs(x1[i] - x1_ex))
+end
+end
+println("CSTR fold max err = ", round(check_cstr(fold, false); sigdigits=3),
+", Hopf max err = ", round(check_cstr(hopf, true); sigdigits=3))
+
+3. 3D Tight-Binding Fermi Surfaces & Lifshitz Transition on the Periodic Brillouin Zone (Condensed Matter Physics)
+
+Strengths shown: Three simultaneous periodic axes (a 3-torus), solvelevels reusing evaluations across multiple Fermi energies
+𝜇
+μ, topological verification (boundaryfacets empty on the 3-torus), and Fermi velocity
+∥
+∇
+𝑘
+𝐸
+∥
+∥∇
+k
+​
+
+E∥ directly from getinterpolatedgradient with zero extra evaluations.
+
+Equations: Simple-cubic tight-binding band with next-nearest-neighbor hopping (
+𝑡
+=
+1.0
+t=1.0,
+𝑡
+′
+=
+−
+0.25
+t
+′
+=−0.25):
+
+𝐸
+(
+𝑘
+𝑥
+,
+𝑘
+𝑦
+,
+𝑘
+𝑧
+)
+=
+−
+2
+𝑡
+(
+cos
+⁡
+𝑘
+𝑥
++
+cos
+⁡
+𝑘
+𝑦
++
+cos
+⁡
+𝑘
+𝑧
+)
+−
+4
+𝑡
+′
+(
+cos
+⁡
+𝑘
+𝑥
+cos
+⁡
+𝑘
+𝑦
++
+cos
+⁡
+𝑘
+𝑦
+cos
+⁡
+𝑘
+𝑧
++
+cos
+⁡
+𝑘
+𝑧
+cos
+⁡
+𝑘
+𝑥
+)
+=
+𝜇
+.
+E(k
+x
+​
+
+,k
+y
+​
+
+,k
+z
+​
+
+)=−2t(cosk
+x
+​
+
++cosk
+y
+​
+
++cosk
+z
+​
+
+)−4t
+′
+(cosk
+x
+​
+
+cosk
+y
+​
+
++cosk
+y
+​
+
+cosk
+z
+​
+
++cosk
+z
+​
+
+cosk
+x
+​
+
+)=μ.
+
+Independent check: (1) Every reconstructed surface is watertight on the 3-torus (isempty(boundaryfacets(R))); (2) analytical group velocity
+𝑣
+(
+𝑘
+)
+=
+∇
+𝑘
+𝐸
+v(k)=∇
+k
+​
+
+E matches getinterpolatedgradient; (3) solvelevels uses fewer evaluations than independent solves.
+
+Julia
+import MultiDimensionalBisectionMethod as MDBM
+using LinearAlgebra, StaticArrays
+
+const t1, t2 = 1.0, -0.25
+dispersion(kx, ky, kz) = -2t1 * (cos(kx) + cos(ky) + cos(kz)) -
+4t2 * (cos(kx) * cos(ky) + cos(ky) * cos(kz) + cos(kz) * cos(kx))
+exact_grad(kx, ky, kz) = SVector(
+2t1 * sin(kx) + 4t2 * sin(kx) * (cos(ky) + cos(kz)),
+2t1 * sin(ky) + 4t2 * sin(ky) * (cos(kx) + cos(kz)),
+2t1 * sin(kz) + 4t2 * sin(kz) * (cos(kx) + cos(ky)))
+
+bz = (MDBM.GridAxis(range(-π, π; length=9), :kx; periodic=true),
+MDBM.GridAxis(range(-π, π; length=9), :ky; periodic=true),
+MDBM.GridAxis(range(-π, π; length=9), :kz; periodic=true))
+
+template = MDBM.MDBMProblem(dispersion, bz)
+levels = [-3.0, -1.0, 1.0] # closed pocket -> open necked Fermi surface (Lifshitz transition)
+surfaces = MDBM.solvelevels(template, levels, 3; verbosity=0)
+
+for (μ, p) in zip(levels, surfaces)
+R = MDBM.reconstruct(p)
+G = MDBM.getinterpolatedgradient(p)
+kx, ky, kz = MDBM.getinterpolatedsolution(p)
+e_err = maximum(i -> abs(dispersion(kx[i], ky[i], kz[i]) - μ), eachindex(kx))
+v_err = maximum(i -> norm(G[i][:, 1] - exact_grad(kx[i], ky[i], kz[i])), eachindex(kx))
+println("μ = $μ: ", length(R.simplices), " triangles, open edges = ", length(MDBM.boundaryfacets(R)),
+", max |E-μ| = ", round(e_err; sigdigits=3), ", max |∇E err| = ", round(v_err; sigdigits=3))
+end
+println("Total shared evaluations: ", length(template.fcache))
+
+4. Rayleigh–Lamb Guided Wave Dispersion & Backward-Wave (ZGV) Detection (Ultrasonics / Elasticity)
+
+Strengths shown: Capturing all symmetric dispersion branches (
+𝑆
+0
+,
+𝑆
+1
+,
+𝑆
+2
+,
+…
+S
+0
+​
+
+,S
+1
+​
+
+,S
+2
+​
+
+,…) simultaneously without missing higher modes, anisotropic adaptive refinement (directions = :auto), and detecting the famous backward-wave / zero-group-velocity (ZGV) region on
+𝑆
+1
+S
+1
+​
+
+directly from getinterpolatedgradient (group velocity
+𝑐
+𝑔
+/
+𝑐
+𝑇
+=
+−
+(
+∂
+𝑓
+/
+∂
+𝜉
+)
+/
+(
+∂
+𝑓
+/
+∂
+Ω
+)
+c
+g
+​
+
+/c
+T
+​
+
+=−(∂f/∂ξ)/(∂f/∂Ω)).
+
+Equations: For an elastic plate of half-thickness
+ℎ
+h with Poisson's ratio
+𝜈
+=
+0.33
+ν=0.33,
+𝜅
+=
+𝑐
+𝐿
+/
+𝑐
+𝑇
+=
+2
+(
+1
+−
+𝜈
+)
+1
+−
+2
+𝜈
+κ=c
+L
+​
+
+/c
+T
+​
+
+=
+1−2ν
+2(1−ν)
+​
+
+​
+
+, dimensionless wavenumber
+𝜉
+=
+𝑘
+ℎ
+ξ=kh, frequency
+Ω
+=
+𝜔
+ℎ
+/
+𝑐
+𝑇
+Ω=ωh/c
+T
+​
+
+,
+𝛼
+2
+=
+Ω
+2
+/
+𝜅
+2
+−
+𝜉
+2
+α
+2
+=Ω
+2
+/κ
+2
+−ξ
+2
+,
+𝛽
+2
+=
+Ω
+2
+−
+𝜉
+2
+β
+2
+=Ω
+2
+−ξ
+2
+:
+
+𝑓
+𝑆
+(
+𝜉
+,
+Ω
+)
+=
+(
+𝛽
+2
+−
+𝜉
+2
+)
+2
+𝐶
+(
+𝛼
+2
+)
+𝑆
+(
+𝛽
+2
+)
++
+4
+𝜉
+2
+𝛼
+2
+𝑆
+(
+𝛼
+2
+)
+𝐶
+(
+𝛽
+2
+)
+=
+0
+,
+f
+S
+​
+
+(ξ,Ω)=(β
+2
+−ξ
+2
+)
+2
+C(α
+2
+)S(β
+2
+)+4ξ
+2
+α
+2
+S(α
+2
+)C(β
+2
+)=0,
+
+where
+𝐶
+(
+𝑢
+)
+=
+cos
+⁡
+𝑢
+C(u)=cos
+u
+​
+
+(
+𝑢
+≥
+0
+u≥0) or
+cosh
+⁡
+−
+𝑢
+cosh
+−u
+​
+
+(
+𝑢
+<
+0
+u<0) and
+𝑆
+(
+𝑢
+)
+=
+sin
+⁡
+𝑢
+𝑢
+S(u)=
+u
+​
+
+sin
+u
+​
+
+​
+
+(
+𝑢
+>
+0
+u>0),
+1
+1 (
+𝑢
+=
+0
+u=0), or
+sinh
+⁡
+−
+𝑢
+−
+𝑢
+−u
+​
+
+sinh
+−u
+​
+
+​
+
+(
+𝑢
+<
+0
+u<0)—smooth, real, and pole-free everywhere.
+
+Independent check: (1) At
+𝜉
+=
+0
+ξ=0, exact cutoff frequencies
+Ω
+=
+𝑛
+𝜋
+Ω=nπ (
+𝑛
+=
+1
+,
+2
+,
+…
+n=1,2,…) and
+Ω
+=
+𝜅
+(
+𝑚
+−
+1
+2
+)
+𝜋
+Ω=κ(m−
+2
+1
+​
+
+)π (
+𝑚
+=
+1
+,
+2
+,
+…
+m=1,2,…); (2) for
+𝑆
+0
+S
+0
+​
+
+at large
+𝜉
+ξ,
+Ω
+/
+𝜉
+→
+𝑐
+𝑅
+/
+𝑐
+𝑇
+Ω/ξ→c
+R
+​
+
+/c
+T
+​
+
+(exact root of
+(
+2
+−
+𝑐
+2
+)
+2
+=
+4
+1
+−
+𝑐
+2
+1
+−
+𝑐
+2
+/
+𝜅
+2
+(2−c
+2
+)
+2
+=4
+1−c
+2
+​
+
+1−c
+2
+/κ
+2
+​
+
+); (3) negative group velocity
+𝑐
+𝑔
+<
+0
+c
+g
+​
+
+<0 exists on
+𝑆
+1
+S
+1
+​
+
+near
+Ω
+≈
+𝜅
+𝜋
+/
+2
+≈
+3.12
+Ω≈κπ/2≈3.12.
+
+Julia
+import MultiDimensionalBisectionMethod as MDBM
+
+const ν = 0.33
+const κ = sqrt(2 * (1 - ν) / (1 - 2ν))
+
+C_entire(u) = u >= 0 ? cos(sqrt(u)) : cosh(sqrt(-u))
+function S_entire(u)
+abs(u) < 1e-12 && return 1.0 - u / 6
+return u > 0 ? (r = sqrt(u); sin(r) / r) : (r = sqrt(-u); sinh(r) / r)
+end
+
+function lamb_symmetric(ξ, Ω)
+α2 = (Ω / κ)^2 - ξ^2
+β2 = Ω^2 - ξ^2
+return (β2 - ξ^2)^2 * C_entire(α2) * S_entire(β2) + 4 * ξ^2 * α2 * S_entire(α2) * C_entire(β2)
+end
+
+prob = MDBM.MDBMProblem(lamb_symmetric, (:ξ => 0.0:0.25:8.0, :Ω => 0.05:0.25:8.0))
+MDBM.solve!(prob, 50; abstol=1e-3, refinementratio=0.5, selection=:count, verbosity=0)
+
+ξ, Ω = MDBM.getinterpolatedsolution(prob)
+G = MDBM.getinterpolatedgradient(prob)
+cg = [-g[1, 1] / g[2, 1] for g in G] # group velocity dΩ/dξ
+
+# Check 1: cutoff frequencies near ξ = 0
+cutoffs_exact = sort([π, 2π, κ * π / 2])
+cutoffs_found = [Ω[i] for i in eachindex(ξ) if ξ[i] < 0.01]
+cutoff_err = maximum(c -> minimum(abs, cutoffs_found .- c), cutoffs_exact)
+
+# Check 2: Rayleigh wave speed asymptote of S0 at ξ ≈ 8
+s0_hi = [Ω[i] / ξ[i] for i in eachindex(ξ) if ξ[i] > 7.5 && Ω[i] < 8.0 && Ω[i] / ξ[i] < 1.0]
+cR_approx = sum(s0_hi) / length(s0_hi)
+rayleigh_res = (2 - cR_approx^2)^2 - 4 * sqrt(1 - cR_approx^2) * sqrt(1 - cR_approx^2 / κ^2)
+
+# Check 3: backward-wave region (c_g < 0) on S1
+backward = [i for i in eachindex(cg) if cg[i] < -0.02 && 0.1 < ξ[i] < 1.5 && 2.5 < Ω[i] < 3.5]
+println("Cutoff err = ", round(cutoff_err; sigdigits=3),
+", Rayleigh residual = ", round(abs(rayleigh_res); sigdigits=3),
+", backward-wave points on S1 = ", length(backward))
+
+(H) Prioritized Top-10 Action Plan
+Priority Action Effort Impact
+1 Fix NaN/Inf corner rejection in cornerstats/fitcube (src/stage.jl) and missingckeys re-evaluation 0.5 day Eliminates silent acceptance of invalid cubes in order 0 and constrained problems.
+2 Fix smooth(R, m; subdivisions = 1) (src/reconstruct.jl) and leafpoint (Nf = 1) nodevalue consistency 2 hours Fixes documented feature that currently silently no-ops, plus round-off zero consistency.
+3 Fix periodic-seam twin pairing after clipconstraints! + weldpoints overflow & min(scale) guard (src/reconstruct.jl) 0.5 day Fixes spurious gaps on constrained periodic reconstructions and prevents Int64 overflow / coarse-fine collapse.
+4 Scale Newton / determinant tolerances with eps(FT) in minnormpoint, quadraticpoints!, leafpoint 2 hours Fixes interpolationorder = 2 silently failing on Float32 and improves BigFloat.
+5 Cache
+2
+N
+corner values inside fitcube + parallelize fitstage across threads (src/stage.jl) 1 day Cuts serial bookkeeping by 2–8× on multi-core machines for
+10
+5
+–
+10
+7
+evaluations.
+6 Cut reconstruct & boundaryfacets memory/allocations (skip N-faces in B.cache, skip B.vface when Nc==0, zero-alloc _boundaryfacets, reuse Matrix in smoothpatches) 1 day Cuts reconstruct peak RAM by 30–50% and speeds up boundaryfacets/smooth 3–5×.
+7 Shrink core.ranges to SVector{Nf,Float32} (skip when jumpcheck==0) and deduplicate visited vs splits 0.5 day Saves 20–40% problem RAM on
+10
+6
+–
+10
+7
+evaluation runs.
+8 Fix griddifferences on non-uniform initial grids + input validation in axesextend!, refine!, errorhistogram, triangulation 0.5 day Removes subtle directional-refinement bias and prevents confusing crashes on invalid inputs.
+9 Add getevaluatedconstraintpoints, fix Plots.jl dims forwarding & Makie 1D/empty guards, add Makie extension tests 1 day Closes the biggest user-facing API/plotting gaps and brings ext/ under CI test coverage.
+10 Add the 12 new unit/property tests (including N=6, Nf=5) and fix README/docs inconsistencies (paper/results.md, types.md, jump/pole notes, internals.md) 0.5 day Aligns documentation with implementation and locks in all fixes against regressions.
+
+Neon
+

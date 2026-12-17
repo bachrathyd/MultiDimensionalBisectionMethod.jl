@@ -15,6 +15,9 @@
 \usepackage[hidelinks]{hyperref}
 
 \input{../macros}
+% the labels of the paper carry its colour macros
+\newcommand{\rev}[1]{#1}
+\newcommand{\revblock}{}
 % labels of the paper (needs ../main.aux: compile the paper first)
 \externaldocument[P-]{../main}
 \emergencystretch=3em
@@ -26,7 +29,7 @@
 \bibliographystyle{elsarticle-num}
 
 \title{Appendix-Extra\\[1ex]
-\large Supplementary material to ``Adaptive multi-dimensional bisection method for implicitly defined manifolds of black-box functions''}
+\large Supplementary material to ``Adaptive Multi-Dimensional Bisection Method for Black-Box Implicit Boundaries''}
 \author{Daniel Bachrathy\\
 \small Department of Applied Mechanics, Faculty of Mechanical Engineering,\\
 \small Budapest University of Technology and Economics, Hungary}
@@ -37,7 +40,8 @@
 
 \noindent This document collects the material that was removed from the journal paper to keep it short: derivations, the classic neighbour-graph connection with the B\'ezier rendering, secondary results, the detailed comparison of related methods, further examples, and the open points.
 It is supplementary material of the paper and is also available in the repository of the package; the paper does not rely on it.
-Every part names the section of the paper it extends; section numbers of the paper are those of the version with ten sections (1~Introduction, 2~Basic idea and problem statement, 3~Selection and interpolation, 4~Neighbour check, 5~Constraints, 6~Adaptive refinement, 7~Reconstruction, 8~Regions and side data, 9~Implementation and cost, 10~Conclusions).
+Every part names the section of the paper it extends; section numbers of the paper are those of the version with ten sections (1~Introduction, 2~Basic idea and problem statement, 3~Selection and interpolation, 4~Neighbour check, 5~Constraints, 6~Adaptive refinement, 7~Reconstruction, 8~Regions and side data, 9~Implementation and cost, 10~Conclusions, Appendix~A~Using the package, Appendix~B~Engineering examples).
+The error of the paper is that of the reconstruction, and ``MDBM'' without a further remark halves every n-cube along the chosen axes (Section~6.1); older measurements in this document use the points of the n-cubes or the halving along every axis, and say so.
 The formulas of the paper that are needed here are repeated, so that the document can be read on its own.
 
 \tableofcontents

@@ -119,3 +119,8 @@ Manuscript: `manuscript/main.tex`, 56 pages in the review layout (1.5 line spaci
 - "Four times more" was the number of function evaluations, not the bookkeeping. Removed from the abstract; §6 (introduction), §6.4 and the conclusions now separate equal error (0.76-1.01 times the cheapest uniform level, chosen axes) from equal tolerance (about 2 times on curves, at most 3.9; up to 4.4 on the sphere), from `benchmarks/results/directional.csv`.
 - MDBM.jl v0.2.2 is called the legacy code everywhere; its neighbour check after every step was an option.
 - Open: comments from Section 3 on; `main_3p.pdf` is not rebuilt.
+
+**2026-12-16 — revision after review round 3** (status per point: `reviews/round3_action_list.md`, part D)
+- All results recomputed with the working copy of the package (called 1.3.1 in the text; to be repeated with the final version before submission); halving along the chosen axes is the method, along every axis the comparison.
+- New: paragraph on the two closest methods (Breda et al. 2009, Min 2003), Algorithms 1-2, problems turned against the axes, Fig. 9 (distribution of the error), brute force at equal error, threads, gap study, Appendix B with four engineering examples.
+- Removed from the paper, kept in the supplement: old Appendix B (D-curves), Fig. of the three indicators and of the safeguards. `main.pdf` 22 pages in the two-column layout, `main_extra.pdf` 34 pages.

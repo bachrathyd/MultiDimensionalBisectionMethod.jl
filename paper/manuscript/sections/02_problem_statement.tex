@@ -5,23 +5,20 @@
 \label{sec:problem_idea}
 
 The bisection method finds a root of a continuous function of one variable from an interval at whose two ends the function has different signs: the interval is halved, and the half that still has a sign change is kept (Fig.~\ref{fig:bisection}a).
-It needs function values only, and the root stays enclosed in an interval of half the length after every step.
-\rev{A great advantage is the guaranteed convergence.
-For a single function the extension to several solutions and to several parameters is straightforward.}
-If the function has several roots, the examined range is first divided by an initial mesh, and every cell with a sign change is halved in the same way (Fig.~\ref{fig:bisection}b); a root is found if the initial mesh separates it from its neighbours. \rev{Note that even in this simple case a solution can be lost: the double root in Fig.~\ref{fig:bisection}b causes no sign change on the mesh, and two roots inside one cell are lost in the same way.}
-For one equation in two parameters the roots form a curve.
-The cells are now squares, and a square is kept if the function has both signs on its four corners (Fig.~\ref{fig:bisection}c); each square that is kept is cut into four smaller ones.
+It needs function values only, and \rev{for a continuous function the convergence is guaranteed}: the root stays enclosed in an interval of half the length after every step.
+If the function has several roots, the examined range is first divided by an initial mesh, and every cell with a sign change is halved in the same way (Fig.~\ref{fig:bisection}b).
+Note that even in this simple case a solution can be lost: the two close roots in Fig.~\ref{fig:bisection}b lie in one cell, whose ends have the same sign, so they cause no sign change on the mesh; a double root is lost in the same way.
+For one equation in two parameters the roots form a curve, the cells are squares, and a square is kept if the function has both signs on its four corners (Fig.~\ref{fig:bisection}c).
 The same is done with cubes in three parameters, where one equation gives a surface and two equations give a curve.
 In $\npar$ parameters the cell is the product of $\npar$ intervals; it is called an \emph{n-cube} in this paper for any number of parameters.
 The function is evaluated only at the corners of the cells that are kept, so the work follows the solution and not the volume of the parameter space; a value at a corner is shared by all the cells that meet there and is computed once.
-\rev{Complications occur if more than one implicit function must be satisfied.}
 
-\begin{figure}[tb]
+\begin{figure*}[t]
   \centering
-  \includegraphics[width=\linewidth]{../figures/out/fig_bisection.pdf}
-  \caption{The idea of the method (red points: $f>0$, blue points: $f<0$). (a) Bisection of an interval with a sign change. (b) Several roots: every cell of an initial mesh with a sign change is bisected\rev{; the double root (open circle) lies in a cell without a sign change and is missed}. (c) One equation in two parameters: the squares with both signs on their corners are divided further.}
+  \includegraphics[width=0.7\linewidth]{../figures/out/fig_bisection.pdf}
+  \caption{The idea of the method (red points: $f>0$, blue points: $f<0$). (a) Bisection of an interval with a sign change. (b) Several roots: every cell of an initial mesh with a sign change is bisected; the two close roots (open circles) lie in one cell without a sign change and are missed. (c) One equation in two parameters: the squares with both signs on their corners are divided further.}
   \label{fig:bisection}
-\end{figure}
+\end{figure*}
 
 \subsection{Problem statement}
 \label{sec:problem_statement}
@@ -35,11 +32,11 @@ The set to be computed is
   \label{eq:solset}
 \end{equation}
 where the inequality is meant component-wise.
-For smooth equations with independent gradients $\sol$ has the dimension $\ddim=\npar-\neqn$: a curve for $\ddim=1$, a surface for $\ddim=2$, bounded by $c_l=0$\rev{, $l=1,\dots,\ncon$}.
-The cases $\neqn=0$ (a region bounded by constraints \rev{only}, Section~\ref{sec:regions}) and $\ddim=0$ (isolated points) are included.
+For smooth equations with independent gradients $\sol$ has the dimension $\ddim=\npar-\neqn$: a curve for $\ddim=1$, a surface for $\ddim=2$, bounded by $c_l=0$, $l=1,\dots,\ncon$.
+The case $\neqn=0$ (a region bounded by constraints only, Section~\ref{sec:regions}) is included; \rev{the formulas hold for $\ddim=0$ as well, but isolated points are out of the scope (Section~\ref{sec:intro})}.
 The algorithm uses the values of $\vf$ and $\vc$ at grid points and nothing else.
 
-Each parameter $x_j$ is given by an initial vector of ticks, increasing but not necessarily equidistant\rev{, which defines the initial grid}.
+Each parameter $x_j$ is given by an initial vector of ticks, increasing but not necessarily equidistant, which defines the initial grid.
 With the centre $\vxc$ and the edge lengths $h_1,\dots,h_{\npar}$ of an n-cube the local coordinate $\vxi$ is defined by
 \begin{equation}
   x_j = x_{\mathrm{c},j} + \tfrac12\,h_j\,\xi_j , \qquad j=1,\dots,\npar ,
@@ -47,39 +44,58 @@ With the centre $\vxc$ and the edge lengths $h_1,\dots,h_{\npar}$ of an n-cube t
 \end{equation}
 so that the n-cube is $[-1,1]^{\npar}$ and its $\ncorn$ corners are the points with $\xi_j=\pm1$, whatever the physical units and ranges of the parameters are.
 One unit of $\xi_j$ is half of the edge length (a \emph{half size}).
-A refinement inserts the midpoint between neighbouring ticks and halves the n-cube; the number of halvings since the initial mesh is the \emph{level} of an n-cube, and where one number suffices the cube size is denoted by $h$.
-All formulas of the paper are written in $\vxi$; with non-equidistant ticks they hold unchanged inside every n-cube, and only neighbouring n-cubes of the initial mesh differ in size.
+A refinement inserts the midpoint between neighbouring ticks; the number of halvings \rev{along an axis} since the initial mesh is the \emph{level} of an n-cube \rev{along that axis}, and where one number suffices the cube size is denoted by $h$.
+All formulas of the paper are written in $\vxi$; with non-equidistant ticks they hold unchanged inside every n-cube.
 
 \subsection{The algorithm}
 \label{sec:problem_algorithm}
 
 An n-cube that is kept by the selection rule of Section~\ref{sec:interp} is called a \emph{bracketing n-cube}.
-The algorithm starts from the cells of the initial mesh and repeats three steps:
-\begin{enumerate}
-  \item $\vc$ and $\vf$ are computed at those corners of the current n-cubes where they are not yet stored;
-  \item the bracketing n-cubes are selected, each with one interpolated point of the solution and the fitted gradients (Section~\ref{sec:interp});
-  \item the bracketing n-cubes are halved in every direction: all of them in the uniform refinement of \cite{Bachrathy2012}, only those with a large estimated error in the adaptive refinement (Section~\ref{sec:adaptive}), where the directions can also be chosen for each n-cube (Section~\ref{sec:adaptive_directional}).
-\end{enumerate}
-The neighbours of the bracketing n-cubes are tested for pieces that the selection dropped at a coarse level (Section~\ref{sec:neighbours}), and finally the solution is reconstructed inside the n-cubes as line segments or simplices (Section~\ref{sec:reconstruction}); Fig.~\ref{fig:flow} shows the result of two refinements.
+\rev{Algorithm~\ref{alg:mdbm} gives the complete method.
+It repeats three steps: the values at the corners of the current n-cubes are computed where they are not yet stored, the bracketing n-cubes are selected, each with one interpolated point of the solution and the fitted gradients, and those with a too large estimated error are halved along the axes that reduce it.
+In the \emph{uniform} refinement of \cite{Bachrathy2012} every bracketing n-cube is halved along every axis, for a given number of steps (lines 8--10 are replaced by this rule).}
+Fig.~\ref{fig:flow} shows the result of two \rev{uniform} refinements.
 
-\begin{figure}[tb]
+\begin{algorithm}[t]
+  \revblock
+  \caption{Multi-dimensional bisection method}
+  \label{alg:mdbm}
+  \footnotesize
+  \begin{algorithmic}[1]
+    \Require ticks of the $\npar$ parameters; functions $c_1,\dots,c_{\ncon}$ and $\vf$; tolerance $\eta_{\mathrm{abs}}$; ratio $\rho$
+    \State $\mathcal{K}\gets$ all cells of the initial mesh; \ $\mathcal{N}\gets\mathcal{K}$ \Comment{$\mathcal{N}$: not yet examined}
+    \Loop
+      \State \textbf{for} $l=1,\dots,\ncon$: evaluate $c_l$ at the corners of $\mathcal{N}$ where it is not stored; discard the n-cubes of $\mathcal{N}$ with $c_l<0$ at every corner
+      \State evaluate $\vf$ at the corners of $\mathcal{N}$ where it is not stored
+      \State in every n-cube of $\mathcal{N}$: fit, Eq.~\eqref{eq:fbar}; closest feasible point, Eqs.~\eqref{eq:xistar},~\eqref{eq:xistar_c}; discard it if the test~\eqref{eq:accept} fails
+      \State in every n-cube of $\mathcal{N}$: error $\eta$ and axes $\mathcal{J}$, Algorithm~\ref{alg:axes}
+      \State (option: neighbour check after every step)
+      \State $\mathcal{R}\gets$ the n-cubes of $\mathcal{K}$ with $\eta\ge\max(\vartheta,\eta_{\mathrm{abs}})$, Eq.~\eqref{eq:sel_count}
+      \State \textbf{if} $\mathcal{R}=\emptyset$: neighbour check (Section~\ref{sec:neighbours}); \textbf{stop} if it finds no n-cube, else \textbf{go to} 8
+      \State halve every n-cube of $\mathcal{R}$ along its axes $\mathcal{J}$; the $2^{\abs{\mathcal{J}}}$ children replace it in $\mathcal{K}$ and form the new $\mathcal{N}$
+    \EndLoop
+    \State reconstruct the solution from the stored values (Section~\ref{sec:reconstruction}); evaluate nothing
+  \end{algorithmic}
+\end{algorithm}
+
+\begin{figure*}[t]
   \centering
-  \includegraphics[width=0.85\linewidth]{../figures/out/fig_method_circle.png}
-  \caption{Unit circle, initial mesh size 1, two refinement steps ($h=0.25$), 48 bracketing n-cubes. (a) Evaluated points \rev{(blue circles: the initial grid)}, n-cubes and their interpolated points; 20 of the 48 points lie outside their own n-cube (Section~\ref{sec:interp_accept}). (b) Reconstruction of Section~\ref{sec:reconstruction}: points on the edges with a sign change, one point in every n-cube that has such an edge, and the segments between them.}
+  \includegraphics[width=0.62\linewidth]{../figures/out/fig_method_circle.png}
+  \caption{Unit circle, initial mesh size 1, two \rev{uniform} refinement steps ($h=0.25$), 48 bracketing n-cubes. (a) Evaluated points (blue circles: the initial grid), n-cubes and their interpolated points; 20 of the 48 points lie outside their own n-cube (Section~\ref{sec:interp_accept}). (b) Reconstruction of Section~\ref{sec:reconstruction}: points on the edges with a sign change, one point in every n-cube that has such an edge, and the segments between them.}
   \label{fig:flow}
-\end{figure}
+\end{figure*}
 
 \subsection{What the method does not guarantee}
 \label{sec:problem_limits}
 
 MDBM is a sampling method, and no statement of the paper is a guarantee in the sense of interval arithmetic.
-The numbers below were measured with the package of Section~\ref{sec:implementation} \rev{(}the script is \texttt{paper/benchmarks/review1.jl} of the repository\rev{)}.
+\rev{The numbers below are produced by the script \texttt{paper/benchmarks/review1.jl} of the repository.}
 \begin{itemize}
-  \item \emph{The initial mesh must resolve the solution.} A component is found only if one of its n-cubes is selected at some level, directly or through the neighbour check. A closed component inside one initial n-cube whose corners show no sign change is not detected, and two branches that are closer than the initial cell may be lost together. Example: for $xy-0.05=0$ on the single initial cell $[-1,1]^2$ (corner values $0.95,\,-1.05,\,-1.05,\,0.95$) the order-0 rule \rev{(which checks only the sign change)} keeps the cell, but the fitted gradient of order~1 is zero and nothing is found; with an initial mesh of $0.5$ order~1 finds both branches. A refinement of the initial mesh that changes the number of branches is the practical test.
-  \item \emph{Order 1 is not a sign-change test.} It selects by the position of the fitted point (Section~\ref{sec:interp_accept}), so it can drop an n-cube that has a sign change, as in the example above, and keep one without. The neighbour check repairs holes in a branch of which a piece has been found; it cannot find a component of which no n-cube was ever kept. \rev{Thus for $\ddim=0$ a lost solution point cannot be recovered.}
-  \item \rev{\emph{Order 0 checks only the sign change.} Thus for non-smooth functions the jumps and the poles are detected as well.} They are kept like roots, because only signs and corner values are seen ($1/(x-0.3)=0$ gives the line $x=0.3$)\rev{, and they} can be removed afterwards by the magnitude of the corner values.
-  \item \emph{Roots of even multiplicity} produce no sign change. For $(x^2+y^2-1)^2=0$ order~0 keeps only the n-cubes with a grid point \rev{exactly} on the circle and order~1 an incomplete set; such a problem has to be reformulated (here: $x^2+y^2-1=0$).
-  \item \emph{Noise.} If the function values carry an error of amplitude $a$ \rev{(e.g.\ noise of the function itself, the numerical tolerance of an inner solver, or measurement noise)}, the zero set is known only within a band of half width of about $a/\norm{\nabla f}$, and refinement below this size is useless. For the unit circle with uniform random noise of amplitude $10^{-3}$ the point error stays at $1.5\cdot10^{-3}$ however far the n-cubes are halved, \rev{and} their number grows faster than for a curve. \rev{The} adaptive refinement \rev{(see Section~\ref{sec:adaptive})} with a tolerance of $10^{-4}$ does not stop (9\,602 n-cubes after 14 steps; 700 without noise). The tolerance, or the number of steps, must be chosen above the noise band.
+  \item \emph{The initial mesh must resolve the solution.} A component is found only if one of its n-cubes is selected at some level, directly or through the neighbour check. A closed component inside one initial n-cube whose corners show no sign change is not detected, and two branches that are closer than the initial cell may be lost together. \rev{In the stability chart of \ref{sec:eng_mathieu} a mesh of 0.25 misses a stable strip 0.03 wide, which a mesh of 0.125 finds.} A refinement of the initial mesh that changes the number of branches is the practical test.
+  \item \emph{Order 1 is not a sign-change test.} It selects by the position of the fitted point (Section~\ref{sec:interp_accept}), so it can drop an n-cube that has a sign change and keep one without. \rev{Example: for $xy-0.05=0$ on the single initial cell $[-1,1]^2$ the fitted gradient is zero and nothing is found; with an initial mesh of $0.5$ both branches are.} The neighbour check repairs holes in a branch of which a piece has been found; it cannot find a component of which no n-cube was ever kept.
+  \item \rev{\emph{Jumps and poles} change the sign as well and are kept like roots ($1/(x-0.3)=0$ gives the line $x=0.3$). The package recognizes most of them by the range of the corner values, which does not decrease when the n-cube is halved, and does not refine them; this test is switched off in the benchmarks, whose functions are continuous.}
+  \item \emph{Roots of even multiplicity} produce no sign change. For $(x^2+y^2-1)^2=0$ \rev{an incomplete set is found}; such a problem has to be reformulated (here: $x^2+y^2-1=0$).
+  \item \emph{Noise.} If the function values carry an error of amplitude $a$ (e.g.\ the numerical tolerance of an inner solver, or measurement noise), the zero set is known only within a band of half width of about $a/\norm{\nabla f}$, and refinement below this size is useless. For the unit circle with uniform random noise of amplitude $10^{-3}$ the point error stays at $1.5\cdot10^{-3}$ however far the n-cubes are halved, and the adaptive refinement with a tolerance of $10^{-4}$ does not stop (\rev{5\,547 n-cubes after 14 steps; 1\,396 without noise}). The tolerance, or the number of steps, must be chosen above the noise band.
 \end{itemize}
 The error indicator, the stopping rule and the safeguards of Section~\ref{sec:adaptive} are heuristics that are tested on examples; no convergence proof is given.
 
@@ -88,18 +104,23 @@ The error indicator, the stopping rule and the safeguards of Section~\ref{sec:ad
 
 Table~\ref{tab:problems} defines the test problems that are used repeatedly.
 All of them are dimensionless.
-The error of a computed point is its distance from the exact solution set; where no closed form exists it is the first-order distance $\abs{f}/\norm{\nabla f}$ (for two equations $\norm{\bm{J}^{\T}(\bm{J}\bm{J}^{\T})^{-1}\vf}$ with the Jacobian $\bm{J}$), the length of one Newton step from the point towards the solution set, whose relative error is of the order of the distance times the curvature.
-The gradients in it are the analytic derivatives of the test functions, written out in the benchmark scripts; they serve only to verify the results on these problems and are never given to the method.
-In an application, where no such reference exists, the accuracy is judged from the error indicator that the package returns for every n-cube and from the change of the result when the tolerance is halved (Section~\ref{sec:adaptive_results}).
-The ``largest error'' of a result is the largest of these distances over the points of the n-cubes.
-\rev{It tells how far the computed points are from the exact solution, but not whether a part of the exact solution is missing from the result: if a branch is lost, the remaining points can still be accurate.
-The opposite distance, from the points of the exact curve to the computed polyline, shows such a loss.
-It was also computed for the peak problem, and there the two distances agree, so no part of the curve is missing (Section~\ref{sec:adaptive_results}).}
+\rev{The solutions are aligned with the parameter axes to a different degree: the peak, the needle, the thin ellipse and $y=\sin(1/x)$ bend mainly along one axis, and the first three are also turned against the axes, so that no axis is preferred.
+The D-curves are the stability boundaries of a delayed oscillator, $D(\lambda)=\lambda^2+2\zeta\lambda+\delta-b\,\mathrm{e}^{-2\pi\lambda}$ with $\lambda=\mathrm{i}\omega$ and $\zeta=0.05$ (Eq.~\eqref{eq:delayosc}):}
+\begin{equation}
+  \delta-\omega^2-b\cos2\pi\omega=0 , \qquad 2\zeta\omega+b\sin2\pi\omega=0 .
+  \label{eq:dcurves}
+\end{equation}
 
-\begin{table}[tb]
+\rev{The result of the method is the reconstruction of Section~\ref{sec:reconstruction}, and ``error'' is the largest distance of its points from the exact solution set.
+Where no closed form exists it is} the first-order distance $\abs{f}/\norm{\nabla f}$ (for two equations $\norm{\bm{J}^{\T}(\bm{J}\bm{J}^{\T})^{-1}\vf}$ with the Jacobian $\bm{J}$), the length of one Newton step from the point towards the solution set, whose relative error is of the order of the distance times the curvature.
+The analytic gradients in it serve only to verify the results and are never given to the method.
+In an application, where no such reference exists, the accuracy is judged from the error indicator that the package returns for every n-cube and from the change of the result when the tolerance is halved.
+\rev{The opposite distance, from the exact curve to the computed polyline, would show a part that is missing from the result; on the peak problem the two agree within 2\,\% ($9.4\cdot10^{-4}$ and $9.3\cdot10^{-4}$ at the tolerance $10^{-3}$).}
+
+\begin{table*}[t]
   \centering
   \linespread{1}\footnotesize
-  \caption{Test problems. The box is $[-2,2]^{\npar}$ for all but the last one; ``mesh'' is the size of the initial n-cubes.}
+  \caption{Test problems. The box is $[-2,2]^{\npar}$ \rev{unless another one is given}; ``mesh'' is the size of the initial n-cubes. \rev{Turned variants: the curve or surface is rotated by the given angle; for the needle the long axis is turned into the direction $(1,1,1)$.}}
   \label{tab:problems}
   \setlength{\tabcolsep}{4pt}
   \begin{tabular}{@{}llcl@{}}
@@ -107,12 +128,14 @@ It was also computed for the peak problem, and there the two distances agree, so
     Name & Equations ($=0$) & Mesh & Distance \\
     \midrule
     circle & $\sqrt{x^2+y^2}-1$ & 1 & exact \\
-    skew curve & $(x-0.13)^2/1.3+(y+0.07)^2+0.2xy+0.15\sin3x-1$ & 1 & first order \\
-    peak & $y-0.3\sin3x-0.8\exp\!\left(-40(x-0.31)^2\right)$ & 0.5 & first order \\
     sphere & $\sqrt{x^2+y^2+z^2}-1$ & 1 & exact \\
-    needle & $\sqrt{x^2+(4y)^2+(4z)^2}-1$ \ (half axes $1,\tfrac14,\tfrac14$) & 0.5 & first order \\
     ring & $\sqrt{x^2+y^2+z^2}-1$, \ $z-0.3x$ & 1 & exact \\
-    D-curves & Eq.~\eqref{eq:dcurves}; $\delta\in[-1,5]$, $b\in[-1.5,1.5]$, $\omega\in[0.0625,2.5625]$ & 0.5, 0.125 & first order \\
+    peak & $y-0.3\sin3x-0.8\exp\!\left(-40(x-0.31)^2\right)$ & 0.5 & first order \\
+    needle & $\sqrt{x^2+(4y)^2+(4z)^2}-1$ \ (half axes $1,\tfrac14,\tfrac14$) & 0.5 & first order \\
+    \rev{thin ellipse} & \rev{half axes 1 and 0.04, centre $(0.0123,0.0071)$; $[-1.5,1.5]^2$} & \rev{0.25} & \rev{exact} \\
+    \rev{cusps} & \rev{$|x|^{1/2}+|y|^{1/2}-1$, the same centre and box} & \rev{0.25} & \rev{exact} \\
+    \rev{$\sin(1/x)$} & \rev{$y-\sin(1/x)$; $x\in[0.05,1]$, $y\in[-1.55,1.55]$} & \rev{0.05, 0.1} & \rev{exact} \\
+    D-curves & Eq.~\eqref{eq:dcurves}; $\delta\in[-1,5]$, $b\in[-1.5,1.5]$, $\omega\in[0.0625,2.5625]$ & 0.5, 0.5, 0.125 & first order \\
     \bottomrule
   \end{tabular}
-\end{table}
+\end{table*}

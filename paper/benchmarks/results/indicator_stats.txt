@@ -1,0 +1,12 @@
+selection count, auto: 9 steps, 517 n-cubes, 999 evaluations
+selection minmax, auto: 15 steps, 517 n-cubes, 999 evaluations
+selection meanmax, auto: 22 steps, 517 n-cubes, 999 evaluations
+sharpness, auto: true error / indicator max 1.08, median 0.89 (542 n-cubes)
+selection count, all: 9 steps, 897 n-cubes, 3314 evaluations
+selection minmax, all: 15 steps, 897 n-cubes, 3314 evaluations
+selection meanmax, all: 22 steps, 897 n-cubes, 3314 evaluations
+grading changes peak, all, 0.01: none (370, 0.05090076109228271), 2:1 (397, 0.016332792299494664)
+grading changes peak, all, 0.001: none (1293, 0.0009203400427488513), 2:1 (1297, 0.0009203400427488513)
+sharpness, all: true error / indicator max 1.24, median 0.48 (993 n-cubes)
+needle 3e-3: 2840 n-cubes, 18704 triangles, levels per axis Tuple{Int8, Int8, Int8}[(2, 4, 4), (2, 5, 5), (3, 4, 4), (3, 5, 5)], open edges 0
+disc: 384 n-cubes

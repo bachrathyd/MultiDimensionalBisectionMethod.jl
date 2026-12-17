@@ -1,0 +1,49 @@
+peak       grid         81 evaluations, largest error of the contour 1.06e-02
+peak       grid        289 evaluations, largest error of the contour 1.63e-01
+peak       grid       1089 evaluations, largest error of the contour 2.04e-02
+peak       grid       4225 evaluations, largest error of the contour 1.63e-02
+peak       grid      16641 evaluations, largest error of the contour 6.36e-03
+peak       grid      66049 evaluations, largest error of the contour 1.25e-03
+peak       grid     263169 evaluations, largest error of the contour 4.24e-04
+peak       grid    1050625 evaluations, largest error of the contour 8.46e-05
+peak       grid    4198401 evaluations, largest error of the contour 2.79e-05
+peak       grid   16785409 evaluations, largest error of the contour 7.32e-06
+peak       MDBM tolerance 1e-03: 457 evaluations, error of the reconstruction 9.25e-04 | brute force at equal error 9.7e+04 evaluations, ratio 212
+peak       MDBM tolerance 1e-04: 1025 evaluations, error of the reconstruction 9.55e-05 | brute force at equal error 9.47e+05 evaluations, ratio 924
+peak       MDBM tolerance 1e-05: 3415 evaluations, error of the reconstruction 1.03e-05 | brute force at equal error 1.18e+07 evaluations, ratio 3458
+circle     grid         25 evaluations, largest error of the contour 0.00e+00
+circle     grid         81 evaluations, largest error of the contour 8.34e-03
+circle     grid        289 evaluations, largest error of the contour 4.39e-03
+circle     grid       1089 evaluations, largest error of the contour 8.60e-04
+circle     grid       4225 evaluations, largest error of the contour 4.27e-04
+circle     grid      16641 evaluations, largest error of the contour 1.00e-04
+circle     grid      66049 evaluations, largest error of the contour 2.55e-05
+circle     grid     263169 evaluations, largest error of the contour 7.36e-06
+circle     grid    1050625 evaluations, largest error of the contour 1.82e-06
+circle     grid    4198401 evaluations, largest error of the contour 4.50e-07
+circle     MDBM tolerance 1e-03: 1261 evaluations, error of the reconstruction 1.24e-04 | brute force at equal error 1.36e+04 evaluations, ratio 11
+circle     MDBM tolerance 1e-04: 5025 evaluations, error of the reconstruction 7.67e-06 | brute force at equal error 2.51e+05 evaluations, ratio 50
+ellipse30  grid        169 evaluations, largest error of the contour 3.94e-02
+ellipse30  grid        625 evaluations, largest error of the contour 3.25e-02
+ellipse30  grid       2401 evaluations, largest error of the contour 2.22e-02
+ellipse30  grid       9409 evaluations, largest error of the contour 1.05e-02
+ellipse30  grid      37249 evaluations, largest error of the contour 5.00e-03
+ellipse30  grid     148225 evaluations, largest error of the contour 1.61e-03
+ellipse30  grid     591361 evaluations, largest error of the contour 5.11e-04
+ellipse30  grid    2362369 evaluations, largest error of the contour 1.49e-04
+ellipse30  grid    9443329 evaluations, largest error of the contour 5.23e-05
+ellipse30  grid   37761025 evaluations, largest error of the contour 1.33e-05
+ellipse30  MDBM tolerance 1e-03: 3330 evaluations, error of the reconstruction 5.33e-04 | brute force at equal error 5.62e+05 evaluations, ratio 169
+ellipse30  MDBM tolerance 1e-04: 8752 evaluations, error of the reconstruction 5.36e-05 | brute force at equal error 9.14e+06 evaluations, ratio 1044
+ellipse30  MDBM tolerance 1e-05: 26845 evaluations, error of the reconstruction 5.15e-06 | brute force at equal error 9.78e+07 evaluations (extrapolated), ratio 3643
+chirp      grid        640 evaluations, largest error of the contour 3.35e-02
+chirp      grid       2457 evaluations, largest error of the contour 2.02e-02
+chirp      grid       9625 evaluations, largest error of the contour 1.82e-02
+chirp      grid      38097 evaluations, largest error of the contour 1.67e-02
+chirp      grid     151585 evaluations, largest error of the contour 1.33e-02
+chirp      grid     604737 evaluations, largest error of the contour 6.26e-03
+chirp      grid    2415745 evaluations, largest error of the contour 3.11e-03
+chirp      grid    9656577 evaluations, largest error of the contour 1.31e-04
+chirp      MDBM tolerance 1e-03: 1490 evaluations, error of the reconstruction 1.43e-02 | brute force at equal error 9.43e+04 evaluations, ratio 63
+chirp      MDBM tolerance 1e-04: 2179 evaluations, error of the reconstruction 5.92e-03 | brute force at equal error 6.74e+05 evaluations, ratio 309
+chirp      MDBM tolerance 1e-05: 3595 evaluations, error of the reconstruction 9.63e-06 | brute force at equal error 1.32e+08 evaluations (extrapolated), ratio 36580

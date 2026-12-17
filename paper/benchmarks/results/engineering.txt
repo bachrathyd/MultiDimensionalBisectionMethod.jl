@@ -1,0 +1,10 @@
+turning: n-cubes 2877, evaluations 20721, 0.0768 s, error/tolerance: points 1.5465932328958645, reconstruction 0.7366064081912307; lobes [0, 1, 2, 3, 4], polylines 5, smallest w [mm] 0.6182354370205474 exact 0.618; Re dλ/dw > 0 at all points: true
+    largest level 8; brute-force grid with the step of the smallest n-cubes 31557943296
+
+Mathieu: one call of the constraint (r = 80, 82 x 82 matrix) 1.938 ms
+tolerance 0.01: n-cubes 622, eigenvalue problems 2015, 2.84 s on 4 threads; brute-force grid of the same finest step (0.00390625) 1181953 points = 2291 s on one thread; area 3.0089
+tolerance 0.005: n-cubes 757, eigenvalue problems 2281, 1.89 s on 4 threads; brute-force grid of the same finest step (0.00390625) 1181953 points = 2291 s on one thread; area 3.0099
+tolerance 0.002: n-cubes 1364, eigenvalue problems 3451, 2.37 s on 4 threads; brute-force grid of the same finest step (0.00012207) 1208033281 points = 2341652 s on one thread; area 3.0096
+boundary against Hill's method, r = 20: 845 points, distance median 9.75e-04, 99 % 7.18e-03, max 7.29e-03; evaluations 4532
+boundary against Hill's method, r = 40: 844 points, distance median 2.82e-04, 99 % 1.80e-03, max 1.88e-03; evaluations 4488
+boundary against Hill's method, r = 80: 848 points, distance median 1.16e-04, 99 % 5.36e-04, max 6.62e-04; evaluations 4462

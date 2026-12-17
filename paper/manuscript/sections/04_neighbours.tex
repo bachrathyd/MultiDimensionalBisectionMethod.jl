@@ -3,14 +3,14 @@
 
 The selection of Section~\ref{sec:interp} can drop an n-cube that contains a piece of the solution: on a coarse mesh the linear model may be poor, and a thin part of the solution may cross an n-cube without a sign change on its corners; everything inside a dropped n-cube is lost with it.
 For curves and surfaces the lost piece often continues a piece that was found, and it can then be recovered by testing the neighbours of the bracketing n-cubes with the same selection rule on the current, finer level \cite{Bachrathy2012}; this is a continuation, started from every n-cube at once.
-A component of which no n-cube was kept, and isolated points ($\ddim=0$), have nothing to continue from (Section~\ref{sec:problem_limits}).
+A component of which no n-cube was kept has nothing to continue from (Section~\ref{sec:problem_limits}).
 
-\begin{figure}[tb]
+\begin{figure*}[t]
   \centering
-  \includegraphics[width=\linewidth]{../figures/out/fig_neighbourhoods.pdf}
+  \includegraphics[width=0.7\linewidth]{../figures/out/fig_neighbourhoods.pdf}
   \caption{Candidate neighbours (orange) of a bracketing n-cube (grey). (a) All n-cubes that touch it. (b) Those that share a face with it. (c) Those behind a face with a sign change. (d) A curve given by two equations in three parameters leaves a cube through two of its six faces; on each of them both equations change sign.}
   \label{fig:neighbourhoods}
-\end{figure}
+\end{figure*}
 
 One sweep of the check takes a set of bracketing n-cubes (the front), generates candidate n-cubes next to them, removes the candidates that lie outside $\dom$ or have been examined before, evaluates the missing corner values as one batch, and applies the selection rule.
 The accepted candidates are the next front, and the sweeps are repeated until the front is empty.
@@ -22,8 +22,12 @@ The candidates of an n-cube can be chosen in three ways (Fig.~\ref{fig:neighbour
 \end{itemize}
 For a parameter declared periodic (an angle, a phase) a candidate that leaves $\dom$ on one side enters on the other, so that a closed solution set is followed across the seam.
 
+\rev{In an adaptive run the n-cubes have different sizes and shapes (Section~\ref{sec:adaptive}).
+Every halving is stored as a node of a tree, with the axes that it divided, and the leaves of the tree fill the box without overlap.
+The candidate behind a face is the n-cube shifted by its own size; it is intersected with the leaves of the tree that touch the face.
+A leaf that is a current n-cube or was rejected before is skipped, and of a larger leaf that was not examined yet only the part that has the size of the shifted n-cube is tested.}
+
 The check can be omitted, run once after the last refinement as in \cite{Bachrathy2012} (the default), or run after every refinement.
 Run once at the end, it recovers a lost piece of length $\ell$ in about $\ell/h$ sweeps of a few n-cubes each, a serial march that cannot use the available threads.
-Run after every refinement, the piece is recovered on the coarse level, where it is only a few n-cubes long, at the price of one sweep per refinement in which nothing new is found.
-For a disc with a thin arm that gives no sign change on the initial mesh the run without check finds only the root of the arm, and the two variants of the check find all of it with 25\,\% and 44\,\% more evaluations (figure and numbers in the supplement).
-In an adaptive run (Section~\ref{sec:adaptive}) the n-cubes that the last check finds are refined like the others before the run stops.
+Run after every refinement, the piece is recovered on the coarse level, where it is only a few n-cubes long, at the price of one sweep per refinement in which nothing new is found (\rev{example in the supplement: 25\,\% and 44\,\% more evaluations than without a check that loses most of the curve}).
+In an adaptive run the n-cubes that the last check finds are refined like the others before the run stops.

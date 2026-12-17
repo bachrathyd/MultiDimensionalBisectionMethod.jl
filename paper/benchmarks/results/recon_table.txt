@@ -1,0 +1,7 @@
+circle, 6 uniform steps & 700 & 1016 & 0 & degree 2 \\
+sphere, 5 uniform steps & 23048 & 153840 & 0 & Euler 2 \\
+ring, 5 uniform steps & 540 & 544 & 0 & degree 2 \\
+peak, 10^-4 & 542 & 704 & 2 & degree 2 \\
+needle, 3e-3 & 2840 & 18704 & 0 & Euler 2 \\
+D-curves, 1e-3 & 1017 & 1074 & 12 & degree 2 \\
+cross, xy = 0, 4 uniform steps & 133 & 256 & 4 & degree 4 \\

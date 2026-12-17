@@ -1,0 +1,8 @@
+MDBM: 20721 evaluations, no starting point; largest error of the segments (at their midpoints) / tolerance 0.7086207502267005
+lobes in the box found by MDBM: [0, 1, 2, 3, 4]
+continuation, largest step 160: 1991 calls for 5 lobes (5 starting points), 87 points, largest error of the segments / tolerance 31.24
+continuation, largest step 80: 2382 calls for 5 lobes (5 starting points), 123 points, largest error of the segments / tolerance 14.11
+continuation, largest step 40: 3093 calls for 5 lobes (5 starting points), 184 points, largest error of the segments / tolerance 6.00
+continuation, largest step 20: 4995 calls for 5 lobes (5 starting points), 318 points, largest error of the segments / tolerance 1.15
+continuation, largest step 10: 8908 calls for 5 lobes (5 starting points), 590 points, largest error of the segments / tolerance 0.76
+from one starting point: 513 calls, lobes reached: [0]

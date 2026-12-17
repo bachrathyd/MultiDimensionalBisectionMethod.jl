@@ -57,8 +57,8 @@ function fig_bisection()
     text!(ax, -1.9, -2.2; text="bracketing interval, halved", fontsize=18)
     ylims!(ax, -4.1, 3.2)
     # (b) several roots on an initial mesh
-    xd = 0.78                                       # double root: touches zero between two ticks, no sign change
-    g(x) = (1.15sin(2.2x + 0.35) + 0.25x) * (x - xd)^2 / ((x - xd)^2 + 0.05)
+    xd, dd = 0.75, 0.1                              # two close roots between two ticks: no sign change at the ticks
+    g(x) = (1.15sin(2.2x + 0.35) + 0.25x) * ((x - xd)^2 - dd^2) / ((x - xd)^2 + 0.05)
     ax = Axis(fig[1, 2]; title="(b) several roots:
 initial mesh", xlabel="x [–]", ylabel="f(x) [–]")
     lines!(ax, xs, g.(xs); color=:black)
@@ -68,8 +68,8 @@ initial mesh", xlabel="x [–]", ylabel="f(x) [–]")
         g(l) * g(r) <= 0 && poly!(ax, Rect(l, -1.7, r - l, 3.4); color=(:orange, 0.25))
     end
     scatter!(ax, ticks, zeros(9); color=[g(t) > 0 ? POS : NEG for t in ticks], markersize=11)
-    scatter!(ax, [xd], [0.0]; color=:white, strokecolor=:black, strokewidth=2, markersize=15)
-    text!(ax, xd, -0.2; text="double root:\nmissed", align=(:center, :top), fontsize=18)
+    scatter!(ax, [xd - dd, xd + dd], [0.0, 0.0]; color=:white, strokecolor=:black, strokewidth=2, markersize=13)
+    text!(ax, xd, -0.25; text="two roots:\nmissed", align=(:center, :top), fontsize=18)
     text!(ax, -1.95, 1.75; text="shaded: sign change", fontsize=18)
     ylims!(ax, -1.9, 2.2)
     # (c) one equation in two parameters: computed with the package
@@ -77,7 +77,7 @@ initial mesh", xlabel="x [–]", ylabel="f(x) [–]")
     ax = Axis(fig[1, 3]; title="(c) curve in the plane:
 bracketing squares", xlabel="x [–]", ylabel="y [–]", aspect=DataAspect())
     m = MDBM.MDBMProblem(h, (:x => -2.0:1.0:2.0, :y => -2.0:1.0:2.0))
-    MDBM.solve!(m, 1; verbosity=0, interpolationorder=0, neighbourcheck=:never)
+    MDBM.solve!(m, 1; verbosity=0, jumpcheck=0, interpolationorder=0, neighbourcheck=:never)
     xo, yo = MDBM.cubeoutlines(m)
     for nc in m.ncubes
         x0, y0 = MDBM.coordinates(m.core, nc.corner)
@@ -132,11 +132,12 @@ function fig_fit()
     arrows2d!(ax, [Point2f(ξ), Point2f(ξ)], [Vec2f(0.5 .* g ./ norm(g)), Vec2f(0.5 .* g2 ./ norm(g2))]; color=[:crimson, :royalblue], shaftwidth=3, tipwidth=12, tiplength=14)
     limits!(ax, -1.75, 1.75, -1.75, 1.75)
     # (c) two equations in a cube: line, closest point to the centre
-    h1(x, y, z) = z - 0.35x - 0.2y - 0.15 + 0.1 * x * y
-    h2(x, y, z) = y + 0.5x - 0.3z + 0.2 - 0.1 * z^2
+    # two nearly vertical planes at 120° to each other: their common line is almost vertical
+    h1(x, y, z) = x + 0.12z - 0.3 + 0.1 * x * y
+    h2(x, y, z) = -0.5x + 0.866y - 0.1z - 0.3 - 0.08 * z^2
     a1, n1, _, _ = cornerfit(h1, 3)
     a2, n2, _, _ = cornerfit(h2, 3)
-    ax3 = Axis3(fig[1, 3]; title="(c) two equations in a cube:\nline, closest point to the centre", aspect=:data, azimuth=1.25, elevation=0.5)
+    ax3 = Axis3(fig[1, 3]; title="(c) two equations in a cube:\nline, closest point to the centre", aspect=:data, azimuth=-0.75, elevation=0.3)
     hidedecorations!(ax3)
     for (i, j) in ((1, 2), (1, 3), (2, 4), (3, 4), (5, 6), (5, 7), (6, 8), (7, 8), (1, 5), (2, 6), (3, 7), (4, 8))
         c = [(((b >> 0) & 1) * 2 - 1, ((b >> 1) & 1) * 2 - 1, ((b >> 2) & 1) * 2 - 1) for b in 0:7]
@@ -244,7 +245,7 @@ arm(x, y) = min(hypot(x + 0.9, y + 0.2) - 0.75, ((x - 0.3) / 1.5)^2 + ((y - 0.1 
 function fig_neighbourschedule()
     fig = Figure(size=(1100, 400))
     for (k, (nb, title)) in enumerate(((:never, "(a) no neighbour check"), (:end, "(b) check after the last step"), (:every, "(c) check after every step")))
-        m = MDBM.solve!(MDBM.MDBMProblem(arm, (:x => -2.0:1.0:2.0, :y => -2.0:1.0:2.0)), 6; verbosity=0, neighbourcheck=nb)
+        m = MDBM.solve!(MDBM.MDBMProblem(arm, (:x => -2.0:1.0:2.0, :y => -2.0:1.0:2.0)), 6; verbosity=0, neighbourcheck=nb, jumpcheck=0)   # the arm is so steep that the test takes its root for a jump
         ax = Axis(fig[1, k]; title="$title\n$(length(m.fcache)) evaluations", aspect=DataAspect(), xlabel="x [–]", ylabel=k == 1 ? "y [–]" : "")
         xe, ye = MDBM.getevaluatedpoints(m)
         scatter!(ax, xe, ye; color=(:black, 0.55), markersize=2.5)
@@ -319,8 +320,8 @@ function fig_balancing()
 "), (2, "(b) at most 2 levels
 between neighbours"), (1, "(c) at most 1 level
 (2:1 grading)")))
-        m = MDBM.solve!(MDBM.MDBMProblem(f, (:x => -2.0:0.5:2.0, :y => -2.0:0.5:2.0)), 80; verbosity=0, refinementratio=0.5, abstol=1e-4, selection=:count,
-            maxleveldiff=md, inheritederror=0.0)
+        m = MDBM.solve!(MDBM.MDBMProblem(f, (:x => -2.0:0.5:2.0, :y => -2.0:0.5:2.0)), 80; verbosity=0, jumpcheck=0, refinementratio=0.5, abstol=1e-4, selection=:count,
+            maxleveldiff=md, inheritederror=0.0, directions=:all)
         x, y = MDBM.getinterpolatedsolution(m)
         err = maximum(abs.(f.(x, y)) ./ df.(x, y))
         lv = MDBM.getcubelevel(m)
@@ -405,7 +406,7 @@ end
 # ---------------------------------------------------------------------------------------------
 function fig_bezier()
     sphere(x, y, z) = sqrt(x^2 + y^2 + z^2) - 1.0
-    m = MDBM.solve!(MDBM.MDBMProblem(sphere, ntuple(_ -> -2.0:1.0:2.0, 3)), 2; verbosity=0)
+    m = MDBM.solve!(MDBM.MDBMProblem(sphere, ntuple(_ -> -2.0:1.0:2.0, 3)), 2; verbosity=0, jumpcheck=0)
     R = MDBM.reconstruct(m)
     S0 = MDBM.smooth(R, m; subdivisions=5, correct=false)
     S = MDBM.smooth(R, m; subdivisions=5)
@@ -420,7 +421,7 @@ function fig_bezier()
         MDBM.mdbmplot!(ax3, X; color=:lightsteelblue, wireframe=(k == 1))
     end
     # (d) one large triangle of a coarse solution: vertices, gradients, control points, the patch over the flat triangle
-    mc = MDBM.solve!(MDBM.MDBMProblem(sphere, ntuple(_ -> range(-1.6, 1.6; length=5), 3)), 0; verbosity=0)
+    mc = MDBM.solve!(MDBM.MDBMProblem(sphere, ntuple(_ -> range(-1.6, 1.6; length=5), 3)), 0; verbosity=0, jumpcheck=0)
     Rc = MDBM.reconstruct(mc)
     grid = MDBM.correctedgrid(Rc, mc.core)
     A = MDBM.pointmodels(grid, Rc, mc.core)[2]
@@ -463,7 +464,7 @@ end
 # ---------------------------------------------------------------------------------------------
 function fig_region_cut_snap()
     disc(x, y) = 1 - x^2 - y^2
-    m = MDBM.solve!(MDBM.MDBMProblem(nothing, (:x => -2.0:1.0:2.0, :y => -2.0:1.0:2.0); constraint=disc), 40; verbosity=0, refinementratio=0.5, abstol=2e-2)
+    m = MDBM.solve!(MDBM.MDBMProblem(nothing, (:x => -2.0:1.0:2.0, :y => -2.0:1.0:2.0); constraint=disc), 40; verbosity=0, jumpcheck=0, refinementratio=0.5, abstol=2e-2)
     area(R) = sum(s -> abs((R.points[s[2]][1] - R.points[s[1]][1]) * (R.points[s[3]][2] - R.points[s[1]][2]) -
                            (R.points[s[3]][1] - R.points[s[1]][1]) * (R.points[s[2]][2] - R.points[s[1]][2])) / 2, R.simplices)
     fig = Figure(size=(1100, 430))
@@ -483,7 +484,7 @@ function fig_sidedata2()
     amp, gain, stab = amplitude, gain_limit, stability
     axes = (:δ => -1.0:0.25:5.0, :b => -1.5:0.25:1.5)
     side = (δ, b) -> log10(amp(δ, b))
-    kw = (refinementratio=0.5, abstol=2e-3, selection=:count, verbosity=0)
+    kw = (refinementratio=0.5, abstol=2e-3, selection=:count, verbosity=0, jumpcheck=0)
     fig = Figure(size=(1100, 760))
     for (k, (tol, title)) in enumerate(((0.0, "(a) refined at the boundary only"), (0.25, "(b) refined also by the side data")))
         m = MDBM.MDBMProblem(nothing, axes; constraint=(gain, stab), sidedata=side)
@@ -510,7 +511,7 @@ end
 function fig_pinning()
     f(x, y) = x^2 + y^2 - 4.0
     c(x, y) = x - y
-    m = MDBM.solve!(MDBM.MDBMProblem(f, (:x => -5.0:2.5:5.0, :y => -5.0:2.0:5.0); constraint=c), 4; verbosity=0)
+    m = MDBM.solve!(MDBM.MDBMProblem(f, (:x => -5.0:2.5:5.0, :y => -5.0:2.0:5.0); constraint=c), 4; verbosity=0, jumpcheck=0)
     R = MDBM.reconstruct(m)
     Ru = MDBM.reconstruct(m; constraints=:none)
     xo, yo = MDBM.cubeoutlines(m)
@@ -542,7 +543,7 @@ function fig_dcurves()
     # equation holds identically and the first gives the fold line δ = b (real root λ = 0).
     w0 = -0.05
     axes = (:δ => -1.0:0.5:5.0, :b => -1.5:0.5:1.5, :ω => w0:0.125:2.575)
-    m = MDBM.solve!(MDBM.MDBMProblem(D, axes), 40; verbosity=0, refinementratio=0.5, abstol=1e-3, selection=:count)
+    m = MDBM.solve!(MDBM.MDBMProblem(D, axes), 40; verbosity=0, jumpcheck=0, refinementratio=0.5, abstol=1e-3, selection=:count)
     R = MDBM.reconstruct(m)
     P = [Point3f(p) for p in R.points]
     resid = maximum(p -> hypot(D(p...)...), R.points)
@@ -580,7 +581,7 @@ function fig_dcurves()
     Rs = nothing
     for r in (24, 48, 96, 192)
         ms = MDBM.solve!(MDBM.MDBMProblem(nothing, (:δ => -1.0:0.25:5.0, :b => -1.5:0.25:1.5); constraint=(gain_limit, (δ, b) -> 1 - spectral_radius(δ, b; r=r))), 40;
-            verbosity=0, refinementratio=0.5, abstol=2e-3, selection=:count)
+            verbosity=0, jumpcheck=0, refinementratio=0.5, abstol=2e-3, selection=:count)
         Rr = MDBM.reconstruct(ms)
         r == 24 && (Rs = Rr)
         # distance of the boundary points of the stable region from the computed curves (Hopf and fold)

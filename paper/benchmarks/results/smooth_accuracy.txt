@@ -5,7 +5,7 @@ steps  h        simplices  dist. vertices      flat pieces         cube gradient
 2      0.2500   56         1.52e-02 8.75e-03   1.49e-02 1.01e-02   1.45e-02 8.77e-03   1.44e-02 8.75e-03   1.44e-02 8.75e-03   6.88e-09 1.75e-09   1.13e-05 3.31e-06   1.41 0.43 / 0.00 0.00
 3      0.1250   120        3.88e-03 1.93e-03   3.80e-03 2.26e-03   3.68e-03 1.97e-03   3.67e-03 1.93e-03   3.67e-03 1.93e-03   2.86e-11 6.68e-12   9.58e-07 2.30e-07   2.29 0.57 / 0.00 0.00
 4      0.0625   248        9.75e-04 5.36e-04   9.50e-04 6.08e-04   9.20e-04 5.40e-04   9.11e-04 5.36e-04   9.11e-04 5.36e-04   1.13e-13 2.50e-14   4.59e-08 1.06e-08   0.74 0.15 / 0.00 0.00
-5      0.0312   504        2.44e-04 1.22e-04   2.39e-04 1.41e-04   2.31e-04 1.25e-04   2.31e-04 1.22e-04   2.31e-04 1.22e-04   6.66e-16 1.29e-16   4.70e-09 8.20e-10   0.75 0.14 / 0.00 0.00
+5      0.0312   504        2.44e-04 1.22e-04   2.39e-04 1.41e-04   2.31e-04 1.25e-04   2.31e-04 1.22e-04   2.31e-04 1.22e-04   6.66e-16 1.28e-16   4.70e-09 8.20e-10   0.75 0.14 / 0.00 0.00
 
 == sphere, 3 parameters (every edge in 5 parts) ==
 steps  h        simplices  dist. vertices      flat pieces         cube gradients      point gradients     exact gradients     corrected vertices  corrected patches   gradient angle cube/point [deg]
@@ -21,12 +21,12 @@ steps  h        simplices  dist. vertices      flat pieces         cube gradient
          crease angle [deg] point     across the original edges max 12.37 mean 2.61, inside max 8.34 mean 1.52
          crease angle [deg] exact     across the original edges max 12.37 mean 2.61, inside max 8.34 mean 1.52
          crease angle [deg] corrected across the original edges max 1.69 mean 0.84, inside max 2.07 mean 0.82
-3      0.1250   9264       5.87e-03 2.89e-03   5.79e-03 3.50e-03   5.67e-03 3.02e-03   5.67e-03 2.97e-03   5.67e-03 2.97e-03   1.50e-10 2.50e-11   2.50e-06 5.92e-07   2.97 0.80 / 0.00 0.00
-         crease angle [deg] flat      across the original edges max 7.75 mean 2.08, inside max 0.00 mean 0.00
-         crease angle [deg] cube      across the original edges max 89.97 mean 3.99, inside max 70.89 mean 0.90
-         crease angle [deg] point     across the original edges max 89.99 mean 3.85, inside max 24.06 mean 0.94
-         crease angle [deg] exact     across the original edges max 89.99 mean 3.85, inside max 24.06 mean 0.94
-         crease angle [deg] corrected across the original edges max 90.00 mean 2.08, inside max 1.59 mean 0.42
+3      0.1250   8976       5.87e-03 2.91e-03   5.79e-03 3.53e-03   5.67e-03 3.04e-03   5.67e-03 2.99e-03   5.67e-03 2.99e-03   1.50e-10 2.57e-11   2.50e-06 6.05e-07   2.88 0.79 / 0.00 0.00
+         crease angle [deg] flat      across the original edges max 7.75 mean 2.11, inside max 0.00 mean 0.00
+         crease angle [deg] cube      across the original edges max 30.28 mean 1.62, inside max 25.28 mean 0.89
+         crease angle [deg] point     across the original edges max 34.40 mean 1.63, inside max 24.06 mean 0.95
+         crease angle [deg] exact     across the original edges max 34.40 mean 1.63, inside max 24.06 mean 0.95
+         crease angle [deg] corrected across the original edges max 0.93 mean 0.42, inside max 1.59 mean 0.43
 4      0.0625   38064      1.47e-03 7.11e-04   1.45e-03 8.62e-04   1.41e-03 7.45e-04   1.41e-03 7.31e-04   1.41e-03 7.31e-04   5.78e-13 9.53e-14   1.72e-07 3.68e-08   2.06 0.42 / 0.00 0.00
          crease angle [deg] flat      across the original edges max 3.71 mean 1.02, inside max 0.00 mean 0.00
          crease angle [deg] cube      across the original edges max 54.83 mean 0.96, inside max 47.37 mean 0.50
@@ -58,6 +58,6 @@ steps  h        simplices  dist. vertices      flat pieces         cube gradient
 == circle from 2 equations, 3 parameters (every edge in 5 parts) ==
 steps  h        simplices  dist. vertices      flat pieces         cube gradients      point gradients     exact gradients     corrected vertices  corrected patches   gradient angle cube/point [deg]
 2      0.2500   56         2.17e-02 1.51e-02   2.13e-02 1.65e-02   2.08e-02 1.52e-02   2.08e-02 1.51e-02   2.08e-02 1.51e-02   3.32e-08 1.24e-08   1.15e-05 4.06e-06   NaN NaN / NaN NaN
-3      0.1250   152        6.04e-03 3.79e-03   5.96e-03 4.21e-03   5.83e-03 3.96e-03   5.83e-03 3.88e-03   5.83e-03 3.88e-03   1.95e-10 6.00e-11   1.29e-06 2.83e-07   NaN NaN / NaN NaN
+3      0.1250   104        6.04e-03 4.50e-03   5.96e-03 4.87e-03   5.83e-03 4.51e-03   5.83e-03 4.50e-03   5.83e-03 4.50e-03   1.95e-10 8.23e-11   1.29e-06 2.87e-07   NaN NaN / NaN NaN
 4      0.0625   248        1.35e-03 8.29e-04   1.32e-03 9.06e-04   1.29e-03 8.42e-04   1.29e-03 8.29e-04   1.29e-03 8.29e-04   4.73e-13 1.30e-13   8.63e-08 1.45e-08   NaN NaN / NaN NaN
 5      0.0312   488        3.79e-04 2.56e-04   3.74e-04 2.75e-04   3.65e-04 2.59e-04   3.65e-04 2.56e-04   3.65e-04 2.56e-04   3.00e-15 1.04e-15   5.29e-09 9.82e-10   NaN NaN / NaN NaN

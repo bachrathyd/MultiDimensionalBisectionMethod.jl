@@ -1,0 +1,1657 @@
+
+(1) Summary
+
+This manuscript presents the mathematical formulation and a new Julia implementation (MultiDimensionalBisectionMethod.jl) of the Multi-Dimensional Bisection Method (MDBM) for computing
+𝑑
+=
+𝑛
+−
+𝑚
+d=n−m dimensional solution sets of
+𝑚
+m black-box implicit equations in
+𝑛
+≤
+6
+n≤6 parameters subject to inequality constraints
+. Its main technical contributions are an explicit least-squares linear fit and dimension-dependent acceptance bound, an active-set constraint handler (including
+𝑚
+=
+0
+m=0 feasible regions), a cell-local simplex reconstruction, and an adaptive refinement strategy driven by a parent–child error indicator with optional per-axis splitting
+. The method is benchmarked primarily on low-dimensional analytical curves and surfaces and on a single constant-coefficient delayed oscillator, with brute-force full-grid evaluation as the sole measured baseline
+. While the underlying algorithm and low-overhead Julia code are genuinely useful, the manuscript suffers from severe reproducibility and re-implementation gaps—most notably a split across two package versions (1.0.0 vs. 1.3.0), missing formulas for the headline anisotropic refinement, heavy reliance on an unattached supplement, and no comparison against modern engineering tools
+. In its current form, the paper reads as a mathematics-heavy software manual with toy examples rather than a rigorous engineering software publication
+.
+main.pdf
+
+(2) Fit to the Journal
+
+Editorial decision: As an editor of Advances in Engineering Software, I would send this out for review, but only after a desk-return warning or with an expectation of major revision. The topic—derivative-free, automatic extraction of implicitly defined boundaries and feasible regions for expensive numerical models—fits the journal's scope well, and the open-source software artifact is real and fast (1–3
+𝜇
+s
+μs overhead)
+. However, the manuscript is currently pitched to numerical analysts rather than engineering software practitioners
+.
+main.pdf
+
+What the AES readership would gain:
+
+Structural dynamics & machine tool vibrations: Automatic mapping of disconnected stability lobes, flip/Hopf islands, and multi-parameter bifurcation surfaces without needing starting points on every branch.
+
+Finite elements & structural/topology optimization: Direct extraction of feasible design domains (
+𝑚
+=
+0
+m=0) with ordered cheap-to-expensive constraints (e.g., geometry
+→
+→ static stress
+→
+→ buckling/eigenfrequency) and embedded response fields (side data).
+
+Machine learning surrogates & reliability analysis: A deterministic, derivative-free level-set sampler that can serve either as a baseline against active-learning Kriging/GP methods (e.g., AK-MCS, EGRA) or as a fast level-set extractor evaluated on a trained surrogate.
+
+Open-source engineering codes: A clean, zero-derivative, type-generic Julia solver with batched/threaded evaluation that can wrap external solvers
+.
+main.pdf
+
+What the Title, Abstract, and Introduction must say to reach this readership:
+
+Title: Drop the pure-math phrasing "implicitly defined manifolds" (p. 1)
+. Reframe around engineering workflows, e.g., "Adaptive Multi-Dimensional Bisection Method for Black-Box Implicit Boundaries, Stability Charts, and Feasible Design Regions".
+
+Abstract (pp. 1–2): Remove the internal 20-year version history ("The core idea dates from 2006... developed for two decades", p. 1) and the uncontextualized "more than 200 times" claim
+. State the concrete engineering problem (expensive black-box simulations costing milliseconds to seconds), name the released package and single version, state the exact accuracy/cost trade-off on a real engineering benchmark, and clarify how it complements continuation and surrogate-based level-set methods.
+
+Introduction (pp. 2–8): Cut the developer-centric legacy changelog (Table 1, p. 4) and add a serious discussion of what AES readers actually use today for expensive black-box level sets: adaptive Gaussian Process / Kriging active learning and continuation toolboxes (DDE-BIFTOOL, MatCont, BifurcationKit)
+. Clearly position MDBM's operating envelope (typically
+𝑛
+≤
+5
+n≤5,
+10
+3
+–
+10
+5
+10
+3
+–10
+5
+evaluations, non-smooth or multi-branch problems where surrogates struggle with sharp kinks/oscillations and continuation misses isolas)
+.
+
+main.pdf
+(3) Verdict
+
+Verdict: Major Revision
+
+Confidence: High (4.5 / 5)
+
+The core algorithm is sound, the candor about failure modes (Section 2.4, uniform-curvature overhead in Section 6.3) is refreshing, and the Julia implementation appears well-engineered
+. However, the paper cannot be published until: (i) all results are unified on one software version with complete formulas so the method is actually re-implementable, (ii) the missing software-quality and performance data are brought into the main text, (iii) at least one genuinely expensive, non-trivial engineering problem is solved, and (iv) a real comparison against modern engineering tools (not just brute-force grid evaluation) is performed
+.
+main.pdf
+
+(4) Major Points
+
+Impossible to re-implement the headline contribution (Section 6.4) and several core steps from the manuscript.
+Section 10 (p. 53, lines 987–989) explicitly claims: "this paper is its first complete description, written so that every step can be followed on a figure and reproduced from the formulas." This claim is false. An engineer attempting to re-implement the method in Python or MATLAB hits hard walls at six exact places:
+
+Section 6.4, Eq. (14)–(15) (p. 36, lines 650–657): "The
+𝑡
+𝑗
+𝑙
+t
+jl
+​
+
+follow from the corner values. The
+𝛿
+𝑗
+δ
+j
+​
+
+are second differences over the two halves of the parent, measured when axis
+𝑗
+j is halved and divided by 4 for the children". Neither
+𝑡
+𝑗
+𝑙
+t
+jl
+​
+
+nor
+𝛿
+𝑗
+δ
+j
+​
+
+has a formula. How is
+𝛿
+𝑗
+δ
+j
+​
+
+computed—from the difference of child face means, from child gradients
+𝑔
+𝑗
++
+−
+𝑔
+𝑗
+−
+g
+j
++
+​
+
+−g
+j
+−
+​
+
+, or from the midpoint face minus the parent mean? Likewise, "takes over the
+𝛿
+𝑗
+δ
+j
+​
+
+of the n-cube next to it, or larger ones where the stored values around it show them" (lines 655–657) is completely unimplementable hand-waving.
+
+Section 6.4 (p. 36, lines 657–661) vs. Section 7.2 (p. 43, lines 761–766) vs. Section 9 (p. 50, lines 915–922): Section 6.4 states that anisotropic n-cubes "are the leaves of a tree of splits that fills the box without overlap... A common face is divided along each axis as finely as the finer of its two sides, so the reconstruction has no gaps, and the level grading is not needed." This directly contradicts Section 9 (which describes a flat virtual-grid hash map, not a split tree) and breaks Section 7.2 ("the n-cubes are processed from the finest to the coarsest"): when cell A is finer than cell B along
+𝑥
+x and coarser along
+𝑦
+y, no "finest-to-coarsest" ordering exists. No algorithm or figure explains how hanging nodes on anisotropic faces are triangulated without gaps.
+
+Section 6.1, Eq. (11) (p. 28, lines 499–501): "where
+𝑓
+ˉ
+𝑖
+,
+𝑔
+𝑖
+𝑗
+f
+ˉ
+​
+
+i
+​
+
+,g
+ij
+​
+
+belong to the child and
+𝑓
+ˉ
+𝑖
+par
+,
+𝑔
+𝑖
+𝑗
+par
+f
+ˉ
+​
+
+i
+par
+​
+
+,g
+ij
+par
+​
+
+are those of the parent expressed in the local coordinate of the child." The affine transformation from parent
+𝜉
+par
+ξ
+par
+to child
+𝜉
+ξ is omitted. You must write the explicit formula for both isotropic and anisotropic splits.
+
+Section 5.1 (p. 24, lines 431–434): "an active constraint is released again if the point would move to its feasible side without it". No formula for the dual/Lagrange multipliers is given, nor is the handling of linearly dependent active constraints or
+𝑚
++
+∣
+𝐴
+∣
+>
+𝑛
+m+∣A∣>n specified.
+
+Section 4 (pp. 21–23): Table 1 (p. 4) claims "mixed sizes" for the neighbour check, yet Section 4 never explains how candidate neighbours are generated when adjacent cells have different levels or anisotropic shapes.
+
+Section 3.2 (p. 17, line 293) and Section 6.4 (p. 37, line 666): Line 293 states "An equation with
+𝑔
+𝑖
+=
+0
+g
+i
+​
+
+=0 and
+𝑓
+ˉ
+𝑖
+=
+0
+f
+ˉ
+​
+
+i
+​
+
+=0 is satisfied everywhere" without specifying the floating-point tolerance. Line 666 refers to "jump test off", a term that is never defined anywhere in the paper.
+
+Requirement: Supply explicit equations for
+𝑡
+𝑗
+𝑙
+t
+jl
+​
+
+,
+𝛿
+𝑗
+δ
+j
+​
+
+, the parent-to-child coordinate map, the KKT/Lagrange multiplier release test, and concise pseudocode for anisotropic neighbour lookup and mixed-size face reconstruction. Define or remove "jump test".
+
+main.pdf
+
+Reproducibility and internal consistency are broken by splitting the paper across two package versions (1.0.0 and 1.3.0) and non-default solver settings.
+Section 9 (p. 50, lines 905–906) and Data Availability (p. 56, lines 1052–1053) state: "All results were computed with version 1.0.0 of the package, those of Section 6.4 with version 1.3.0". Meanwhile, Section 6.4 (p. 39, lines 690–693) admits that chosen-axis splitting "is the default of adaptive runs since version 1.3.0... All other adaptive results of this paper were computed with halving along all axes." Furthermore, Section 6.2 (p. 31, lines 554–558) states: "The defaults of the package are the second rule with
+𝜌
+=
+1
+ρ=1... All adaptive results of this paper were computed with the rule by count and
+𝜌
+=
+1
+/
+2
+ρ=1/2." This creates two fatal reproducibility problems: (a) a user running the Appendix A listing (p. 57, "runs as printed with version 1.0.0") on the current v1.3.0 package will silently get a different algorithm (chosen-axis splitting instead of all-axis); (b) the paper never benchmarks its own default marking rule (\rho = 1), leaving readers guessing whether the default behaves worse than \rho = 1/2.
+
+Requirement: Freeze and archive one single release (e.g., v1.3.0 or v1.4.0 with a Zenodo DOI), re-run all benchmarks, tables, figures, and Appendix A on that single version, and either make the paper's benchmarked settings the package defaults or justify and benchmark the difference between \rho = 1 and \rho = 1/2.
+
+main.pdf
+
+Engineering relevance of the examples is far too weak for Advances in Engineering Software.
+Six of the seven benchmarks in Table 2 (p. 14) and all three additional benchmarks in Table 4 (p. 38) are trivial analytical 2D/3D toy geometries (circle, sphere, needle, ring, peak, thin ellipse, cusps, y=sin(1/x)). The only engineering problem in the entire 66-page manuscript is a 1-DOF linear constant-coefficient delayed oscillator (Section 8.2, Eq. (17), p. 47; Appendix B, p. 58) whose stability boundaries have a trivial closed-form analytical solution (Eq. B.1) and whose semi-discretization call takes 0.11 ms (p. 49, line 876). Section 1 (p. 2, lines 10–14; p. 6, line 95) explicitly motivates MDBM with time-periodic machining chatter and "expensive" black-box functions costing "about 1 ms per evaluation or more", yet Section 10 (p. 55, lines 1041–1042) relegates "an example with a time-periodic delay system and a function that is expensive in run time" to future work! Worse, on the paper's sole engineering example (D-curves, Table 3, p. 34), the main all-axis adaptive method is slower than uniform refinement (uniform/adaptive = 0.80 and 0.92) and violates the tolerance by 1.9x.
+
+Requirement: Replace or augment the toy geometries with at least two genuine engineering benchmarks where no closed-form solution exists, evaluation costs
+≥
+1
+–
+10
+ms
+≥1–10ms, and MDBM's black-box/multi-branch/constraint capabilities are actually stressed (see Section 6 of this report for concrete proposals).
+
+main.pdf
+
+Missing comparisons with tools engineers actually use today.
+Section 1 (p. 6, lines 81–83) and Section 9 (p. 51, lines 931–932) state: "The baseline of all cost comparisons in this paper is... the evaluation on the full grid (brute force)... no continuation code was run." Comparing an adaptive solver solely against a brute-force Cartesian grid is a strawman. Engineers working on expensive black-box parameter studies (
+1
+ms
+1ms to seconds per call) do not use brute-force grids:
+
+In dynamical systems and vibrations, they use continuation (DDE-BIFTOOL, BifurcationKit.jl, MatCont, COCO).
+
+In finite elements, reliability, and design optimization, they use adaptive Gaussian Process / Kriging surrogates (active learning for level sets / limit-state functions, e.g., AK-MCS, EGRA, Surrogates.jl, scikit-learn GP + straddle/U-function) which resolve smooth
+𝑔
+(
+𝑥
+)
+=
+0
+g(x)=0 boundaries in
+10
+2
+–
+10
+3
+10
+2
+–10
+3
+evaluations rather than
+10
+4
+–
+10
+5
+10
+4
+–10
+5
+.
+
+Furthermore, Section 1 (p. 6, lines 83–90) and Section 10 (p. 55, lines 1028–1030) claim MDBM beat interval branch-and-prune codes (IntervalRootFinding.jl, IntervalConstraintProgramming.jl) by "one to two orders of magnitude smaller point errors at equal run time", without showing a single table, number, or problem setup in the paper.
+
+Requirement: (a) Add a quantitative benchmark (evaluations, wall-clock time, accuracy, missed branches) against at least one continuation tool (BifurcationKit.jl or DDE-BIFTOOL) on a stability/bifurcation problem with disconnected branches/isolas, AND against an active-learning GP/Kriging level-set method on an expensive
+𝑚
+=
+1
+m=1 or
+𝑚
+=
+0
+m=0 constraint boundary. (b) Either put the interval-code comparison table into the main paper or delete the unsubstantiated claim from Sections 1 and 10.
+
+main.pdf
+
+Severe over-reliance on an unattached supplement, leaving Section 9 devoid of data.
+Section 1 (p. 7, lines 113–114) asserts: "the paper does not rely on them [the supplement and documentation]." In reality, the manuscript defers to the supplement more than 15 times for core evidence, including: the acceptance-bound failure test (p. 19), Order-2 convergence (p. 20), neighbour-check recovery (p. 23), 2D–6D constraint validation (p. 24), safeguard ablation (p. 30), predictive refinement (p. 32), curved reconstruction formulas (p. 44), data-structure alternatives (p. 50), full-grid overhead tables (p. 51), parallel speedup tables (p. 52), budget prediction (p. 52), solver defaults (p. 52), and single-precision benchmarks (p. 53). Consequently, Section 9 ("Implementation and cost", pp. 49–53) contains zero tables and zero figures! Moreover, Section 1 (p. 6, line 93) and Section 10 (p. 55, line 1033) state that memory limits the method to
+𝑛
+≲
+5
+–
+6
+n≲5–6, yet not a single memory measurement (MB, GB, or bytes per n-cube) is reported anywhere in the paper. Similarly, parallel scaling is tested only up to 90 µs (p. 52, line 953: "functions more expensive than 90 µs were not measured"), never reaching the ≥ 1 ms regime claimed as the target use case.
+
+Requirement: Add a compact performance, memory, and parallel-scaling table (including
+𝑡
+𝑓
+=
+1
+ms
+t
+f
+​
+
+=1ms and
+10
+ms
+10ms, and peak RAM in MB for
+𝑛
+=
+2
+to
+5
+n=2 to 5) directly in Section 9, and include a summary table of the safeguard ablation and multi-constraint tests in the main text.
+
+main.pdf
+
+Software quality and engineering usability aspects are inadequately reported for a software journal.
+Advances in Engineering Software requires rigorous reporting of software engineering practices so practitioners can trust and adopt the tool. Section 9 (pp. 49–53) mentions the MIT licence, GitHub URL, and Julia 1.12.6, but omits:
+
+Verification & testing: Number of unit/regression tests, code coverage, continuous integration (CI) status across Linux/Windows/macOS and Julia LTS vs. latest versions.
+
+Packaging & maintenance: Whether MultiDimensionalBisectionMethod.jl is registered in the official Julia General Registry (Pkg.add), its dependency footprint, semantic versioning policy (especially given the breaking default change between 1.0.0 and 1.3.0), and long-term maintenance plan.
+
+Interoperability: The Abstract (p. 1) mentions "free MATLAB and Julia implementations", yet Section 9 only discusses Julia. What is the status of the MATLAB version—does it have adaptive refinement and reconstruction, or is it deprecated? How can MATLAB, Python, or external FE/CFD users (ANSYS, Abaqus, OpenFOAM, C/Fortran binaries) call the solver (e.g., via juliacall, file-based batched execution, or external process wrappers)?
+
+Documentation: Where is the documentation hosted, and is it versioned and built automatically?
+
+Requirement: Add a concise Software Metadata & Architecture subsection/table in Section 9 reporting registry status, CI/test coverage, dependencies, MATLAB status, and a concrete pattern/wrapper for calling external non-Julia black-box solvers safely in batched mode.
+
+main.pdf
+
+Claims broader than the evidence.
+
+Abstract (p. 1): "On test problems with non-uniform curvature it needs 3 to more than 200 times fewer evaluations than uniform refinement at equal accuracy." The 217× figure comes solely from a pathological 1D-graph curve
+𝑦
+=
+sin
+⁡
+(
+1
+/
+𝑥
+)
+y=sin(1/x) using v1.3.0 chosen-axis splitting (Table 4, p. 38); on the main paper's v1.0.0 all-axis adaptive method, the gain is 1.4–3.4× on peak/needle and a slowdown (0.80–0.92×) on D-curves (Table 3, p. 34). Even with chosen-axis splitting, the gain on D-curves and needle is 3.3–3.5×. Quoting >200× in the abstract without specifying that it applies to anisotropic/oscillatory 1D-in-2D curves is misleading.
+
+Section 1 (p. 5–6, lines 78–81): "To the author's knowledge there is no other tool that can be applied directly to several black-box equations with more unknowns than equations and that returns the branches without a starting point." Overstated: multi-start continuation, simplicial/piecewise-linear continuation seeded on a coarse grid [18], and active-learning GP/Kriging level-set methods handle black-box
+𝑛
+>
+𝑚
+n>m problems without manual branch seeding.
+
+Section 6.4 (p. 36, line 660–661): "so the reconstruction has no gaps, and the level grading is not needed." Table 5 (p. 45) never tests reconstruction on any chosen-axis anisotropic mesh from Section 6.4! Every adaptive row in Table 5 uses all-axis refinement with 2:1 grading.
+
+Requirement: Qualify the Abstract speedup range honestly (e.g., "3–10× on general non-uniform problems and up to ~200× on strongly anisotropic curves"), temper the uniqueness claim in Section 1, and add anisotropic (Section 6.4) meshes—including 3D surfaces (needle) and 3D curves (D-curves)—to Table 5 to verify gap-free reconstruction without level grading.
+
+main.pdf
+
+(5) Minor Points (Including Every Figure and Table)
+
+Unused benchmark in Table 2 (p. 14): skew curve is defined in Table 2, yet it never appears in Tables 3, 4, 5, or Figures 8–10. Either report its results in the main text or remove it from Table 2.
+
+Inconsistent benchmark definitions: Table 2 (p. 14) lists D-curves mesh as 0.5, 0.125 without stating which parameter gets which spacing (only revealed 44 pages later in Appendix B, p. 58). Meanwhile, thin ellipse, cusps, and y=sin(1/x) are defined inside the caption of Table 4 (p. 38) instead of Table 2. Consolidate all problem definitions in Table 2.
+
+Undefined notation in Section 3.4 (p. 20, lines 351–352): The angle-bracket average
+⟨
+⋅
+⟩
+⟨⋅⟩ is used without definition, and it is never stated whether Order 2 works on adaptive/mixed-size meshes.
+
+Unclear tolerance scaling formula in Section 6.1 (p. 29, lines 529–531): Explicitly write
+∂
+𝑓
+𝑖
+/
+∂
+𝑥
+~
+𝑗
+=
+(
+2
+𝜂
+abs
+,
+𝑗
+/
+ℎ
+𝑗
+)
+𝑔
+𝑖
+𝑗
+∂f
+i
+​
+
+/∂
+x
+~
+j
+​
+
+=(2η
+abs,j
+​
+
+/h
+j
+​
+
+)g
+ij
+​
+
+so readers know how per-parameter tolerances enter Eq. (12).
+
+Ambiguous error indicator for
+𝑚
+=
+0
+m=0 (Section 6.1, p. 28–29 vs. Section 8.1, p. 46): Section 6.1 defines Eq. (12) for equations
+𝑓
+𝑖
+f
+i
+​
+
+and mentions "equations and active constraints", but never explicitly writes how
+Δ
+𝑙
+Δ
+l
+​
+
+and
+𝑑
+𝑙
+d
+l
+​
+
+are computed for constraints when
+𝑚
+=
+0
+m=0.
+
+Inconsistent axis labels: Fig. 9 (p. 33) labels the x-axis evaluations, while Fig. 10c,d (p. 37) labels it evaluations [–]. Standardize across all figures.
+
+Text/caption polish: On p. 50, line 916, "an initial cell can be halved 40 times"—state the integer type used (Int64, giving
+2
+40
+2
+40
+sub-intervals per initial cell) and why 40 is the limit. On p. 53, line 982, "limited to about 15–18 halvings" for Float32—explain briefly that this is due to the 24-bit mantissa.
+
+Table-by-table assessment:
+
+Table 1 (p. 4): Not needed in main text. Mostly readable, though "order 2" and "active set" are undefined at p. 4. It reads like a package changelog comparing against legacy MDBM.jl v0.2.2; condense into 3 sentences in the Introduction or move to the supplement.
+
+Table 2 (p. 14): Needed, readable, not fully self-explanatory. Missing axis-specific mesh assignments for D-curves, contains unused skew curve, and omits the 3 problems from Table 4.
+
+Table 3 (p. 34): Needed, readable, self-explanatory. Clarify in the caption why some uniform evaluations are exact integers (2 581, 16 581) while others are rounded (3 550, 12 000)—exact level match vs. log–log interpolation.
+
+Table 4 (p. 38): Needed, readable, mostly self-explanatory. Clarify in the caption that uniform is interpolated at equal error (not equal tolerance), which explains why uniform/chosen axes = 1.0 when error/ηabs = 0.15–0.25.
+
+Table 5 (p. 45): Needed, readable, incomplete. Add a reconstruction runtime column (only sphere is mentioned in text) and add rows for anisotropic (Section 6.4) reconstructions (needle, D-curves) to substantiate the gap-free claim.
+
+Figure-by-figure assessment:
+
+Figure 1 (p. 9): Partially needed, readable, self-explanatory. Panels (a)–(b) are textbook 1D bisection and waste space for an AES audience; panel (c) is useful, though the zero curve is too faint beneath the red/blue dots.
+
+Figure 2 (p. 11): Needed, readable, self-explanatory. Clean layout; in (a), the orange crosses overlap heavily with red dots near
+(
+±
+1
+,
+0
+)
+(±1,0) and
+(
+0
+,
+±
+1
+)
+(0,±1), making it hard to see which cell owns which outside point.
+
+Figure 3 (p. 15): Needed, readable, mostly self-explanatory. Add
+𝜉
+1
+,
+𝜉
+2
+ξ
+1
+​
+
+,ξ
+2
+​
+
+coordinate axes, label the gradient vector
+𝑔
+g in (a), and label
+𝑓
+1
+=
+0
+,
+𝑓
+2
+=
+0
+f
+1
+​
+
+=0,f
+2
+​
+
+=0 in (b) and (c).
+
+Figure 4 (p. 18): Needed, readable, self-explanatory. Very clear illustration of Eq. (7)–(9); slightly thicken the dashed and dotted reference circles.
+
+Figure 5 (p. 21): Needed, readable, not fully self-explanatory. In (c) and (d), corner signs (+/− or red/blue dots) are missing, so the reader cannot visually verify why the highlighted faces have sign changes.
+
+Figure 6 (p. 25): Needed, readable, self-explanatory. However, a straight-line constraint
+𝑥
+−
+𝑦
+≥
+0
+x−y≥0 is trivial; replace with a curved constraint or two intersecting constraints forming a sharp corner to actually demonstrate Section 5.1's active-set claim.
+
+Figure 7 (p. 27): Needed, readable, self-explanatory. Excellent schematic. Slightly thicken the green arrows in (b)–(c) and annotate them with
+𝑑
+1
+d
+1
+​
+
+.
+
+Figure 8 (p. 30): Needed, readable, self-explanatory. Very persuasive demonstration of safeguards; add a zoomed inset around the inflection flank (
+𝑥
+∈
+[
+0.6
+,
+1.3
+]
+x∈[0.6,1.3]) in (b) and (c) because the n-cubes at
+𝜂
+abs
+=
+10
+−
+4
+η
+abs
+​
+
+=10
+−4
+are nearly invisible at full scale.
+
+Figure 9 (p. 33): Needed, readable, self-explanatory. Honest work–precision plots. Merge the chosen axes curves from Section 6.4 directly onto all six panels so readers do not have to flip between Figs. 9 and 10.
+
+Figure 10 (p. 37): Needed, readable, self-explanatory. Panels (a)–(b) provide an outstanding visual contrast. Panel (d) duplicates Fig. 9f's uniform and all-axis data; merge into Fig. 9.
+
+Figure 11 (p. 40): Needed, readable, self-explanatory. Add a panel (e) showing mixed-size / anisotropic hanging-node reconstruction (Section 7.2), which is currently illustrated nowhere.
+
+Figure 12 (p. 48): Needed, readable, self-explanatory. In (b), the white mesh lines slightly obscure the yellow resonance peak; consider thinner semi-transparent lines and overlay the analytical boundary from Appendix B as a dashed curve.
+
+Figure B.1 (p. 60): Needed, readable, slightly cramped. Move into the main text (paired with Fig. 12). In (a), the 3D axis tick labels (0 2 4, -1 0 1) crowd each other, and the ω colorbar floats awkwardly between (a) and (b).
+
+main.pdf
+
+(6) Engineering Examples That Would Convince Me
+
+To demonstrate that MDBM solves real, expensive, black-box engineering problems where standard tools fail or struggle, include at least two of the following:
+
+Low-Radial-Immersion Milling Chatter Stability Chart (Time-Periodic DDE with Disconnected Period-Doubling Islands,
+𝑛
+=
+2
+n=2 or
+3
+3,
+𝑚
+=
+1
+m=1 or
+𝑚
+=
+0
+m=0).
+
+This is the exact problem promised in Section 1 (p. 2) and deferred in Section 10 (p. 55)
+. Consider the 1-DOF down-milling model:
+
+main.pdf
+
+𝑥
+¨
+(
+𝑡
+)
++
+2
+𝜁
+𝜔
+𝑛
+𝑥
+˙
+(
+𝑡
+)
++
+𝜔
+𝑛
+2
+𝑥
+(
+𝑡
+)
+=
+−
+𝑎
+𝑝
+ℎ
+(
+𝑡
+)
+𝑚
+[
+𝑥
+(
+𝑡
+)
+−
+𝑥
+(
+𝑡
+−
+𝜏
+)
+]
+,
+𝜏
+=
+60
+𝑧
+Ω
+,
+x
+¨
+(t)+2ζω
+n
+​
+
+x
+˙
+(t)+ω
+n
+2
+​
+
+x(t)=−
+m
+a
+p
+​
+
+h(t)
+​
+
+[x(t)−x(t−τ)],τ=
+zΩ
+60
+​
+
+,
+
+where
+ℎ
+(
+𝑡
+)
+=
+𝑔
+(
+𝑡
+)
+sin
+⁡
+𝜙
+(
+𝑡
+)
+[
+𝐾
+𝑡
+cos
+⁡
+𝜙
+(
+𝑡
+)
++
+𝐾
+𝑛
+sin
+⁡
+𝜙
+(
+𝑡
+)
+]
+h(t)=g(t)sinϕ(t)[K
+t
+​
+
+cosϕ(t)+K
+n
+​
+
+sinϕ(t)],
+𝜙
+(
+𝑡
+)
+=
+2
+𝜋
+Ω
+60
+𝑡
+(
+m
+o
+d
+2
+𝜋
+)
+ϕ(t)=
+60
+2πΩ
+​
+
+t(mod2π), and
+𝑔
+(
+𝑡
+)
+=
+1
+g(t)=1 for
+𝜙
+∈
+[
+𝜋
+−
+arccos
+⁡
+(
+1
+−
+2
+𝑎
+𝑒
+/
+𝐷
+)
+,
+𝜋
+]
+ϕ∈[π−arccos(1−2a
+e
+​
+
+/D),π] (zero otherwise).
+
+Parameters (classic Insperger–Stépán benchmark):
+𝑧
+=
+1
+z=1 flute,
+𝑚
+=
+0.03993
+kg
+m=0.03993kg,
+𝜔
+𝑛
+=
+2
+𝜋
+⋅
+922
+rad/s
+ω
+n
+​
+
+=2π⋅922rad/s,
+𝜁
+=
+0.011
+ζ=0.011,
+𝐾
+𝑡
+=
+6
+×
+10
+8
+N/m
+2
+K
+t
+​
+
+=6×10
+8
+N/m
+2
+,
+𝐾
+𝑛
+=
+2
+×
+10
+8
+N/m
+2
+K
+n
+​
+
+=2×10
+8
+N/m
+2
+, radial immersion
+𝑎
+𝑒
+/
+𝐷
+=
+0.05
+a
+e
+​
+
+/D=0.05 (5% immersion, which produces isolated period-doubling flip islands inside the stability chart).
+
+Domain: Spindle speed
+Ω
+∈
+[
+5000
+,
+25000
+]
+rpm
+Ω∈[5000,25000]rpm, axial depth of cut
+𝑎
+𝑝
+∈
+[
+0
+,
+10
+]
+mm
+a
+p
+​
+
+∈[0,10]mm (and optionally
+𝑎
+𝑒
+/
+𝐷
+∈
+[
+0.05
+,
+0.30
+]
+a
+e
+​
+
+/D∈[0.05,0.30] for a 3D stability surface,
+𝑛
+=
+3
+,
+𝑚
+=
+1
+n=3,m=1).
+
+Black-box function:
+𝑓
+(
+Ω
+,
+𝑎
+𝑝
+)
+=
+1
+−
+𝜌
+(
+Φ
+)
+f(Ω,a
+p
+​
+
+)=1−ρ(Φ), where
+Φ
+Φ is the monodromy matrix from first-order semi-discretization with
+𝑟
+=
+40
+–
+60
+r=40–60 steps per tooth passing period (costing
+∼
+1
+–
+5
+ms
+∼1–5ms per evaluation—the exact target regime of Section 1!), with the dominant chatter frequency
+𝜔
+𝑐
+ω
+c
+​
+
+(distinguishing Hopf vs. flip bifurcations) stored as side data. This directly showcases non-smooth
+∣
+𝜇
+1
+∣
+−
+1
+∣μ
+1
+​
+
+∣−1 kinks, disconnected islands missed by single-branch continuation, per-parameter tolerances (10 rpm, 0.05 mm), and multi-threaded scaling on a
+≥
+1
+ms
+≥1ms function.
+
+Detached Resonance Curves (Isolas) of a 2-DOF Nonlinear Absorber / Duffing System via Shooting or Harmonic Balance (
+𝑛
+=
+3
+,
+𝑚
+=
+2
+n=3,m=2 or
+𝑛
+=
+2
+,
+𝑚
+=
+1
+n=2,m=1).
+
+Consider a primary linear oscillator coupled to a nonlinear energy sink / Duffing absorber:
+
+𝑥
+¨
+1
++
+2
+𝜁
+1
+𝑥
+˙
+1
++
+𝑥
+1
++
+𝜀
+[
+2
+𝜁
+2
+(
+𝑥
+˙
+1
+−
+𝑥
+˙
+2
+)
++
+𝜅
+(
+𝑥
+1
+−
+𝑥
+2
+)
++
+𝛾
+(
+𝑥
+1
+−
+𝑥
+2
+)
+3
+]
+=
+𝐹
+cos
+⁡
+(
+Ω
+𝑡
+)
+,
+x
+¨
+1
+​
+
++2ζ
+1
+​
+
+x
+˙
+1
+​
+
++x
+1
+​
+
++ε[2ζ
+2
+​
+
+(
+x
+˙
+1
+​
+
+−
+x
+˙
+2
+​
+
+)+κ(x
+1
+​
+
+−x
+2
+​
+
+)+γ(x
+1
+​
+
+−x
+2
+​
+
+)
+3
+]=Fcos(Ωt),
+𝑥
+¨
+2
++
+2
+𝜁
+2
+(
+𝑥
+˙
+2
+−
+𝑥
+˙
+1
+)
++
+𝜅
+(
+𝑥
+2
+−
+𝑥
+1
+)
++
+𝛾
+(
+𝑥
+2
+−
+𝑥
+1
+)
+3
+=
+0.
+x
+¨
+2
+​
+
++2ζ
+2
+​
+
+(
+x
+˙
+2
+​
+
+−
+x
+˙
+1
+​
+
+)+κ(x
+2
+​
+
+−x
+1
+​
+
+)+γ(x
+2
+​
+
+−x
+1
+​
+
+)
+3
+=0.
+
+Parameters:
+𝜀
+=
+0.05
+ε=0.05,
+𝜁
+1
+=
+0.005
+ζ
+1
+​
+
+=0.005,
+𝜁
+2
+=
+0.03
+ζ
+2
+​
+
+=0.03,
+𝜅
+=
+0.9
+κ=0.9,
+𝛾
+=
+1.0
+γ=1.0,
+𝐹
+=
+0.04
+F=0.04.
+
+Black-box function: Compute the periodic steady-state response via a 3-harmonic or 5-harmonic Harmonic Balance residual (or time-domain shooting over one period
+𝑇
+=
+2
+𝜋
+/
+Ω
+T=2π/Ω), solving for the frequency-response curve in
+(
+Ω
+,
+𝐴
+1
+,
+𝐴
+2
+)
+(Ω,A
+1
+​
+
+,A
+2
+​
+
+) or the fold/isola loci in
+(
+𝐹
+,
+Ω
+,
+𝐴
+1
+)
+(F,Ω,A
+1
+​
+
+) where detached resonance curves (isolas) exist completely disconnected from the main backbone. Compare directly against BifurcationKit.jl (showing continuation is faster on the main branch, while MDBM automatically discovers the isola without a starting guess).
+
+Multi-Constraint Feasible Design Region of a Parameterized Truss / Stiffened Plate Using Finite Elements (
+𝑛
+=
+3
+n=3 or
+4
+4,
+𝑚
+=
+0
+m=0, Ordered Constraints + Side Data).
+
+Take the classic 10-bar aluminum truss (or a Mindlin stiffened plate discretized with
+20
+×
+20
+20×20 Q4 elements, costing
+∼
+5
+–
+20
+ms
+∼5–20ms per FE assembly + eigensolve) parameterized by
+𝑛
+=
+3
+n=3 independent sizing variables (e.g., chord area
+𝐴
+1
+∈
+[
+1
+,
+35
+]
+in
+2
+A
+1
+​
+
+∈[1,35]in
+2
+, vertical/diagonal area
+𝐴
+2
+∈
+[
+1
+,
+35
+]
+in
+2
+A
+2
+​
+
+∈[1,35]in
+2
+, secondary diagonal area
+𝐴
+3
+∈
+[
+0.1
+,
+20
+]
+in
+2
+A
+3
+​
+
+∈[0.1,20]in
+2
+;
+𝐸
+=
+10
+7
+psi
+E=10
+7
+psi,
+𝜌
+=
+0.1
+lb/in
+3
+ρ=0.1lb/in
+3
+, nodal loads
+𝑃
+=
+10
+5
+lb
+P=10
+5
+lb).
+
+Ordered constraints (
+𝑚
+=
+0
+m=0):
+
+Cheap mass budget:
+𝑐
+1
+(
+𝐴
+)
+=
+𝑀
+max
+⁡
+−
+𝑀
+(
+𝐴
+)
+≥
+0
+c
+1
+​
+
+(A)=M
+max
+​
+
+−M(A)≥0 (
+𝑀
+max
+⁡
+=
+5500
+lb
+M
+max
+​
+
+=5500lb, cost
+<
+1
+𝜇
+s
+<1μs).
+
+Static stress & tip-displacement limits from linear FE solve:
+𝑐
+2
+(
+𝐴
+)
+=
+25000
+−
+max
+⁡
+𝑒
+∣
+𝜎
+𝑒
+(
+𝐴
+)
+∣
+≥
+0
+c
+2
+​
+
+(A)=25000−max
+e
+​
+
+∣σ
+e
+​
+
+(A)∣≥0 and
+𝑐
+3
+(
+𝐴
+)
+=
+2.0
+−
+∣
+𝑢
+tip
+(
+𝐴
+)
+∣
+≥
+0
+c
+3
+​
+
+(A)=2.0−∣u
+tip
+​
+
+(A)∣≥0.
+
+Expensive generalized eigenvalue buckling / fundamental frequency constraint:
+𝑐
+4
+(
+𝐴
+)
+=
+𝑓
+1
+(
+𝐴
+)
+−
+𝑓
+min
+⁡
+≥
+0
+c
+4
+​
+
+(A)=f
+1
+​
+
+(A)−f
+min
+​
+
+≥0 (or Euler buckling
+𝜆
+cr
+(
+𝐴
+)
+−
+1
+≥
+0
+λ
+cr
+​
+
+(A)−1≥0).
+
+Side data: Structural mass
+𝑀
+(
+𝐴
+)
+M(A) or compliance, letting MDBM extract the exact feasible 3D volume, its sharp constraint-intersection corners, and the minimum-mass boundary—directly benchmarked against an active-learning GP/Kriging level-set method.
+
+(7) What to Cut, Merge, or Move to the Supplement
+
+The manuscript is 66 double-spaced pages (
+∼
+18
+∼18 journal pages), which is bloated by pedagogical basics, redundant sections, and two-version duplication. Cutting the following frees ~10–12 double-spaced pages (~3–3.5 journal pages) for the missing formulas, software tables, engineering benchmarks, and tool comparisons:
+
+Cut/condense Section 2.1 and Fig. 1a–b (pp. 8–9): Engineers reading AES know 1D interval bisection. Replace Section 2.1 with one concise paragraph and keep only a sharpened Fig. 1c. (Saves ~1.5 pages)
+
+Move Table 1 (p. 4) to the supplement / GitHub CHANGELOG: Replace with 3 lines in Section 1 summarizing what is new relative to Ref. [2]. (Saves ~1.0 page)
+
+Move Section 3.4 ("Order 2: quadratic fit on a halo stencil", p. 20) to the supplement: It is not default, not tested on adaptive or engineering problems, and its only figure is already in the supplement. Mention it in two sentences. (Saves ~1.0 page)
+
+Move Section 7.4 ("Curved form and corrected points", p. 44) to the supplement: It contains zero formulas and zero figures in the main text anyway. (Saves ~0.7 page)
+
+Merge Section 6.3 and Section 6.4 (pp. 32–39) and merge Fig. 9 + Fig. 10c–d: Once the entire paper runs on one package version (v1.3.0), present all-axis vs. chosen-axis adaptive refinement together on the same work–precision panels (Fig. 9) and one combined benchmark table. (Saves ~3.5 pages)
+
+Merge Section 8.2 and Appendix B (pp. 47–49, 58–61): Splitting the single engineering example across Section 8.2 and Appendix B fragments the narrative; fold it into a dedicated Engineering Applications section alongside the new milling chatter / FE example. (Saves ~1.5 pages)
+
+Trim Section 10 Conclusions (pp. 53–55): Currently three full double-spaced pages that re-recite every ratio from Sections 6–9. Condense to 1 page of crisp takeaways and limitations. (Saves ~2.0 pages)
+
+main.pdf
+
+(8) The Three Changes That Would Improve the Paper Most
+
+Unify the entire manuscript on one archived software version and complete the missing mathematics. Eliminate the v1.0.0 vs. v1.3.0 split, run every table, figure, and listing on one version with consistent defaults, and write out the missing formulas for Section 6.4 (
+𝑡
+𝑗
+𝑙
+t
+jl
+​
+
+,
+𝛿
+𝑗
+δ
+j
+​
+
+, anisotropic split tree, and gap-free hanging-node reconstruction), Section 6.1 (parent-to-child coordinate map), and Section 5.1 (multi-constraint active-set release test) so an engineer can actually trust and re-implement the method
+.
+
+Replace the toy-heavy evaluation with two genuine, expensive (
+≥
+1
+ms
+≥1ms) engineering benchmarks and real competitor comparisons. Add a time-periodic milling chatter stability chart (with period-doubling islands) and/or a multi-constraint FE design-space problem, and benchmark MDBM quantitatively against a continuation tool (BifurcationKit.jl / DDE-BIFTOOL) and an active-learning GP/Kriging level-set method—not just a brute-force grid
+.
+
+Make Section 9 self-contained and engineering-grade. Bring the runtime, overhead, memory footprint (MB for
+𝑛
+=
+2
+–
+5
+n=2–5), and multi-threaded scaling (
+≥
+1
+ms
+≥1ms calls) tables out of the supplement into Section 9, and report the software engineering essentials (test suite/CI, Julia registry status, MATLAB status, and how to wrap external non-Julia engineering solvers)
+.
+
+main.pdf
+
+Neon
+

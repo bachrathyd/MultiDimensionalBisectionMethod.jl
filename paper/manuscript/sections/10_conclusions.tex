@@ -1,24 +1,19 @@
 \section{Conclusions}
 \label{sec:conclusions}
 
-The multi-dimensional bisection method \rev{dates from 2006 and} was published in 2012 as an idea; this paper is its first complete description, written so that every step can be followed on a figure and reproduced from the formulas.
-
-The linear fit on the corners of an n-cube reduces to averages of the corner values, the point of the n-cube is the point of the fitted solution set closest to the cube centre, and the tolerance of the acceptance test has to grow with the number of parameters: the fixed value of the \rev{legacy} code is too small from five parameters on.
-Constraints of any number are handled by one rule, the closest feasible point; the result satisfies the true constraints to the discretization error, and the reconstruction ends on the constraint boundaries.
+The multi-dimensional bisection method dates from 2006 and was published in 2012 as an idea; this paper is its first complete description, written so that every step can be reproduced from the formulas.
+The linear fit on the corners of an n-cube reduces to averages of the corner values, the tolerance of the acceptance test has to grow with the number of parameters, and constraints of any number are handled by one rule, the closest feasible point.
 
 The main result is the adaptive refinement.
-The residual of the fit at the corners is blind to curvature along the parameter axes; the comparison of the linear model of an n-cube with that of its parent, with the conditioning of the equations taken into account and safeguarded by the inherited error and the 2:1 grading, needs no additional function evaluation.
-It is a heuristic: on six test problems the largest error was at most 1.02 times the tolerance for one equation, once the features are resolved, and up to 1.9 times for two equations.
-The same error was reached with 2.6--3.4 and 1.4--2.1 times fewer evaluations than by uniform refinement on the two problems with strongly non-uniform curvature; with uniform curvature there is no gain.
-The second differences of the stored values show in addition along which axes an n-cube has to be halved; with this choice the uniform refinement needed 3 to 10 times more evaluations on the three test problems with non-uniform curvature and 20 to more than 200 times more on curves that bend in one direction at a time, and the error of the problem with two equations and non-uniform curvature stayed below the tolerance.
-\rev{With uniform curvature it needs no more evaluations than the uniform refinement at equal error, but it can stop one level finer than the tolerance requires, with about two times more evaluations on a curve and four times more on a surface, and a correspondingly smaller error.
-The bookkeeping of a few microseconds per evaluation is negligible for most functions.}
+\rev{Second differences of the stored values give, without any additional evaluation, an error indicator for any number of equations and the axes along which an n-cube has to be halved.
+At equal error the uniform refinement needed about 3 to more than 200 times more evaluations where the solution bends along a parameter axis, 2--6 times more for the same features turned against the axes, and equally many for uniform curvature.
+It is a heuristic, and the tolerance is a target: the error of the reconstruction stayed below it in all 80 random problems and was up to 2.3 times larger at cusps; a feature that the initial mesh does not resolve can be missed or be wrong by much more.}
 
-The reconstruction gives line segments, triangles and higher simplices from the stored values alone, without open ends for uniform and for mixed cube sizes in the tests (up to four parameters); a part of the solution that lies inside one n-cube and crosses none of its lowest faces is not represented.
-The second differences of the same stored values correct the reconstructed points from second to third order on uniform meshes.
+The reconstruction gives line segments, triangles and higher simplices from the stored values alone.
+\rev{It is not free of gaps: surfaces can have holes, mostly smaller than the tolerance, which a wider acceptance test almost removes, and for two equations in three parameters 6 of 99 random problems had an open end, because a face carries only one point of the solution.
+A rule for faces with several points is the most important open point of the method; a convergence analysis of the indicator is another one.}
 
-The method needs 0.02--6\,\% of the function evaluations of the full grid of the same finest cube size in the tests, with an overhead of one to three microseconds per evaluation; the full grid was the baseline of the cost comparisons; a short test against interval codes on solution sets of cheap analytic functions gave smaller errors at equal run time \rev{and a higher convergence rate (the error falls as $h^2$ instead of $h$)}, and no comparison with continuation codes was made.
+\rev{In the engineering examples of \ref{sec:engineering} the method found the five stability lobes of turning, with their frequencies and stable sides, from the box and the tolerances alone, and the three parts of the stable region of the delayed Mathieu equation with more than 120 times fewer eigenvalue problems than brute force at a similar accuracy.
+Continuation was about 2.3 times cheaper on the lobes once a point of every lobe had been supplied; it remains the better tool where the branches are known and for one-dimensional solution sets in many unknowns.}
 
 The limits are those of a method that sees the function at grid points only (Section~\ref{sec:problem_limits}), and the memory limits the number of parameters to about six.
-In the engineering example the error of the model behind the function (the semi-discretization) and the tolerance of the method are of the same size at 24 steps per delay; they should be balanced, because either can dominate the accuracy of a stability chart.
-Open points are a convergence analysis of the indicator, the cause of the excess over the tolerance for two equations when all axes are halved, an automatic choice of the settings from the measured cost of the function, a comparison with continuation codes on problems to which both apply, and an example with a time-periodic delay system and a function that is expensive in run time.

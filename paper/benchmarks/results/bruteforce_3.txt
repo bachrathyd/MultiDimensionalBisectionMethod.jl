@@ -1,0 +1,14 @@
+Mathieu: reference boundary, mesh 0.0625, tolerance 1e-4, 19745 evaluations
+Mathieu MDBM mesh 0.25 tolerance 0.02: 823 evaluations, distance to / from the reference 2.79e-02 / 9.44e-01
+Mathieu MDBM mesh 0.25 tolerance 0.01: 1057 evaluations, distance to / from the reference 9.37e-03 / 9.44e-01
+Mathieu MDBM mesh 0.25 tolerance 0.005: 1437 evaluations, distance to / from the reference 4.14e-03 / 9.44e-01
+Mathieu MDBM mesh 0.25 tolerance 0.002: 2529 evaluations, distance to / from the reference 4.14e-03 / 9.44e-01
+Mathieu MDBM mesh 0.125 tolerance 0.02: 1874 evaluations, distance to / from the reference 2.07e-02 / 2.75e-02
+Mathieu MDBM mesh 0.125 tolerance 0.01: 2114 evaluations, distance to / from the reference 1.36e-02 / 1.63e-02
+Mathieu MDBM mesh 0.125 tolerance 0.005: 2422 evaluations, distance to / from the reference 3.99e-03 / 9.08e-03
+Mathieu MDBM mesh 0.125 tolerance 0.002: 3354 evaluations, distance to / from the reference 1.78e-03 / 5.16e-03
+Mathieu brute force step 0.1250: 1225 evaluations, distance to / from the reference 3.91e-02 / 1.88e-01
+Mathieu brute force step 0.0625: 4753 evaluations, distance to / from the reference 2.19e-02 / 9.29e-02
+Mathieu brute force step 0.0312: 18721 evaluations, distance to / from the reference 1.47e-02 / 3.01e-02
+Mathieu brute force step 0.0156: 74305 evaluations, distance to / from the reference 6.45e-03 / 3.01e-02
+Mathieu brute force step 0.0078: 296065 evaluations, distance to / from the reference 3.57e-03 / 1.36e-02

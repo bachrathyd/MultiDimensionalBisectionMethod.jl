@@ -1,0 +1,131 @@
+\section{\rev{Engineering examples}}
+\label{sec:engineering}
+\setcounter{figure}{0}
+\setcounter{table}{0}
+
+\rev{Four examples show the typical uses of the method: several cheap equations whose branches are not known in advance (turning, towed wheel, linkage), one expensive black-box constraint (delayed Mathieu equation), and a solution set that is a surface in four parameters (towed wheel).
+The settings are those of Section~\ref{sec:adaptive_selection}; the scripts are in \texttt{paper/benchmarks}, and the documentation of the package contains the examples with the complete code.}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.94\linewidth]{../figures/out/fig_engineering.png}
+  \caption{\rev{(a) Stability lobes of turning, Eq.~\eqref{eq:turning}, from two equations in the three parameters $(\Omega,w,f)$, projected to the plane of the spindle speed $\Omega$ and the depth of cut $w$. Colour: chatter frequency $f$. Arrows: direction in which one more pair of characteristic roots becomes unstable, from the stored gradients. (b) Stable region of the delayed Mathieu equation~\eqref{eq:mathieu} with the n-cubes. Dashed: exact lines $\delta=\delta_{\mathrm{H}}\pm b$ of the characteristic multipliers $+1$ and $-1$ by Hill's method.}}
+  \label{fig:engineering}
+\end{figure*}
+
+\subsection{\rev{Stability lobes of turning}}
+\label{sec:eng_turning}
+
+\rev{The tool is a single-degree-of-freedom oscillator with the stiffness $K_{\mathrm{s}}=20\,\mathrm{N/\mu m}$, the natural frequency $f_{\mathrm{n}}=150\,\mathrm{Hz}$ and the damping ratio $\zeta=0.03$.
+The cutting force is linear in the chip thickness with the coefficient $K_{\mathrm{c}}=2\cdot10^{9}\,\mathrm{N/m^2}$, and the vibration is assumed to be small, so that the tool does not leave the workpiece.
+The displacement of the tool one revolution earlier enters the chip thickness, and a vibration of the frequency $f$ is on the stability boundary if
+\begin{equation}
+  1-\Bigl(\frac{f}{f_{\mathrm{n}}}\Bigr)^{2}+2\mathrm{i}\zeta\frac{f}{f_{\mathrm{n}}}+\frac{K_{\mathrm{c}}w}{K_{\mathrm{s}}}\Bigl(1-\mathrm{e}^{-2\pi\mathrm{i}f\tau}\Bigr)=0 , \qquad \tau=\frac{60}{\Omega} ,
+  \label{eq:turning}
+\end{equation}
+with the depth of cut $w$ and the spindle speed $\Omega$ in rpm.
+The real and the imaginary part are $\neqn=2$ equations in the $\npar=3$ parameters $(\Omega,w,f)$, the solution is known in closed form, and the units of the parameters differ, so each has its own tolerance: $10\,\mathrm{rpm}$, $0.01\,\mathrm{mm}$ and $0.15\,\mathrm{Hz}$, about $10^{-3}$ of the ranges.
+The box is $1800$--$18\,000\,\mathrm{rpm}$, $0$--$10\,\mathrm{mm}$, $142.5$--$262.5\,\mathrm{Hz}$ with the initial mesh $900\,\mathrm{rpm}\times1\,\mathrm{mm}\times15\,\mathrm{Hz}$.}
+
+\rev{The method returns the five lobes of the box (Fig.~\ref{fig:engineering}a) with 2\,877 n-cubes and 20\,721 evaluations; nothing but the box, the mesh and the tolerances was given.
+The largest distance of the reconstructed points from the exact lobes, with every parameter divided by its tolerance, is 0.74; the smallest depth of cut is $0.618\,\mathrm{mm}$, the exact value $2\zeta(1+\zeta)K_{\mathrm{s}}/K_{\mathrm{c}}$.
+A brute-force grid with the step of the smallest n-cubes would have $3.2\cdot10^{10}$ points.
+The chatter frequency is obtained with the lobes, and the stored gradients tell which side is stable: by implicit differentiation of Eq.~\eqref{eq:turning} the growth rate of the critical root increases with $w$ at every point (arrows in Fig.~\ref{fig:engineering}a), and for $w=0$ the system is stable, so the stable region is the one below all lobes.}
+
+\rev{\emph{Reference by continuation.}
+The same equations were solved by pseudo-arclength continuation \cite{Veltz2020} in the same scaled parameters, with a Jacobian from central differences (Table~\ref{tab:continuation}).
+This is a proper reference for the curves, but not a comparison at equal conditions, because it needs the help of the user: the five starting points were computed here from the closed-form solution.
+Started from a point of one lobe, the continuation returns this lobe only; the others are not connected to it inside the box, and nothing in the result tells that they exist.
+Once a point of every branch is known, the continuation is about 2.3 times cheaper at the same error.
+A practical combination is a coarse run of the bisection that supplies the starting points.}
+
+\begin{table}[t]
+  \centering
+  \revblock
+  \linespread{1}\footnotesize
+  \caption{Stability lobes of turning: function evaluations and largest error at the midpoints of the segments, every parameter divided by its tolerance. Continuation with five largest step lengths.}
+  \label{tab:continuation}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    Method & starting points & evaluations & error \\
+    \midrule
+    MDBM & none & 20\,721 & 0.71 \\
+    continuation & 5 & 1\,991 & 31 \\
+                 & 5 & 2\,382 & 14 \\
+                 & 5 & 3\,093 & 6.0 \\
+                 & 5 & 4\,995 & 1.2 \\
+                 & 5 & 8\,908 & 0.76 \\
+    continuation, lobe 1 of 5 only & 1 & 513 & -- \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{\rev{Delayed Mathieu equation: an expensive constraint}}
+\label{sec:eng_mathieu}
+
+\rev{With a stiffness that varies periodically in time the oscillator~\eqref{eq:delayosc} without forcing becomes
+\begin{equation}
+  \ddot x(t)+2\zeta\,\dot x(t)+(\delta+\cos t)\,x(t)=b\,x(t-2\pi) ,\quad \zeta=0.05 ,
+  \label{eq:mathieu}
+\end{equation}
+the standard test of methods for time-periodic delay systems such as milling \cite{Insperger2002}.
+No characteristic function in closed form exists.
+The stable region is computed from the single constraint $1-\abs{\mu_1}\ge0$, where $\mu_1$ is the critical eigenvalue of the monodromy matrix over the period $2\pi$.
+The matrix is obtained by a semi-discretization with $r=80$ steps per period, linear interpolation of the delayed term and the exact exponential in every step; it has $82\times82$ elements, and one evaluation takes about 2\,ms.}
+
+\rev{With the mesh 0.125 on $\delta\in[-1,5]$, $b\in[-1.5,1.5]$ and the tolerance $5\cdot10^{-3}$ the result (Fig.~\ref{fig:engineering}b) has 757 n-cubes and takes 2\,281 eigenvalue problems, 1.9\,s on four threads; the tolerances $10^{-2}$ and $2\cdot10^{-3}$ need 2\,015 and 3\,451.
+The region has three parts, and the smallest one, at $\delta\approx-0.38$, is only 0.03 wide.
+It is missed with the mesh 0.25 at every tolerance: the rule of Section~\ref{sec:problem_limits} that the mesh has to resolve the smallest feature is not a formality.}
+
+\rev{\emph{Reference by brute force.}
+Contour lines of $1-\abs{\mu_1}$ on a regular grid were compared with the result of the method, both against a boundary computed with the tolerance $10^{-4}$; the distance is measured in both directions, so that a missing part counts.
+The method reaches the distance $9.1\cdot10^{-3}$ with 2\,422 evaluations (as an equation, tolerance $5\cdot10^{-3}$); the grids with 74\,305 and 296\,065 points reach $3.0\cdot10^{-2}$ and $1.4\cdot10^{-2}$.
+The brute force thus needs more than 120 times as many evaluations, about ten minutes instead of five seconds on one thread.}
+
+\rev{\emph{Accuracy of the model.}
+The boundaries with the multipliers $+1$ and $-1$ are straight lines, $\delta=\delta_{\mathrm{H}}\pm b$, because the delay is equal to the period; their positions $\delta_{\mathrm{H}}$ follow from Hill's method without any delay.
+The computed boundary (tolerance $10^{-3}$) is off from these lines by at most $7.3\cdot10^{-3}$, $1.9\cdot10^{-3}$ and $6.6\cdot10^{-4}$ for $r=20$, 40 and 80: at $r=20$ and 40 the error of the semi-discretization dominates, which decreases with $r^{-2}$, and at $r=80$ it is below the tolerance of the bisection.
+The two errors should be balanced; a finer tolerance is wasted on a coarse model, and a finer model on a coarse tolerance.}
+
+\subsection{\rev{Shimmy of a towed wheel: a surface in four parameters}}
+\label{sec:eng_shimmy}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.9\linewidth]{../figures/out/fig_shimmy.png}
+  \caption{\rev{Stability boundaries of a towed wheel with a stretched-string tyre \cite{Takacs2009}, relaxation length $\Sigma=1.8$. (a) Without damping: curves in the parameters $(V,L,\omega)$, projected to the plane of the towing speed $V$ and the caster length $L$. (b) With the damping ratio $\zeta$ as a fourth parameter: a surface in four parameters, projected to $(V,L,\zeta)$, for $V\ge0.1$ and $\omega\le12.5$. Colour: frequency $\omega$. All quantities are dimensionless.}}
+  \label{fig:shimmy}
+\end{figure*}
+
+\rev{A towed wheel with an elastic tyre can vibrate laterally.
+Every point of the tyre that touches the road keeps the position at which it came into contact, which brings a delay into the linearised equations.
+The characteristic function $D(\lambda;V,L,\Sigma,\zeta)$ of the stretched-string model is given in \cite[Eq.~(31)]{Takacs2009} with the dimensionless towing speed $V$, caster length $L$ and relaxation length $\Sigma$ and the damping ratio $\zeta$; the real and the imaginary part of $D(\mathrm{i}\omega)=0$ are two equations.
+The published function has a pole on the line $L=1+\Sigma$, where a sign change is not a solution; it was multiplied by the denominator.}
+
+\rev{Without damping the three parameters $(V,L,\omega)$ give curves (Fig.~\ref{fig:shimmy}a): 3\,830 n-cubes and 54\,221 evaluations for the tolerances $10^{-3}$, $10^{-2}$ and $10^{-2}$; the largest error of the points is 0.40 times the tolerance.
+The line $L=1+\Sigma$ with $\omega=1/V$ is an exact solution and is found to $1.4\cdot10^{-3}$ in $L$ and $1.8\cdot10^{-4}$ in $\omega$ (for $V>0.45$).
+The other curves cross this line in points with four segments; at three of the crossings, where the two equations become dependent, the reconstruction has open ends, six in total.}
+
+\rev{If $\zeta$ is released as well, the same function gives a surface in four parameters (Fig.~\ref{fig:shimmy}b): 7\,340 n-cubes, 72\,643 evaluations and 32\,146 triangles for the tolerances $5\cdot10^{-3}$, $5\cdot10^{-2}$, $5\cdot10^{-2}$ and $5\cdot10^{-4}$, with the largest error 0.46 times the tolerance, in 0.2\,s on four threads.
+With twice the tolerances the run takes 45\,802 evaluations.
+The regions of instability at low speed appear as folds of the surface: their tops give the damping at which the region vanishes, which is the question of the designer and is not seen in a chart for a fixed $\zeta$.
+The brute-force grid with the step of the smallest n-cubes has $9.4\cdot10^{7}$ points.}
+
+\subsection{\rev{Four-bar linkage: circuits without a starting position}}
+\label{sec:eng_linkage}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{../figures/out/fig_linkage.png}
+  \caption{\rev{Coupler curves of a four-bar linkage with one position of the mechanism; triangles: fixed pivots. (a) Two circuits that cannot be reached from each other without taking the linkage apart. (b) With a shorter rocker they form one closed curve.}}
+  \label{fig:linkage}
+\end{figure}
+
+\rev{The crank of length $r_1=2\,\mathrm{m}$ turns about the origin and the rocker of length $r_2$ about a pivot at the distance $g=4\,\mathrm{m}$.
+The coupler, a rigid plate with the length $4.5\,\mathrm{m}$ between its joints $C$ and $E$, carries the coupler point $(x,y)$, which has the coordinates $(2,\,1.5)\,\mathrm{m}$ in the frame of the plate.
+The unknowns are $x$, $y$ and the angle $\theta$ of the plate, a cyclic parameter (Section~\ref{sec:neighbours}), and the equations state that $C$ and $E$ have the distances $r_1$ and $r_2$ from the pivots.}
+
+\rev{For $r_2=3.5\,\mathrm{m}$ the result is two closed curves (Fig.~\ref{fig:linkage}a; tolerance $10^{-3}$ in m and rad, 2\,250 n-cubes, 26\,447 evaluations, largest error 0.24 times the tolerance), for $r_2=2.3\,\mathrm{m}$ one (2\,435 n-cubes, 28\,585 evaluations), in agreement with Grashof's rule, whose limit is $r_2=2.5\,\mathrm{m}$.
+A continuation that starts from a position of the mechanism finds its own circuit only.
+With the constraint that the angle between the coupler and the rocker is at least $45^\circ$, a usual condition for the transmission of the force, the run needs 17\,492 evaluations and returns the usable parts of both circuits (yellow in Fig.~\ref{fig:linkage}).}

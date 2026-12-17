@@ -1,0 +1,7 @@
+error/tolerance, n = 2, tolerance 0.0001, auto, 60 runs: points of the n-cubes median 0.93 max 1.45 | reconstruction median 0.57 max 0.88, above the tolerance 0
+error/tolerance, n = 2, tolerance 0.0001, all, 60 runs: points of the n-cubes median 2.01 max 13.80 | reconstruction median 1.11 max 2.01, above the tolerance 46
+error/tolerance, n = 3, tolerance 0.01, auto, 20 runs: points of the n-cubes median 1.28 max 2.29 | reconstruction median 0.51 max 0.70, above the tolerance 0
+error/tolerance, n = 3, tolerance 0.01, all, 20 runs: points of the n-cubes median 3.66 max 11.98 | reconstruction median 1.12 max 1.42, above the tolerance 12
+open ends inside the box, two equations in three parameters, auto: 6 of 99 random pairs
+open ends inside the box, two equations in three parameters, all: 11 of 99 random pairs
+open ends inside the box, two equations in three parameters, uniform: 3 of 99 random pairs

@@ -1,0 +1,12 @@
+peak       all   rho=0.5:   3547 evaluations, median 0.245, largest 0.82, within a factor 10 of the tolerance 76 %
+peak       all   rho=1.0:   3547 evaluations, median 0.245, largest 0.82, within a factor 10 of the tolerance 76 %
+peak       auto  rho=0.5:   1025 evaluations, median 0.421, largest 0.96, within a factor 10 of the tolerance 89 %
+peak       auto  rho=1.0:   1025 evaluations, median 0.421, largest 0.96, within a factor 10 of the tolerance 89 %
+ellipse30  all   rho=0.5:  12493 evaluations, median 0.056, largest 0.81, within a factor 10 of the tolerance 36 %
+ellipse30  all   rho=1.0:  12480 evaluations, median 0.056, largest 0.81, within a factor 10 of the tolerance 36 %
+ellipse30  auto  rho=0.5:   8752 evaluations, median 0.131, largest 0.54, within a factor 10 of the tolerance 66 %
+ellipse30  auto  rho=1.0:   8752 evaluations, median 0.131, largest 0.54, within a factor 10 of the tolerance 66 %
+dcurves    all   rho=0.5:  23784 evaluations, median 0.106, largest 0.52, within a factor 10 of the tolerance 53 %
+dcurves    all   rho=1.0:  23784 evaluations, median 0.106, largest 0.52, within a factor 10 of the tolerance 53 %
+dcurves    auto  rho=0.5:   9637 evaluations, median 0.066, largest 0.33, within a factor 10 of the tolerance 32 %
+dcurves    auto  rho=1.0:   9637 evaluations, median 0.066, largest 0.33, within a factor 10 of the tolerance 32 %

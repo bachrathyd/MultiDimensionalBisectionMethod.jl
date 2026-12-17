@@ -41,7 +41,7 @@ open(joinpath(@__DIR__, "results", "fractal_dimension.csv"), "w") do io
         while true
             p = MDBM.predictstep(m)
             (p !== nothing && time() - t0 + p.seconds > budget) && break
-            (p !== nothing && p.ncubes > 9_000_000) && break                # memory: about 1 kB per n-cube with its corner values
+            (p !== nothing && p.ncubes > 5_500_000) && break                # memory: peak of about 1.7 kB per n-cube, temporary arrays included
             (k >= 30 || Sys.free_memory() < 2^30) && break
             MDBM.solve!(m, 1; verbosity=0, interpolationorder=0, neighbourcheck=nb)
             k += 1

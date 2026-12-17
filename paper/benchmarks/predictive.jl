@@ -22,17 +22,19 @@ cases = [("circle 2D, 8 steps", nsphere, ax(2), 8, (;)),
 open(joinpath(@__DIR__, "results", "predictive.csv"), "w") do io
     println(io, "case,variant,neighbourcheck,ncubes,evaluations,saving_percent,cubes_missing,cubes_extra")
     for (name, f, axes, steps, kw) in cases
-        ref = MDBM.solve!(MDBM.MDBMProblem(f, axes), steps; verbosity=0, kw...)
+        ref = MDBM.solve!(MDBM.MDBMProblem(f, axes), steps; verbosity=0, jumpcheck=0, kw...)
         refset = Set(ref.ncubes)
+        pieces(m) = (R = MDBM.reconstruct(m); Set(Set(round.(collect(R.points[i]); digits=9) .+ 0.0 for i in s) for s in R.simplices))
+        refpieces = pieces(ref)
         println(io, @sprintf("%s,standard,end,%d,%d,0.0,0,0", name, length(ref.ncubes), length(ref.fcache)))
         @printf("%-42s standard            cubes=%6d evals=%7d\n", name, length(ref.ncubes), length(ref.fcache))
         for tol in (1.0, 0.5, 0.25), nb in (:end, :every)
-            m = MDBM.solve!(MDBM.MDBMProblem(f, axes), steps; verbosity=0, predictive=true, predictivetolerance=tol, neighbourcheck=nb, kw...)
+            m = MDBM.solve!(MDBM.MDBMProblem(f, axes), steps; verbosity=0, jumpcheck=0, predictive=true, predictivetolerance=tol, neighbourcheck=nb, kw...)
             s = Set(m.ncubes)
             miss = length(setdiff(refset, s)); extra = length(setdiff(s, refset))
             sav = 100 * (1 - length(m.fcache) / length(ref.fcache))
             println(io, @sprintf("%s,predictive tol=%.2f,%s,%d,%d,%.1f,%d,%d", name, tol, nb, length(m.ncubes), length(m.fcache), sav, miss, extra))
-            @printf("%-42s tol=%.2f nb=%-6s cubes=%6d evals=%7d saving=%5.1f%% missing=%d extra=%d\n", name, tol, nb, length(m.ncubes), length(m.fcache), sav, miss, extra)
+            @printf("%-42s tol=%.2f nb=%-6s cubes=%6d evals=%7d saving=%5.1f%% missing=%d extra=%d, pieces of the reconstruction missing=%d extra=%d\n", name, tol, nb, length(m.ncubes), length(m.fcache), sav, miss, extra, length(setdiff(refpieces, pieces(m))), length(setdiff(pieces(m), refpieces)))
         end
     end
 end

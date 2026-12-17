@@ -2,65 +2,82 @@
 \label{sec:intro}
 
 Many engineering problems lead to a system of $\neqn$ nonlinear equations in $\npar > \neqn$ parameters, whose solution set is a curve or a surface in the parameter space.
-A typical case is the stability chart of a linear time-delay system with characteristic function $D(\lambda;p_1,p_2)$: on the stability boundary a characteristic root is $\lambda = \mathrm{i}\omega$, hence $\operatorname{Re} D(\mathrm{i}\omega;p_1,p_2) = 0$ and $\operatorname{Im} D(\mathrm{i}\omega;p_1,p_2) = 0$, which are $\neqn=2$ equations for the $\npar=3$ unknowns $(p_1,p_2,\omega)$ (a worked example is given in \ref{sec:app_dcurves}).
-The solution curves, whose projection to the plane $(p_1,p_2)$ is the chart, are usually disconnected, their number is not known in advance, and closed loops \rev{(isolas)} occur.
-For time-periodic delay systems, such as the models behind the stability lobe diagrams of machining chatter, there is no closed-form $D$: the function to be zeroed is, for example, $\abs{\mu_1}-1$, where $\mu_1$ is the critical eigenvalue of a monodromy matrix approximated by semi-discretization \cite{Insperger2011}.
-Such a function is expensive, it is the output of a numerical procedure, and its derivatives are \rev{usually} not available \rev{or do not even exist}.
+A typical case is the stability chart of a linear time-delay system with characteristic function $D(\lambda;p_1,p_2)$: on the stability boundary a characteristic root is $\lambda = \mathrm{i}\omega$, hence $\operatorname{Re} D(\mathrm{i}\omega;p_1,p_2) = 0$ and $\operatorname{Im} D(\mathrm{i}\omega;p_1,p_2) = 0$, which are $\neqn=2$ equations for the $\npar=3$ unknowns $(p_1,p_2,\omega)$.
+The solution curves, whose projection to the plane $(p_1,p_2)$ is the chart, are usually disconnected, their number is not known in advance, and closed loops (isolas) occur.
+\rev{The best-known example is the stability lobe diagram of machining chatter \cite{Altintas1995,Munoa2016}, the vibration that limits the productivity of metal cutting and that is also detected from measured signals \cite{Kounta2023}.}
+For time-periodic delay systems, such as \rev{milling or the delayed Mathieu equation \cite{Insperger2002}}, there is no closed-form $D$: the function to be zeroed is, for example, $\abs{\mu_1}-1$, where $\mu_1$ is the critical eigenvalue of a monodromy matrix approximated by semi-discretization \cite{Insperger2011}.
+Such a function is expensive, it is the output of a numerical procedure, and its derivatives are usually not available or do not even exist.
 
 The common practice for one equation in two parameters is brute-force evaluation: the function is evaluated on a fine grid of the whole parameter plane and a contour-plot routine draws the zero level.
-The number of evaluations grows with the area of the plane (with the volume for three parameters), \rev{in general as $\mathcal{O}(h^{-\npar})$ with the grid size $h$,} although only the points next to the curve are used, and there is no standard routine of this kind for two or more equations.
-The multi-dimensional bisection method (MDBM) was introduced for this class of problems in \cite{Bachrathy2012} \rev{and is also available as a free MATLAB implementation}: it starts from a coarse mesh and refines only the cells that contain the solution, so that the number of evaluations grows with the length of the curve or the area of the surface\rev{, that is, as $\mathcal{O}(h^{-(\npar-\neqn)})$ with the final cell size $h$ for $\npar>\neqn$, in addition to the fixed cost of the initial mesh}.
+The number of evaluations grows with the area of the plane (with the volume for three parameters), in general as $\mathcal{O}(h^{-\npar})$ with the grid size $h$, although only the points next to the curve are used, and there is no standard routine of this kind for two or more equations.
+The multi-dimensional bisection method (MDBM) was introduced for this class of problems in \cite{Bachrathy2012} and is also available as a free MATLAB implementation: it starts from a coarse mesh and refines only the cells that contain the solution, so that the number of evaluations grows as $\mathcal{O}(h^{-(\npar-\neqn)})$ with the final cell size $h$ for $\npar>\neqn$, in addition to the fixed cost of the initial mesh.
 That paper describes the idea in words (initial mesh, selection of the cells that bracket the solution, halving, continuation through the neighbours at the end) and characterises the cost by the box-counting dimension of the evaluated points.
-\rev{The core idea dates from 2006, and the method has been maintained and developed in MATLAB and Julia implementations for two decades}, without a written description; Table~\ref{tab:novelty} separates what was published, what the \rev{legacy} Julia code contained, and what is new here\rev{; what is described only in the documentation of the package is listed in Section~\ref{sec:implementation}}.
+The core idea dates from 2006; driven by the demand for automatic, tolerance-based gradual refinement, the method has been maintained and developed in MATLAB and Julia implementations for two decades, without a written description; Table~\ref{tab:novelty} separates what was published, what the legacy Julia code contained, and what is new here.
 
-\begin{table}[tb]
+\begin{table*}[t]
   \centering
   \linespread{1}\footnotesize
-  \caption{Components of the method in the paper of 2012, in the \rev{legacy Julia code} and in this work \rev{(side data: a second quantity stored at the points of the solution, Section~\ref{sec:regions_sidedata})}.}
+  \caption{Components of the method in the paper of 2012, in the legacy Julia code and in this work.}
   \label{tab:novelty}
   \setlength{\tabcolsep}{3pt}
-  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.14\linewidth}>{\raggedright\arraybackslash}p{0.15\linewidth}>{\raggedright\arraybackslash}p{0.27\linewidth}>{\raggedright\arraybackslash}p{0.38\linewidth}@{}}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.13\linewidth}>{\raggedright\arraybackslash}p{0.12\linewidth}>{\raggedright\arraybackslash}p{0.28\linewidth}>{\raggedright\arraybackslash}p{0.42\linewidth}@{}}
     \toprule
-    Component & Ref.~\cite{Bachrathy2012} & \rev{Legacy code}, MDBM.jl v0.2.2 & This work \\
+    Component & Ref.~\cite{Bachrathy2012} & Legacy code, MDBM.jl v0.2.2 & This work \\
     \midrule
-    Selection & sign change & sign change; linear fit & formulas of the fit, the point and the acceptance region; limit of $\tol$ and its dependence on $\npar$; order 2 \\
-    Neighbour check & once, at the end & once, at the end\rev{; after every step as an option (slow in the legacy code)} & three candidate sets; after every step; mixed sizes; periodic parameters \\
-    Constraints & -- & constraint functions fitted with the equations & closest feasible point with an active set, any number; ordered evaluation; regions without an equation \\
-    Refinement & uniform & uniform; to a tolerance by the distance of the parent's point (indicator (b) of Section~\ref{sec:adaptive_indicators}), no safeguard & parent--child model indicator, conditioning for $\neqn\ge2$, tolerance per parameter, inherited error, level grading; axes to halve chosen for each cell; measured against uniform refinement \\
-    Connection & -- & points of neighbouring cells joined; paths inside the cells for curves & reconstruction inside the cells in any dimension, mixed sizes, cut at the constraints, corrected points \\
-    Stored side data & -- & -- & evaluated on the feasible points only \\
+    Selection & sign change & sign change; linear fit & \rev{formulas; acceptance limit depending on $\npar$} \\
+    Neighbour check & at the end & at the end; after every step (option) & \rev{three candidate sets}, mixed sizes, periodic parameters \\
+    Constraints & -- & fitted with the equations & closest feasible point \rev{for any number of constraints}; regions without an equation \\
+    Refinement & uniform & uniform; to a tolerance, no safeguard & \rev{error indicator for any $\neqn$, axes chosen for each cell}, tolerance per parameter, safeguards \\
+    Connection & -- & points of neighbouring cells & reconstruction inside the cells, mixed sizes, cut at the constraints \\
+    Side data & -- & -- & \rev{a second quantity stored at the feasible points (Section~\ref{sec:regions_sidedata})} \\
     \bottomrule
   \end{tabular}
-\end{table}
+\end{table*}
 
 \paragraph{Related methods}
-Interval branch-and-prune methods \cite{Jaulin1993,Chabert2009,SandersBenetIRF,Moore2009} give guaranteed enclosures of the solution set, but they need an inclusion function, i.e.\ the function as code that can be evaluated in interval arithmetic, differentiable for the Newton and Krawczyk contractors; the output of a black-box iteration or of an eigenvalue routine does not provide one.
-Isosurface extraction treats \rev{only} one scalar equation: marching cubes \cite{Lorensen1987} on the complete grid, dual contouring \cite{Ju2002} on an octree with gradients as input, case tables in any dimension \cite{Bhaniramka2004}, and polygonizers that follow the surface from cell to cell \cite{Bloomenthal1988}; the reconstruction of Section~\ref{sec:reconstruction} is of this family, extended to $\neqn\ge2$ equations and to cells of different size.
-\rev{For cases with many equations and a one-dimensional solution set ($\neqn\gg1$, $\npar-\neqn=1$), predictor--corrector continuation is the established method}, as in AUTO \cite{Doedel1991}, MatCont \cite{Dhooge2003}, DDE-BIFTOOL \cite{Engelborghs2002}, COCO \cite{Dankowicz2013} \rev{and} BifurcationKit \cite{Veltz2020}\rev{; it also exists} in multi-parameter form \rev{($\npar-\neqn>1$)} \cite{Henderson2002} and \rev{as} piecewise-linear continuation \cite{Allgower1985,Allgower1990}.
-\rev{The cost of continuation} scales with the size of the solution set even in very high dimension, and \rev{these} are the tools of choice when a point of every branch is known.
-\rev{They need human interaction, however, and are not automatic: the user has to supply a starting point on every branch and usually has to guide the computation from branch to branch}; components that are not connected to a known branch (isolas) are not found.
-Homotopy continuation \cite{Sommese2005,Breiding2018} finds all isolated solutions of polynomial systems.
-The closest relatives of MDBM are the multilevel subdivision technique of \cite{Dellnitz2002,Dellnitz2001} for the zeros of a smooth map $\R^{\npar}\to\R^{\npar}$ \rev{(that is, $\neqn=\npar$ only)}, which selects a box by images of test points under an iteration scheme, and cell mapping \cite{Hsu1987}.
-\rev{Cell mapping was developed for the global analysis of nonlinear dynamical systems: the state space is divided into cells, and the motion is replaced by a map that assigns to each cell the cell in which the trajectory started from its centre arrives after one time step or period.
-Following the cells through this map gives the equilibria, the periodic motions and their domains of attraction.
-It shares with MDBM the division of the space into cells and the use of point evaluations only, but in its basic form the cells have a fixed size and fill the whole space, so the cost grows with the volume, and it needs a dynamical system and not a set of equations.}
+\rev{Four families of methods address parts of this task.}
 
-MDBM selects by the signs and a linear fit of the corner values, and its target is a solution set of dimension $\npar-\neqn\ge0$.
-The grid-based methods of \cite{ChuecaDiez2025,Razbani2015} address isolated roots.
-In the terms of adaptive finite-element computations \cite{Babuska1978,Dorfler1996}, the adaptive refinement of Section~\ref{sec:adaptive} uses an error indicator of the $h$--$h/2$ type (a coarse model compared with a fine one), fixed-fraction and maximum marking (the rule that chooses the cells to refine), and the 2:1 balancing of quadtree meshes (neighbouring cells differ by at most one level); what is specific here is that the indicator is a distance in the parameter space and costs no function evaluation.
-To the author's knowledge there is no other tool that can be applied directly to several black-box equations with more unknowns than equations and that returns the branches without a starting point\rev{.} The baseline of all cost comparisons in this paper is the common practice described above, the evaluation on the full grid \rev{(brute force)} followed by a contour routine; no continuation code was run. In a short test against interval branch-and-prune codes \cite{SandersBenetIRF,SandersICP}, on curves, a surface and the intersection of two surfaces given by cheap analytic functions, MDBM reached one to two orders of magnitude smaller point errors at equal run time (its error falls as $h^2$, that of the box midpoints as $h$), while for the isolated roots of a square system interval Newton needed fewer evaluations and proved uniqueness; the interval codes also need less memory, and their enclosures are rigorous.
+\rev{\emph{Enclosure.}} Interval branch-and-prune methods \cite{Jaulin1993,Chabert2009,SandersBenetIRF,Moore2009} give guaranteed enclosures of the solution set, but they need an inclusion function, i.e.\ the function as code that can be evaluated in interval arithmetic, differentiable for the Newton and Krawczyk contractors; the output of a black-box iteration or of an eigenvalue routine does not provide one.
+
+\rev{\emph{Isosurface extraction.}} Marching cubes \cite{Lorensen1987} on the complete grid, dual contouring \cite{Ju2002,Schaefer2007} on an octree with gradients as input, case tables in any dimension \cite{Bhaniramka2004}, and polygonizers that follow the surface from cell to cell \cite{Bloomenthal1988} treat one scalar equation; \rev{such surfaces are also the starting point of finite-element meshes of implicitly represented structures \cite{LiuXia2026}.
+Adaptive versions refine a quadtree where the contour passes \cite{Suffern1990}, or until the topology is certified by interval bounds \cite{Plantinga2004}. The two methods that come closest to MDBM are described below.}
+The reconstruction of Section~\ref{sec:reconstruction} is of this family\rev{; MDBM differs from these methods in the combination of any number of equations, cells refined to a tolerance and halved only along the axes that need it, constraints, and regions.}
+
+\rev{\emph{Continuation.}} For cases with many equations and a one-dimensional solution set ($\neqn\gg1$, $\npar-\neqn=1$), predictor--corrector continuation is the established method, as in AUTO \cite{Doedel1991}, MatCont \cite{Dhooge2003}, DDE-BIFTOOL \cite{Engelborghs2002}, COCO \cite{Dankowicz2013} and BifurcationKit \cite{Veltz2020}; it also exists in multi-parameter form ($\npar-\neqn>1$) \cite{Henderson2002} and as piecewise-linear continuation \cite{Allgower1985,Allgower1990}.
+The cost of continuation scales with the size of the solution set even in very high dimension, and \rev{it is the tool} of choice when a point of every branch is known.
+\rev{It is not automatic in the sense of this paper: the user has to supply a starting point on every branch that is not connected to a known one, and isolas are found only in this way; for surfaces the bookkeeping of the front is an additional difficulty.
+A continuation run serves as a reference in \ref{sec:eng_turning}.}
+
+\rev{\emph{The two closest methods.}
+Breda et al.\ \cite{Breda2009} compute the level curves of one function of two variables, for example the stability charts of delay equations \cite{Breda2009b}.
+A coarse square grid is refined by halving triangles in which the function changes sign or passes a test of the slope, down to a given size; the points on the edges are then found by a safeguarded secant iteration, and segments are added where the curve bends.
+Like MDBM it is automatic, needs values only and can miss a closed curve smaller than a cell of the first grid; its points are corrected by further evaluations, which MDBM does not do, and the MATLAB code is freely available.
+It is limited to one equation in two variables, and the size of the triangles follows from the tolerance, not from a local error.
+We ran this code on five functions with the tolerances $10^{-1}$ to $10^{-5}$ (supplement): at equal tolerance it needs at least 1.5 times more evaluations than MDBM, but its points are usually far more accurate than asked; at equal error it needs between 0.5 and 4 times the evaluations of MDBM, so neither is generally cheaper.
+It has no neighbour check, and it lost the tip of one curve at every tolerance.
+Min \cite{Min2003} treats any number of equations and variables: the box is halved recursively along every axis, a cube is discarded if a corner value is larger than a Lipschitz constant allows, and the cubes of the finest level are split into simplices, in which the linear interpolant has an unambiguous solution set.
+With a valid constant no cube that contains a part of the solution is lost, a guarantee that MDBM does not give, and the cost is of the order $N^{\npar-\neqn}\log N$ for $N$ cells per axis.
+The constant has to be known, all final cubes have the same size, and there are no error estimate, no tolerance and no constraints; the code published by the author covers single cells in two and three dimensions for one function.
+In our implementation with the smallest valid constant the method needs at equal error between the same number (circle) and 84 times the evaluations of MDBM (D-curves, where the constant is large; supplement).}
+
+\rev{\emph{Isolated roots and subdivision.}} Homotopy continuation \cite{Sommese2005,Breiding2018} finds all isolated solutions of polynomial systems, \rev{and the grid-based methods of \cite{ChuecaDiez2025,Razbani2015} address isolated roots of general ones}.
+The multilevel subdivision technique of \cite{Dellnitz2002,Dellnitz2001} for the zeros of a smooth map $\R^{\npar}\to\R^{\npar}$ selects a box by images of test points under an iteration scheme, and cell mapping \cite{Hsu1987} \rev{divides the state space of a dynamical system into cells of fixed size and follows the map between them; both share with MDBM the division of the space into cells and the use of point evaluations only.}
+
+In the terms of adaptive finite-element computations \cite{Babuska1978}, the refinement of Section~\ref{sec:adaptive} uses \rev{a hierarchical error indicator and maximum or fixed-fraction marking \cite{Babuska1984} (the bulk criterion of \cite{Dorfler1996} is not used); quadtree refinement is in current use there as well \cite{LiuJ2026}}.
+What is specific here is that the indicator is a distance in the parameter space and costs no function evaluation.
+
+\rev{The reference of the cost comparisons in this paper is the brute-force evaluation followed by a contour routine, because it is the only common method that, like MDBM, needs no help from the user.}
 
 \paragraph{Scope and limits}
-MDBM \rev{theoretically works for any $\npar$ and $\neqn$ ($\neqn\le\npar$), but it} is intended for solution sets of dimension one or two, possibly three \rev{or four}, in $\npar \lesssim 5$--$6$ parameters; beyond that the memory needed for the cells and the stored function values is the limit.
-It pays most for functions that are \rev{``expensive''} per point (\rev{about 1\,ms per evaluation or more}, Section~\ref{sec:implementation}), and it is not intended for isolated points in a high-dimensional space or for continuation problems in very high dimension.
+MDBM theoretically works for any $\npar$ and $\neqn$ ($\neqn\le\npar$), but it is intended for solution sets of dimension one or two, possibly three or four, in $\npar \lesssim 5$--$6$ parameters; beyond that the memory needed for the cells and the stored function values is the limit.
+It pays most for functions that are ``expensive'' per point (about 1\,ms per evaluation or more, Section~\ref{sec:implementation}).
+\rev{Isolated points ($\neqn=\npar$) are out of the scope of this paper: the method can be applied to them, but it is not advised, because many advanced methods exist for this case, some of them cited above.}
 The function is a black box: it may contain iterations and eigenvalue computations, and no derivatives are used.
-The engineering example of this paper is the stability chart of a delayed oscillator with constant coefficients (Section~\ref{sec:regions_sidedata} and \ref{sec:app_dcurves}), computed once from the two equations above and once from the spectral radius of a semi-discretized transition matrix as a black-box constraint.
-\rev{Note that nothing} is guaranteed in the sense of interval methods: the result depends on what the initial mesh resolves, and Section~\ref{sec:problem_limits} lists the cases in which a part of the solution is missed.
+Note that nothing is guaranteed in the sense of interval methods: the result depends on what the initial mesh resolves, and Section~\ref{sec:problem_limits} lists the cases in which a part of the solution is missed.
 
-Sections~\ref{sec:problem}--\ref{sec:constraints} describe the method with uniform refinement: the basic idea, the interpolation inside a cell, the neighbour check and the constraints.
+Sections~\ref{sec:problem}--\ref{sec:constraints} describe the basic idea, the interpolation inside a cell, the neighbour check and the constraints.
 The main new result is the adaptive refinement with cells of mixed size and shape (Section~\ref{sec:adaptive}).
-Section~\ref{sec:reconstruction} \rev{shows the approximation of the solution: how the cells are turned} into line segments \rev{or} triangles.
-Section~\ref{sec:regions} treats regions bounded by constraints and data stored along with the solution, and Section~\ref{sec:implementation} the open-source Julia package and its cost.
-A supplementary document \rev{and the documentation of the package} contain derivations and secondary results\rev{; the paper does not rely on them.
-The main topics of the supplement are: the related methods in detail; the derivations of the linear fit, of the acceptance tolerance and of the error indicators; the quadratic fit; the neighbour continuation; constraints in two to six parameters; predictive refinement; the connection through the neighbour graph and the curved rendering; surfaces and branch points; the storage; the prediction of the next step; the cost against the full grid; and the settings with further listings.
-The main topics of the documentation are: tutorials for curves, surfaces, constraints and plotting; the error histogram; expensive functions, threads and batched evaluation; non-smooth functions, jumps and poles; non-uniform and periodic axes and range extension; side data; more than three parameters; and number types and units.}
+Section~\ref{sec:reconstruction} shows how the cells are turned into line segments or triangles.
+Section~\ref{sec:regions} treats regions bounded by constraints and data stored along with the solution and Section~\ref{sec:implementation} the open-source Julia package\rev{, which joins the recent open software in this language for engineering computations \cite{ZhangP2026},} and its cost.
+\rev{Four engineering examples are in \ref{sec:engineering}.}
+A supplementary document and the documentation of the package contain derivations and secondary results; the paper does not rely on them.

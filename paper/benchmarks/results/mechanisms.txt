@@ -1,0 +1,9 @@
+shimmy curves, ζ = 0.0: n-cubes 3830, evaluations 54221, branches 27, error/tolerance 0.3979201503033509, open ends inside the box 6
+    points with V > 0.45: 202, largest |L - 1 - Σ| 0.001429232574247763, largest |ω - 1/V| 0.0001759167651336213
+shimmy curves, ζ = 0.02: n-cubes 653, evaluations 12862, branches 3, error/tolerance 0.18513365523759906, open ends inside the box 0
+shimmy surface, tolerance (0.01, 0.1, 0.1, 0.001): n-cubes 4105, evaluations 45802, 1.70 s, triangles 18259, error/tolerance 0.3699487643826838, brute-force grid of the finest step 4.685824e7
+shimmy surface, tolerance (0.005, 0.05, 0.05, 0.0005): n-cubes 7340, evaluations 72643, 0.20 s, triangles 32146, error/tolerance 0.4626367158407805, brute-force grid of the finest step 9.371648e7
+linkage, rocker 3.5 m: n-cubes 2250, evaluations 26447, closed circuits/branches 2, error/tolerance 0.23618204842766716
+linkage, rocker 3.5 m, transmission angle ≥ 45°: n-cubes 1374, evaluations 17492, closed circuits/branches 2, error/tolerance 0.24930797248490294
+linkage, rocker 2.3 m: n-cubes 2435, evaluations 28585, closed circuits/branches 1, error/tolerance 0.20327389941098853
+linkage, rocker 2.3 m, transmission angle ≥ 45°: n-cubes 1410, evaluations 16798, closed circuits/branches 2, error/tolerance 0.16775671823247004

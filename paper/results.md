@@ -942,3 +942,23 @@ Script `paper/benchmarks/directional.jl`, output `results/directional.csv`, figu
 - At coarse tolerances the gain is smaller (needle 1.2–2.8 for tolerances above 5e-3).
 - sin(1/x) at 1e-4: 9 points above the tolerance, up to 59 times; none at 3.2e-5.
 - Run time, one thread: 1.3–2.6 µs per evaluation with `:auto`, 1.0–3.1 µs with `:all`; at most about 1 µs more on the same problem.
+
+## R38. Runs of 2026-12-16 (working copy of `main` after e7da733)
+
+Scripts in `paper/benchmarks`, output in `benchmarks/results`. `directional.jl` (R37) is superseded by `workprecision.jl`; the D-curve numbers of R36 and before by those in the supplement, Section 14.
+
+| Topic | Script | Result |
+|---|---|---|
+| Gaps of the reconstruction | `gaps.jl` | pairs of equations: 22 open cases over three meshes, 19 closed by one more uniform step; 100 random surfaces: 31 with holes, longest open edge 0.0185 |
+| LEVEL (Breda et al.), run in MATLAB R2021b | `run_level.m`, `level_compare.jl`, `results/level.csv` | published counts reproduced; LEVEL needs 1.5-28 times the evaluations of MDBM at equal tolerance, 0.48-4.0 times (median 1.2) at equal error; loses the tip of the peak; stops at exact zeros |
+| Dyadic grid (Min) | `related_methods.jl` | 1.0-84 times the evaluations of MDBM at equal error |
+| Brute force, continuation, Mathieu equation | `bruteforce.jl`, `engineering_run.jl`, `continuation.jl` | Table 5, Appendix B |
+| Shimmy, linkage | `mechanisms_run.jl` | Appendix B.3, B.4 |
+| Threads, overhead | `threads.jl`, `overhead.jl` | supplement, Section 15.8 |
+
+## R39. Everything repeated with the released version 1.3.1 (2026-12-16)
+
+- All scripts of the paper and the supplement were run with version 1.3.1 (commit ecc582b) and the jump test switched off (`jumpcheck = 0`) everywhere, as the paper states; twelve scripts had used the default. Counts and errors of the paper are unchanged except for two values of the Mathieu example: brute-force distances 3.0e-2 and 1.4e-2 (2.9e-2, 1.3e-2) and the distance from Hill's lines 6.6e-4 at r = 80 (8.6e-4).
+- Supplement: neighbour graph, selection rules, grading, sharpness, predictive refinement, storage, number types and the Julia set measured again (`indicator_stats.jl`, `numbertypes.jl` are new). `adaptive_cost.jl`, `directional.jl`, `v1.jl`, `baseline.jl`, `usertypes.jl`, `ttfx.jl` belong to earlier states and are not used by the text.
+- All run times measured again on the idle computer: overhead 1.0-3.0 us per evaluation, threads 4.8 / 4.3 times on six threads at 85 us per call.
+- Open in the package: `memorylimit` did not prevent an `OutOfMemoryError` at 7.7 million n-cubes (Julia set, step 15, 6.4 GB free of 15.8 GB). The estimate counts the stored arrays only (0.76 GB at 1.3 million n-cubes, peak of the process 2.2 GB), compares with half of the total instead of the free memory, and has no growth estimate in the first step of every `solve!` call.

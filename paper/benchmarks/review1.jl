@@ -36,7 +36,7 @@ const CASES = (
     (name="ring", f=ring, d=dring, axes=(-2.0:1.0:2.0, -2.0:1.0:2.0, -2.0:1.0:2.0), steps=3:9, tols=10.0 .^ (-2:-0.5:-5)),
     (name="dcurves", f=Dfun, d=dD, axes=(-1.0:0.5:5.0, -1.5:0.5:1.5, 0.0625:0.125:2.5625), steps=1:6, tols=10.0 .^ (-1.5:-0.5:-4.5)),
 )
-adaptivekw(tol) = (refinementratio=0.5, abstol=tol, selection=:count, verbosity=0)
+adaptivekw(tol) = (refinementratio=0.5, abstol=tol, selection=:count, verbosity=0, jumpcheck=0)
 
 function pointerrors(m, d)
     s = MDBM.getinterpolatedsolution(m)
@@ -57,7 +57,7 @@ function workprecision()
         for c in CASES
             function row(mode, par; kw...)
                 m = MDBM.MDBMProblem(c.f, c.axes)
-                MDBM.solve!(m, mode == "uniform" ? par : 80; verbosity=0, kw...)
+                MDBM.solve!(m, mode == "uniform" ? par : 80; verbosity=0, jumpcheck=0, kw...)
                 e = pointerrors(m, c.d)
                 R = MDBM.reconstruct(m)
                 er = maximum(p -> c.d(p...), R.points)
@@ -79,11 +79,11 @@ end
 # inherited error and level grading: the four combinations
 function ablation()
     open(joinpath(RES, "review1_ablation.csv"), "w") do io
-        println(io, "case,tolerance,inheritederror,maxleveldiff,ncubes,evaluations,maxerror")
-        for (name, tol) in (("peak", 1e-3), ("peak", 1e-4), ("peak", 1e-5), ("needle", 3e-3), ("needle", 1e-3), ("dcurves", 1e-3), ("dcurves", 1e-4)), inh in (0.25, 0.0), bal in (1, 0)
+        println(io, "case,tolerance,directions,inheritederror,maxleveldiff,ncubes,evaluations,maxerror")
+        for (name, tol) in (("peak", 1e-3), ("peak", 1e-4), ("peak", 1e-5), ("needle", 3e-3), ("needle", 1e-3), ("dcurves", 1e-3), ("dcurves", 1e-4)), inh in (0.25, 0.0), bal in (1, 0), dirs in (:all, :auto)
             c = CASES[findfirst(q -> q.name == name, CASES)]
-            m = MDBM.solve!(MDBM.MDBMProblem(c.f, c.axes), 80; adaptivekw(tol)..., inheritederror=inh, maxleveldiff=bal)
-            str = @sprintf("%s,%g,%g,%d,%d,%d,%.3e", name, tol, inh, bal, length(m.ncubes), length(m.fcache), maximum(pointerrors(m, c.d)))
+            m = MDBM.solve!(MDBM.MDBMProblem(c.f, c.axes), 80; adaptivekw(tol)..., inheritederror=inh, maxleveldiff=bal, directions=dirs)
+            str = @sprintf("%s,%g,%s,%g,%d,%d,%d,%.3e", name, tol, dirs, inh, bal, length(m.ncubes), length(m.fcache), maximum(pointerrors(m, c.d)))
             println(io, str)
             println(str)
         end
@@ -101,7 +101,7 @@ function twosided()
     end
     for (mode, par) in (("uniform", 6), ("uniform", 7), ("adaptive", 1e-3), ("adaptive", 1e-4))
         m = MDBM.MDBMProblem(bump, (-2.0:0.5:2.0, -2.0:0.5:2.0))
-        mode == "uniform" ? MDBM.solve!(m, par; verbosity=0) : MDBM.solve!(m, 80; adaptivekw(par)...)
+        mode == "uniform" ? MDBM.solve!(m, par; verbosity=0, jumpcheck=0) : MDBM.solve!(m, 80; adaptivekw(par)...)
         R = MDBM.reconstruct(m)
         tocurve = maximum(p -> dbump(p...), R.points)
         fromcurve = maximum(x -> minimum(s -> dseg((x, g(x)), R.points[s[1]], R.points[s[2]]), R.simplices), xs)
@@ -112,7 +112,7 @@ end
 
 # ---------------------------------------------------------------------------------------------
 function limits()
-    S(f, ax, k; kw...) = MDBM.solve!(MDBM.MDBMProblem(f, ax), k; verbosity=0, kw...)
+    S(f, ax, k; kw...) = MDBM.solve!(MDBM.MDBMProblem(f, ax), k; verbosity=0, jumpcheck=0, kw...)
     one = ([-1.0, 1.0], [-1.0, 1.0])
     println("saddle x*y - 0.05, one initial cell, 5 steps: order 1 -> ", length(S((x, y) -> x * y - 0.05, one, 5).ncubes), " n-cubes; order 0 -> ",
         length(S((x, y) -> x * y - 0.05, one, 5; interpolationorder=0).ncubes), "; order 1 on the mesh -1:0.5:1 -> ", length(S((x, y) -> x * y - 0.05, (-1.0:0.5:1.0, -1.0:0.5:1.0), 5).ncubes),
@@ -126,7 +126,7 @@ function limits()
     println("pole 1/(x-0.3), 4 steps: ", length(mp.ncubes), " n-cubes kept; |f| at the evaluated points: smallest ", minimum(vals), ", median ", sort(vals)[end÷2])
     # curved constraint
     cc(x, y) = 1 - (x - 2)^2 - (y - 0.3)^2
-    mc = MDBM.solve!(MDBM.MDBMProblem((x, y) -> x^2 + y^2 - 4.0, (-3.0:1.0:3.0, -3.0:1.0:3.0); constraint=cc), 5; verbosity=0)
+    mc = MDBM.solve!(MDBM.MDBMProblem((x, y) -> x^2 + y^2 - 4.0, (-3.0:1.0:3.0, -3.0:1.0:3.0); constraint=cc), 5; verbosity=0, jumpcheck=0)
     s = MDBM.getinterpolatedsolution(mc)
     Rc = MDBM.reconstruct(mc)
     println("circle with a curved constraint, 5 steps (h = ", 1 / 32, "): smallest true constraint value at the points of the n-cubes ", minimum(cc.(s...)), ", at the points of the reconstruction ",
@@ -136,10 +136,10 @@ function limits()
     for a in (0.0, 1e-3)
         f(x, y) = hypot(x, y) - 1.0 + a * noise(x, y)
         m = MDBM.MDBMProblem(f, (-2.0:1.0:2.0, -2.0:1.0:2.0))
-        MDBM.solve!(m, 7; verbosity=0)
+        MDBM.solve!(m, 7; verbosity=0, jumpcheck=0)
         cnt = Int[]
         for k in 8:11
-            MDBM.solve!(m, 1; verbosity=0)
+            MDBM.solve!(m, 1; verbosity=0, jumpcheck=0)
             push!(cnt, length(m.ncubes))
         end
         println("noise amplitude $a: n-cubes after steps 8..11: ", cnt, " (h = ", 2.0^-8, " … ", 2.0^-11, "), growth ", round.(cnt[2:end] ./ cnt[1:end-1]; digits=2),
@@ -194,7 +194,7 @@ function dcurves()
             maximum(e), maximum(e) / tol, count(>(tol), e), maximum(er), maximum(er) / tol, count(!isfinite, η), string(extrema(MDBM.getcubelevel(m))), string(length.(pl)))
     end
     # per-parameter tolerance
-    m = MDBM.solve!(MDBM.MDBMProblem(Dfun, ax), 60; refinementratio=0.5, abstol=(2e-3, 2e-3, 5e-4), selection=:count, verbosity=0)
+    m = MDBM.solve!(MDBM.MDBMProblem(Dfun, ax), 60; refinementratio=0.5, abstol=(2e-3, 2e-3, 5e-4), selection=:count, verbosity=0, jumpcheck=0)
     println("dcurves with abstol = (2e-3, 2e-3, 5e-4): n-cubes ", length(m.ncubes), ", evaluations ", length(m.fcache))
     # with the frequency range starting at zero
     m0 = MDBM.solve!(MDBM.MDBMProblem(Dfun, (:δ => -1.0:0.5:5.0, :b => -1.5:0.5:1.5, :ω => 0.0:0.125:2.5)), 60; adaptivekw(1e-3)...)

@@ -89,13 +89,31 @@ f(\xi) \approx \bar f + \sum_d g_d\,\xi_d + \tfrac12 \sum_d \delta_d\,\xi_d^2 + 
 ```
 
 The method keeps the linear part, so the rest is the error of the fitted model. Divided by the length
-of the gradient (measured like `abstol`) it is an error of the position of the solution:
+of the gradient it is an error of the position of the solution:
 
 ```math
 E = \frac{1}{\lVert g\rVert}\Bigl(\tfrac12\sum_d |\delta_d| + \sum_{i<j}|t_{ij}|\Bigr),
 \qquad
 \Delta E_d = \frac{1}{\lVert g\rVert}\Bigl(\tfrac38 |\delta_d| + \tfrac12\sum_{j\neq d} |t_{dj}|\Bigr).
 ```
+
+**The norm of `g`.** `‖g‖` is the Euclidean length of the gradient with respect to the parameters,
+`‖g‖ = (Σ_d (g_d / h_d)²)^½`, where `h_d` is half the edge of the n-cube along axis `d`. `1/‖g‖` is then the
+Euclidean distance between two level sets of the linear model that differ by one in `f`, and `E` is a
+distance in the units of the parameters, the quantity that `abstol` limits. The other settings change the
+coordinates in which this length is taken:
+
+- `abstol = (tol₁, tol₂, …)`: the parameters are divided by their tolerances, `‖g‖ = (Σ_d (tol_d · g_d / h_d)²)^½`;
+- `errormetric = W` (a matrix): `‖g‖ = √(∇fᵀ W⁻¹ ∇f)`, so `E` is the length `√(ΔxᵀWΔx)` of the shortest displacement;
+- `errormetric` as a function: the displacement along the gradient is computed as above, and the function gives its size.
+
+With one equation the norm scales `E` and every `ΔE_d` by the same factor, so it does not change which
+axes are halved; it only changes how strict `abstol` is. In the max-norm, for example, the same displacement
+would be shorter by a factor between 1 and `√N`, depending on the direction of the gradient: the run would act
+as if `abstol` were up to `√N` times larger. To use such a measure, give it as an `errormetric` function,
+e.g. `(dx, x) -> maximum(abs, dx)`. With several equations `E` is the distance between the solution sets of the
+models, which takes the angles between the gradients into account. (`normp`, the p-norm of the test whether
+an n-cube is kept, is a different setting; see [`solve!`](@ref).)
 
 `ΔE_d` is what one halving of axis `d` removes, because it divides `δ_d` by 4 and `t_dj` by 2. The
 n-cube is halved along every axis with `ΔE_d ≥ directionratio · max ΔE`. No additional evaluation
@@ -171,8 +189,13 @@ weighted = MDBM.solve!(MDBM.MDBMProblem(f, grid), 80; abstol = 1e-4, refinementr
 (relative = length(relative.ncubes), weighted = length(weighted.ncubes), plain = length(adaptive.ncubes))
 ```
 
-With a matrix the closest points are computed in that metric. With a function the
-displacements are computed in the units of the parameters and the function gives their size.
+The metric only changes how the error indicator measures distances: the displacement between the
+solution sets of the parent's and the child's fitted models, and that of the parent's point from the
+child's set. With a matrix both are measured in that metric, and the displacement between the two solution
+sets is the shortest one in it. With a function the
+displacements are computed in the units of the parameters and the function gives their size. The point of
+an n-cube itself does not depend on the metric: it is always the point of the fitted solution set closest to
+the centre of the n-cube, in the local coordinates `ξ ∈ [-1, 1]ᴺ` of the n-cube (see [How it works](@ref)).
 For an axis whose ticks are not numbers (vectors, user types) the unit of that axis is one
 cell of the initial grid.
 
@@ -250,7 +273,8 @@ evaluations.
 
 The mesh can also follow a quantity stored as side data (a response amplitude, a frequency):
 `sidedatatol` splits the n-cubes over which that quantity varies by more than the given
-amount. See [Side data](@ref).
+amount. See [Side data](@ref), and the resonance band of the
+[Stability chart of a delayed oscillator](@ref).
 
 ## Uniform or adaptive?
 

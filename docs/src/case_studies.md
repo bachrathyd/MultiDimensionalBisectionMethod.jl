@@ -16,5 +16,8 @@ the pages are generated from them, and the test suite runs the same code and com
 | [Stirred tank reactor](case_studies/stirred_tank.md) | 3; 2 | fold and Hopf curves, one tolerance per parameter | closed form |
 | [Fermi surface](case_studies/fermi_surface.md) | 3; 1 | three periodic parameters, several levels from shared evaluations, changing topology | Euler characteristic |
 
+Side data that drives the mesh (`sidedatatol`) is shown in [Stability chart of a delayed oscillator](@ref)
+and in [Side data](@ref).
+
 To run one of them, start Julia in the folder of the repository with `julia --project=docs` and call
 `include("examples/case_studies/shimmy.jl")`; the figure is the variable `fig`.

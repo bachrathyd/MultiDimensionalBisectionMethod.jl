@@ -100,6 +100,39 @@ fig
 The bright band is the resonance of the forced response; the n-cubes (thin lines) are small
 along the stability boundary and large inside.
 
+## Refining where the amplitude changes
+
+The resonance peak is resolved only as finely as the large interior n-cubes allow. With
+`sidedatatol` an n-cube is also split where the side data varies by more than the given amount
+over its corners. The amplitude spans several decades, so its logarithm is compared
+(`sidedatametric = log10`): `sidedatatol = 0.1` splits an n-cube over which the amplitude
+changes by more than 26 %.
+
+```@example dl
+peak = MDBM.MDBMProblem(nothing, (:δ => -1.0:0.25:5.0, :b => -1.5:0.25:1.5);
+                          constraint = (gain_limit, stability),
+                          sidedata = (δ, b) -> amplitude(δ, b))
+MDBM.solve!(peak, 40; abstol = 2e-3, refinementratio = 0.5, selection = :count,
+            sidedatatol = 0.1, sidedatametric = log10, verbosity = 0)
+
+region2 = MDBM.reconstruct(peak)
+fig = Figure(size = (820, 420))
+ax = Axis(fig[1, 1]; xlabel = "δ [–]", ylabel = "b [–]")
+plt = MDBM.mdbmplot!(ax, region2; color = log10.(MDBM.interpolatesidedata(peak, region2)), colormap = :viridis)
+xs, ys = MDBM.cubeoutlines(peak)
+lines!(ax, xs, ys; color = (:white, 0.35), linewidth = 0.3)
+Colorbar(fig[1, 2], plt; label = "log₁₀ of the response amplitude [–]")
+fig
+```
+
+The n-cubes now concentrate around the resonance peak, and its largest value comes out about ten
+times higher than on the coarse mesh. The stability boundary is the same, and the
+amplitude is evaluated about 2.4 times as often:
+
+```@example dl
+(without = length(problem.sidecache), with_sidedatatol = length(peak.sidecache))
+```
+
 ## What it cost
 
 ```@example dl

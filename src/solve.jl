@@ -201,13 +201,13 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
         end
         logk = length(m.log)
         also = sidedatatol > 0 && m.sidedata !== nothing ? sideselection(m, sidedatatol, sidedatametric) : nothing
-        nsplit = refine!(m.core; directions=directions, refinementratio=refinementratio, abstol=abstol, selection=selection,
+        nsplit, children = split!(m.core; directions=directions, refinementratio=refinementratio, abstol=abstol, selection=selection,
             maxleveldiff=steplevel, globalleveldiff=globalleveldiff, also=also, jumpcheck=jumpcheck)
         if nsplit == 0
             verbosity >= 1 && (erase!(live); println("  no cube needs refinement; stopped before step $k"))
             break
         end
-        interpolate!(m, opt; kind=:refine)
+        interpolate!(m, opt, children, :refine)
         neighbourcheck === :every && checkneighbour!(m, opt; neighbourmode=neighbourmode, maxiteration=maxneighbouriteration, jumpcheck=jumpcheck)
         summarize!(m.core, logk)
         erase!(live)
@@ -302,8 +302,8 @@ defaultorder(::MDBMProblem{N,Nf}) where {N,Nf} = N == Nf && N >= 2 ? 0 : 1
 
 """
 Memory that the process needs after the next step, and how much of it is new, from the stored bytes and the growth
-per step of the number of n-cubes. Measured on curves, surfaces and fractal sets: the peak of the process is 2.3–3 times
-the stored bytes, and one step adds up to 4 times the growth of the stored bytes (temporary arrays, garbage).
+per step of the number of n-cubes. Measured on curves, surfaces and fractal sets: the peak of the process is 1.7–1.9 times
+the stored bytes. The rest is a margin: a step can grow more than the one before it, and the tables grow in jumps.
 """
 function memoryneed(bytes, growth)
     stored = bytes * max(growth, 1)
@@ -323,7 +323,7 @@ function memoryestimate(m::MDBMProblem)
     table(d::Dict) = length(d.slots) * (1 + elsize(d.keys) + elsize(d.vals))
     elsize(v) = isempty(v) ? 0 : sizeof(v) ÷ length(v)
     c = m.core
-    return table(c.fcache) + table(c.ccache) + table(m.sidecache) + table(c.ranges) + table(c.splits) + table(c.visited.dict) +
+    return table(c.fcache) + table(c.ccache) + table(m.sidecache) + treebytes(c.tree) +
            sizeof(c.ncubes) + sizeof(c.data) + sizeof(c.fitted)
 end
 

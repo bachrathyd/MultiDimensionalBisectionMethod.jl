@@ -196,7 +196,8 @@ end
             break
         end
     end
-    @test warned && 3 * MDBM.memoryestimate(stepwise) < 2e7
+    # the peak of the process is below twice the stored bytes; the last step can grow more than the one before it
+    @test warned && 2 * MDBM.memoryestimate(stepwise) < 2e7
 end
 
 @testset "isolated points: order 0 by default" begin
@@ -251,10 +252,10 @@ end
     @test length(MDBM.blocks(10)) == 1 && length(MDBM.blocks(0)) == 1
     # positions of the corners: taken over from the siblings or not, found on one thread or on several
     m = MDBM.solve!(MDBM.MDBMProblem((x, y, z) -> x^2 + 4y^2 + 9z^2 - 1, (-1:0.5:1.5, -1:0.5:1.5, -1:0.5:1.5)); abstol=1e-3, verbosity=0)
-    cubes, data = m.core.ncubes, m.core.data
+    cubes, nodes = m.core.ncubes, [d.node for d in m.core.data]
     for order in (eachindex(cubes), sortperm(cubes; by=hash))
         t = MDBM.GridTable{MDBM.PointKey{3},Int}()
-        pos = MDBM.cornerpositions(t, cubes[order], data[order], 0)
+        pos = MDBM.cornerpositions(t, m.core.tree, cubes[order], nodes[order], 0)
         @test length(t) == length(Set(MDBM.cornerkey(nc, b) for nc in cubes for b in 0:7)) && all(isassigned(t.keys, p) for p in pos)
         @test all(t.keys[pos[j]] == MDBM.cornerkey(cubes[order[((j-1)>>3)+1]], (j - 1) & 7) for j in eachindex(pos))
     end

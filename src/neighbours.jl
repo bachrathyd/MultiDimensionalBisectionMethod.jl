@@ -76,31 +76,26 @@ function checkneighbour!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, opt::FitOptions; nei
     core = m.core
     seeds = copy(core.fitted)
     if jumpcheck > 0 && Nf > 0
-        Threads.@threads for i in eachindex(seeds)
-            @inbounds seeds[i] && isjump(core, i, jumpcheck) && (seeds[i] = false)
-        end
+        threaded(i -> (@inbounds seeds[i] && isjump(core, i, jumpcheck) && (seeds[i] = false)), length(seeds), PARALLELCUBES)
     end
-    idx = findall(seeds)
-    front, frontdata = view(core.ncubes, idx), view(core.data, idx)
+    front = findall(seeds)
     # n-cubes that wait for their evaluation: one that is reached by the search is evaluated here
-    waiting = Dict{NCube{N},Int}()
+    waiting = Dict{Int32,Int}()
     all(core.fitted) || for i in eachindex(core.fitted)
-        core.fitted[i] || (waiting[core.ncubes[i]] = i)
+        core.fitted[i] || (waiting[core.data[i].node] = i)
     end
     taken = Int[]
-    active = Set{NCube{N}}()
+    active = falses(0)
     added = 0
     it = 0
     while !isempty(front) && (maxiteration == 0 || it < maxiteration)
         it += 1
-        cands, parents = neighbourcandidates(core, front, frontdata, active, waiting, taken, neighbourmode, opt.directional)
-        isempty(cands) && break
-        outc, outd = stage!(m, cands, parents, opt, :neighbour)
-        appendcubes!(core, outc, outd)
-        isempty(active) || union!(active, outc)
-        added += length(outc)
-        idx = collect(length(core.ncubes)-length(outc)+1:length(core.ncubes))          # the n-cubes just added
-        front, frontdata = view(core.ncubes, idx), view(core.data, idx)
+        c = neighbourcandidates(core, front, active, waiting, taken, neighbourmode, opt.directional)
+        isempty(c) && break
+        accepted = stage!(m, c, opt, :neighbour)
+        isempty(active) || activate!(active, core.tree, view(core.data, accepted))
+        added += length(accepted)
+        front = collect(accepted)
     end
     if !isempty(taken)
         sort!(taken)
@@ -121,59 +116,81 @@ end
 end
 
 """
-Parts of the neighbours of the cubes in `front` that were not examined yet, and their data before
-the fit. `active` (the set of the current n-cubes) is filled when it is needed for the first time.
+Parts of the neighbours of the n-cubes `front` (their numbers) that were not examined yet, with what they need for
+the fit. `active` (one flag per node of the tree: a current n-cube) is filled when it is needed for the first time.
 """
-function neighbourcandidates(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, front::AbstractVector{NCube{N}}, frontdata::AbstractVector{CubeData{N,Nfc,FT,NL}},
-    active::Set{NCube{N}}, waiting::Dict{NCube{N},Int}, taken::Vector{Int}, mode::Symbol, directional::Bool) where {N,Nf,Nc,Nfc,NL,FT}
-    cands = NCube{N}[]
-    parents = CubeData{N,Nfc,FT,NL}[]
-    seen = Set{NCube{N}}()
-    found = NCube{N}[]
-    blank = blankdata(core)
-    function consider(i, off)
-        nc = front[i]
-        nb = shifted(core, nc, off)
-        (nb === nothing || nb in core.visited || nb in seen) && return
+function neighbourcandidates(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, front::Vector{Int}, active::BitVector, waiting::Dict{Int32,Int},
+    taken::Vector{Int}, mode::Symbol, directional::Bool) where {N,Nf,Nc,Nfc,NL,FT}
+    c = Candidates{N,Nfc,FT,NL}()
+    tree = core.tree
+    found = Tuple{Int,NCube{N}}[]
+    unknown = SMatrix{N,Nfc,FT,NL}(ntuple(_ -> FT(Inf), Val(NL)))
+    function add(n, cube, inherits, dd)
+        setstate!(tree, n, WAITING)
+        push!(c.cubes, cube)
+        push!(c.nodes, n)
+        push!(c.inherits, inherits)
+        push!(c.dd, dd)
+        return
+    end
+    # `nb`: the n-cube `i` shifted by `off`; `n`, `a`: the smallest one of the tree that contains it
+    @inline function examine(i, off, nb, n, a)
+        a == nb && tree.nodes[n].state != 0 && return     # examined, or on the list already
+        dt = core.data[i]
         # the leaves of the tree that touch the cube inside the shifted cube
         s = cubesize(nb)
         lo = ntuple(d -> off[d] < 0 ? nb.corner[d] + s[d] - 1 : nb.corner[d], Val(N))
         hi = ntuple(d -> off[d] > 0 ? nb.corner[d] + 1 : nb.corner[d] + s[d], Val(N))
-        for leaf in leavesin!(empty!(found), core.splits, rootcube(nb.corner), lo, hi)
-            leaf in seen && continue
-            if !isempty(waiting) && (w = pop!(waiting, leaf, 0)) != 0
+        for (n, leaf) in leavesin!(empty!(found), tree, n, a, lo, hi)
+            state = tree.nodes[n].state
+            state & WAITING != 0 && continue
+            if !isempty(waiting) && (w = pop!(waiting, n % Int32, 0)) != 0
                 push!(taken, w)
-                push!(seen, leaf)
-                push!(cands, leaf)
-                push!(parents, core.data[w])
+                add(n, leaf, core.data[w].inherits, core.data[w].dd)
                 continue
             end
             target = NCube{N}(ntuple(d -> max(leaf.corner[d], nb.corner[d]), Val(N)), ntuple(d -> max(leaf.level[d], nb.level[d]), Val(N)))
-            if leaf in core.visited
+            if state & EXAMINED != 0
                 target == leaf && continue                # examined: a current n-cube or a rejected one
-                isempty(active) && union!(active, @view core.ncubes[core.fitted])
-                leaf in active && continue                # the neighbour is a larger current n-cube
+                isempty(active) && activate!(active, tree, @view core.data[core.fitted])
+                n <= length(active) && active[n] && continue    # the neighbour is a larger current n-cube
             end
-            origin = target == leaf ? originof(core.splits, leaf) : carve!(core.splits, leaf, target, originof(core.splits, leaf))
-            push!(seen, target)
-            push!(cands, target)
-            dd = directional ? frontdata[i].dd : blank.dd
-            push!(parents, CubeData{N,Nfc,FT,NL}(blank.p, blank.fbar, blank.g, blank.active, blank.parent, blank.pfbar, blank.pg, blank.perr,
-                blank.err, blank.rng, blank.trng, dd, blank.axes, origin, UInt32(0)))
+            target == leaf || (n = carve!(tree, n, leaf, target))
+            add(n, target, false, directional ? dt.dd : unknown)
         end
+        return
+    end
+    function consider(i, off)
+        nb = shifted(core, core.ncubes[i], off)
+        nb === nothing || examine(i, off, nb, locate(tree, nb, Int(core.data[i].node), core.ncubes[i])...)
+        return
+    end
+    function considerface(i, d, upper)
+        nc, n = core.ncubes[i], Int(core.data[i].node)
+        off = ntuple(k -> k == d ? (upper ? 1 : -1) : 0, Val(N))
+        nb = shifted(core, nc, off)
+        nb === nothing || examine(i, off, nb, locateface(tree, nb, n, nc, d, upper)...)
         return
     end
     if mode === :all
         offsets = [Tuple(I) .- 2 for I in CartesianIndices(ntuple(_ -> 3, Val(N))) if any(!=(2), Tuple(I))]
-        for i in eachindex(front), off in offsets
+        for i in front, off in offsets
             consider(i, off)
         end
     else
         # bit 2(d-1) + upper: the neighbour on that side is examined
-        for i in eachindex(front), d in 1:N, upper in (false, true)
-            mode === :facing || (frontdata[i].sides >> (2 * (d - 1) + upper)) & 0x1 == 0x1 || continue
-            consider(i, ntuple(k -> k == d ? (upper ? 1 : -1) : 0, Val(N)))
+        for i in front, d in 1:N, upper in (false, true)
+            mode === :facing || (core.data[i].sides >> (2 * (d - 1) + upper)) & 0x1 == 0x1 || continue
+            considerface(i, d, upper)
         end
     end
-    return cands, parents
+    return c
+end
+
+function activate!(active::BitVector, tree::CubeTree, data)
+    n = length(active)
+    resize!(active, length(tree.nodes))
+    active[n+1:end] .= false
+    foreach(d -> active[d.node] = true, data)
+    return active
 end

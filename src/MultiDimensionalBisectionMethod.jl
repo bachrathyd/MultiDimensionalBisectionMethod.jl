@@ -23,8 +23,8 @@ export MDBMProblem, GridAxis, NCube,
 
 include("grid.jl")
 include("table.jl")
-include("problem.jl")
 include("tree.jl")
+include("problem.jl")
 include("parallel.jl")
 include("stage.jl")
 include("refine.jl")

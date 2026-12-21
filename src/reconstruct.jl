@@ -211,7 +211,7 @@ function facepart(core::MDBMCore{N}, F::Face{N}, x::NTuple{N,Int64}) where {N}
             inside &= 0 <= c < span
             y = Base.setindex(y, c, d)
         end
-        inside && (lev = max.(lev, leafat(core.splits, y).level))
+        inside && (lev = max.(lev, leafat(core.tree, y)[2].level))
     end
     lev = ntuple(d -> isfree(F, d) ? lev[d] : Int8(0), Val(N))
     return Face{N}(ntuple(d -> isfree(F, d) ? (x[d] >> (MAXLEVEL - lev[d])) << (MAXLEVEL - lev[d]) : x[d], Val(N)), lev, F.free)
@@ -224,10 +224,11 @@ function hasfinerneighbour(core::MDBMCore{N}, nc::NCube{N}) where {N}
         all(==(0), off) && continue
         nb = shifted(core, nc, off)
         nb === nothing && continue
-        haskey(core.splits, nb) && return true
-        nb in core.visited && continue                       # a leaf of the same shape
+        n, a = locate(core.tree, nb)
+        core.tree.nodes[n].child == 0 && continue            # inside a leaf of the same shape or a larger one
+        a == nb && return true
         # any leaf inside `nb` that is finer, or one that contains it: the first one tells which
-        all(leafat(core.splits, nb.corner).level .<= nc.level) || return true
+        all(leafat(core.tree, nb.corner)[2].level .<= nc.level) || return true
     end
     return false
 end

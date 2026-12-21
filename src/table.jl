@@ -75,7 +75,7 @@ end
     push!(t.vals, v)
     n = length(t.keys)
     @inbounds t.slots[s] = n
-    2n > length(t.slots) && reslot!(t, 2 * length(t.slots))
+    2n > length(t.slots) && reslot!(t, (length(t.slots) < 2^16 ? 4 : 2) * length(t.slots))
     return n
 end
 "Remove the entries after the first `n`."

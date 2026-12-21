@@ -83,6 +83,22 @@ end
     return max(0.5, (isfinite(opt.normp) ? N^(1 / opt.normp) : 1.0) * (sqrt(N) + 1) / 2 - 1 + 1e-9)
 end
 
+"The test `norm(ξ, normp) < 1 + tol` for the points of an n-cube; the bounds by the max-norm decide most cases without powers."
+struct AcceptanceTest
+    limit::Float64
+    normp::Float64
+    "accepted if the max-norm is below this"
+    surely::Float64
+end
+AcceptanceTest(opt::FitOptions, ::Val{N}) where {N} =
+    (r = 1 + acceptancetolerance(opt, Val(N)); AcceptanceTest(r, opt.normp, opt.normp >= 1 ? r * N^(-1 / opt.normp) * (1 - 1e-9) : -Inf))
+@inline function (a::AcceptanceTest)(ξ::SVector)
+    m = maximum(abs, ξ)
+    m < a.surely && return true
+    (a.normp >= 1 && m >= a.limit) && return false
+    return norm(ξ, a.normp) < a.limit
+end
+
 # Distance between the solution sets of two linear models whose equations differ by at most Δ_j
 # over the n-cube. For one equation it is Δ/‖g‖. For several equations the displacement that
 # changes equation j by ±Δ_j is Ĝ(ĜᵀĜ)⁻¹(±Δ̂), which is larger than the single distances when the
@@ -166,21 +182,19 @@ end
 """
 Positions of the corners of the n-cubes in the table `t` (`2^N` per n-cube, in the order of `cornerkey`). A corner that is
 not in the table is added with the value `v` if `add`, else it gets 0. The children of one n-cube follow each other
-in the order of `splitinto!`: a corner that belongs also to a sibling before it is taken over from there.
+in the order of `split!`: a corner that belongs also to a sibling before it is taken over from there.
 """
-function cornerpositions!(pos::Vector{Int32}, t::GridTable{PointKey{N}}, cubes::Vector{NCube{N}}, parents::Vector{<:CubeData}, v, add::Bool, block) where {N}
+function cornerpositions!(pos::Vector{Int32}, t::GridTable{PointKey{N}}, tree::CubeTree{N}, cubes::Vector{NCube{N}}, nodes::Vector{Int32}, v, add::Bool, block) where {N}
     nco = 1 << N
     @inbounds for i in block
         nc = cubes[i]
         o = (i - 1) << N
         # the sibling next to it on the lower side of every halved axis (0: this is the lower one, or it is not there)
-        origin = parents[i].origin
+        halved = origin(tree, nodes[i])
         sib = ntuple(Val(N)) do d
-            hasaxis(origin, d) || return 0
-            s = UNIT >> nc.level[d]
-            nc.corner[d] & s == 0 && return 0
-            k = i - (1 << count_ones(origin >> d))
-            (k >= first(block) && cubes[k] == NCube{N}(Base.setindex(nc.corner, nc.corner[d] - s, d), nc.level)) ? k : 0
+            (hasaxis(halved, d) && nc.corner[d] & (UNIT >> nc.level[d]) != 0) || return 0
+            k = i - (1 << count_ones(halved >> d))
+            (k >= first(block) && nodes[k] == nodes[i] - (i - k)) ? k : 0
         end
         for b in 0:nco-1
             q = Int32(0)
@@ -200,10 +214,10 @@ function cornerpositions!(pos::Vector{Int32}, t::GridTable{PointKey{N}}, cubes::
 end
 
 "The same for all n-cubes; the corners that are not in the table are added with the value `v`, after the entries that are there."
-function cornerpositions(t::GridTable{PointKey{N}}, cubes::Vector{NCube{N}}, parents::Vector{<:CubeData}, v) where {N}
+function cornerpositions(t::GridTable{PointKey{N}}, tree::CubeTree{N}, cubes::Vector{NCube{N}}, nodes::Vector{Int32}, v) where {N}
     pos = Vector{Int32}(undef, length(cubes) << N)
-    length(blocks(length(cubes))) == 1 && return cornerpositions!(pos, t, cubes, parents, v, true, 1:length(cubes))
-    overblocks(block -> cornerpositions!(pos, t, cubes, parents, v, false, block), length(cubes))      # search on several threads
+    length(blocks(length(cubes))) == 1 && return cornerpositions!(pos, t, tree, cubes, nodes, v, true, 1:length(cubes))
+    overblocks(block -> cornerpositions!(pos, t, tree, cubes, nodes, v, false, block), length(cubes))      # search on several threads
     @inbounds for j in eachindex(pos)                                                                  # add on one
         pos[j] == 0 && (pos[j] = position!(t, cornerkey(cubes[((j-1)>>N)+1], (j - 1) & ((1 << N) - 1)), v))
     end
@@ -227,9 +241,9 @@ nanvalue(::GridTable{K,SVector{M,FT}}) where {K,M,FT} = SVector{M,FT}(ntuple(_ -
 Positions of the corners of the n-cubes among the stored values of `f` (see `cornerpositions!`), after the evaluation
 at the missing ones, and the number of evaluations.
 """
-function evaluate_f!(m::MDBMProblem{N}, cubes::Vector{NCube{N}}, parents::Vector{<:CubeData}) where {N}
+function evaluate_f!(m::MDBMProblem{N}, cubes::Vector{NCube{N}}, nodes::Vector{Int32}) where {N}
     n = length(m.fcache)
-    pos = cornerpositions(m.fcache, cubes, parents, nanvalue(m.fcache))
+    pos = cornerpositions(m.fcache, m.core.tree, cubes, nodes, nanvalue(m.fcache))
     return pos, evaluatenew!(m, n)
 end
 "Evaluate `f` at the points of the table after the first `n`; returns their number."
@@ -243,13 +257,9 @@ function evaluatenew!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, new::UnitRange{Int}) wh
     if m.fvec === nothing
         f = m.f
         core = m.core
-        errs = Vector{Any}(nothing, length(new))
         n0 = first(new) - 1
-        Threads.@threads for i in new
-            y = @inbounds guarded(f, coordinates(core, keys[i]), errs, i - n0)
-            @inbounds errs[i-n0] === nothing && (vals[i] = tosv(Val(Nf), FT, y))
-        end
-        recordfailures!(core, :f, view(keys, new), errs)
+        failures = evaluateall(f, (i, y) -> (@inbounds vals[n0+i] = tosv(Val(Nf), FT, y)), i -> coordinates(core, @inbounds keys[n0+i]), length(new))
+        recordfailures!(core, :f, i -> keys[n0+i], failures)
     else                                                  # one call with the points in the order of the grid
         order = sort(new; by=i -> @inbounds(keys[i]))
         raw = m.fvec([coordinates(m.core, keys[i]) for i in order])
@@ -261,24 +271,11 @@ function evaluatenew!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, new::UnitRange{Int}) wh
     return
 end
 
-# An error thrown by the user's function (e.g. `sin(Inf)`) is stored as NaN, like an undefined
-# value, instead of stopping the solution; `solve!` warns about it.
-@inline function guarded(f, x, errs, i)
-    try
-        return f(x...)
-    catch e
-        e isa InterruptException && rethrow()
-        errs[i] = e
-        return nothing
-    end
-end
-
-function recordfailures!(core::MDBMCore, name::Symbol, keys, errs)
-    for i in eachindex(errs)
-        errs[i] === nothing && continue
-        core.failures[] += 1
-        isempty(core.firstfailure) && push!(core.firstfailure, (name, coordinates(core, keys[i]), errs[i]))
-    end
+function recordfailures!(core::MDBMCore, name::Symbol, key, failures)
+    core.failures[] += length(failures)
+    (isempty(failures) || !isempty(core.firstfailure)) && return
+    i, e = failures[1]
+    push!(core.firstfailure, (name, coordinates(core, key(i)), e))
     return
 end
 
@@ -292,15 +289,10 @@ function evaluate_c!(core::MDBMCore, c::C, rng::UnitRange{Int}, pos::Vector{Int3
     need = unique!(sort!([p for p in pos if p <= n && isnan(vals[p][j])]))
     append!(need, n+1:length(vals))
     isempty(need) && return 0
-    errs = Vector{Any}(nothing, length(need))
     filltable(core.ccache, n) do
-        Threads.@threads for q in eachindex(need)
-            i = need[q]
-            y = guarded(c, coordinates(core, points[i]), errs, q)
-            errs[q] === nothing && (vals[i] = setcomponents(vals[i], rng, y))
-        end
+        failures = evaluateall(c, (q, y) -> (vals[need[q]] = setcomponents(vals[need[q]], rng, y)), q -> coordinates(core, points[need[q]]), length(need))
+        recordfailures!(core, :c, q -> points[need[q]], failures)
     end
-    recordfailures!(core, :c, view(points, need), errs)
     return length(need)
 end
 @inline setcomponents(v::SVector, rng::UnitRange{Int}, y::Number) = setindex(v, toreal(eltype(v), y), first(rng))
@@ -313,7 +305,7 @@ end
     return v
 end
 
-function evaluate_side!(m::MDBMProblem{N}, cubes::Vector{NCube{N}}) where {N}
+function evaluate_side!(m::MDBMProblem{N}, cubes::AbstractVector{NCube{N}}) where {N}
     core = m.core
     need = Set{PointKey{N}}()
     for nc in cubes, b in 0:(1<<N)-1
@@ -324,9 +316,7 @@ function evaluate_side!(m::MDBMProblem{N}, cubes::Vector{NCube{N}}) where {N}
     isempty(keys) && return 0
     vals = Vector{valtype(m.sidecache)}(undef, length(keys))
     s = m.sidedata
-    Threads.@threads for i in eachindex(keys)
-        @inbounds vals[i] = s(coordinates(core, keys[i])...)
-    end
+    threaded(i -> (@inbounds vals[i] = s(coordinates(core, keys[i])...)), length(keys))
     for i in eachindex(keys)
         m.sidecache[keys[i]] = vals[i]
     end
@@ -481,13 +471,63 @@ end
     SMatrix{N,M,FT,NL}(ntuple(i -> mask[(i-1)÷N+1] ? G[i] : zero(FT), Val(NL)))
 
 """
-Fit the cube: returns `(accepted, CubeData)`.
-All corner values must already be in the caches.
+What an n-cube starts from: the point and the linear model of the n-cube that was split, in the local coordinate ξ of this
+one (NaN: there is none), its error indicator, and its second differences.
 """
-fitcube(m::MDBMCore, nc::NCube, seed::CubeData, opt::FitOptions) = fitcube(m, nc, seed, opt, cornervalues(m, nc), (d, b) -> nothing)
-function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,Nfc,FT,NL}, opt::FitOptions, vals::Tuple, far::F) where {N,Nf,Nc,Nfc,NL,FT,F}
+struct Seed{N,Nfc,FT,NL}
+    parent::SVector{N,FT}
+    pfbar::SVector{Nfc,FT}
+    pg::SMatrix{N,Nfc,FT,NL}
+    perr::FT
+    dd::SMatrix{N,Nfc,FT,NL}
+    "axes whose halving created the n-cube (bit mask; 0: initial grid)"
+    origin::UInt16
+    node::Int32
+    inherits::Bool
+end
+"Without a model; `dd`: the second differences of the n-cube from which it was reached (Inf: not known)."
+@inline Seed{N,Nfc,FT,NL}(t::CubeTree, n::Integer, inherits::Bool, dd) where {N,Nfc,FT,NL} =
+    Seed{N,Nfc,FT,NL}(SVector{N,FT}(ntuple(_ -> FT(NaN), Val(N))), SVector{Nfc,FT}(ntuple(_ -> FT(NaN), Val(Nfc))), zero(SMatrix{N,Nfc,FT,NL}),
+        FT(NaN), dd, origin(t, n), n, inherits)
+"From the record of the n-cube that was split: ξ_parent = (ξ_child ∓ 1)/2 along a halved axis."
+@inline function seedof(t::CubeTree{N,Nfc,FT,NL}, nc::NCube{N}, n::Integer) where {N,Nfc,FT,NL}
+    p = @inbounds t.nodes[n].parent
+    r = p == 0 ? Int32(0) : @inbounds t.nodes[p].record
+    r == 0 && return Seed{N,Nfc,FT,NL}(t, n, true, SMatrix{N,Nfc,FT,NL}(ntuple(_ -> FT(Inf), Val(NL))))
+    mask = @inbounds t.nodes[p].axes
+    s = @inbounds t.records[r]
+    sgn = SVector{N,FT}(ntuple(d -> !hasaxis(mask, d) ? zero(FT) : nc.corner[d] & (UNIT >> nc.level[d]) != 0 ? one(FT) : -one(FT), Val(N)))
+    g = SMatrix{N,Nfc,FT,NL}(ntuple(i -> hasaxis(mask, (i - 1) % N + 1) ? s.g[i] / 2 : s.g[i], Val(NL)))
+    ξ = SVector{N,FT}(ntuple(d -> hasaxis(mask, d) ? 2 * s.p[d] - sgn[d] : s.p[d], Val(N)))
+    return Seed{N,Nfc,FT,NL}(ξ, s.fbar + g' * sgn, g, s.err, s.dd, mask, n, true)
+end
+
+"""
+N-cubes that wait for their evaluation and fit. The children of the n-cubes that were split start from the model in the tree
+(`seedof`). `inherits` and `dd` are empty if there are no others; else `inherits[i] = false` marks an n-cube found by the
+neighbour check, with the second differences `dd[i]` of the one from which it was reached.
+"""
+struct Candidates{N,Nfc,FT,NL}
+    cubes::Vector{NCube{N}}
+    nodes::Vector{Int32}
+    inherits::Vector{Bool}
+    dd::Vector{SMatrix{N,Nfc,FT,NL}}
+end
+Candidates{N,Nfc,FT,NL}() where {N,Nfc,FT,NL} = Candidates{N,Nfc,FT,NL}(NCube{N}[], Int32[], Bool[], SMatrix{N,Nfc,FT,NL}[])
+Base.length(c::Candidates) = length(c.cubes)
+Base.isempty(c::Candidates) = isempty(c.cubes)
+Base.getindex(c::T, keep::AbstractVector) where {T<:Candidates} =
+    T(c.cubes[keep], c.nodes[keep], isempty(c.inherits) ? c.inherits : c.inherits[keep], isempty(c.dd) ? c.dd : c.dd[keep])
+@inline seedof(t::CubeTree{N,Nfc,FT,NL}, c::Candidates, i::Int) where {N,Nfc,FT,NL} = @inbounds (isempty(c.inherits) || c.inherits[i]) ?
+    seedof(t, c.cubes[i], c.nodes[i]) : Seed{N,Nfc,FT,NL}(t, c.nodes[i], false, c.dd[i])
+
+"""
+Fit the cube: returns its `CubeData`, or `nothing` if it is rejected. `vals`: the corner values; `far(d, b)`: the value
+next to the corner `b` on the other side of the sibling along the axis `d`, or `nothing`.
+"""
+fitcube(m::MDBMCore, nc::NCube, seed::Seed, opt::FitOptions) = fitcube(m, nc, seed, opt, AcceptanceTest(opt, Val(length(nc.level))), cornervalues(m, nc), (d, b) -> nothing)
+function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::Seed{N,Nfc,FT,NL}, opt::FitOptions, inside::AcceptanceTest, vals::Tuple, far::F) where {N,Nf,Nc,Nfc,NL,FT,F}
     fbar, ss, G, anypos, anyneg, rng, trng = cornerstats(m, vals)
-    blank = seed
     parent = seed.parent
 
     signok = true
@@ -495,7 +535,7 @@ function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,
         signok &= anypos[j] & anyneg[j]
     end
     for j in Nf+1:Nfc
-        anypos[j] || return false, blank
+        anypos[j] || return nothing
     end
 
     # equations that are identically zero in the linear model put no condition on ξ
@@ -503,7 +543,6 @@ function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,
     # constraints whose sign changes in the n-cube: its boundary passes through
     mixed = SVector{Nfc,Bool}(ntuple(j -> j > Nf && anyneg[j], Val(Nfc)))
 
-    tol = acceptancetolerance(opt, Val(N))
     # The point of the n-cube: the closest point to its centre on the fitted solution set that
     # satisfies every constraint. A constraint is pinned (becomes an equation) only where needed.
     ok, ξ, Ghat, A, mask = closestfeasible(G, fbar, eqmask, Val(Nf))
@@ -529,7 +568,7 @@ function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,
             n2 += 1
         end
         ok2, ξ2, Ghat2, A2, _ = minnormpoint(G, fbar, m2)
-        if ok2 && norm(ξ2, opt.normp) < 1 + tol && modelfeasible(G, fbar, ξ2, Val(Nf))
+        if ok2 && inside(ξ2) && modelfeasible(G, fbar, ξ2, Val(Nf))
             ok, ξ, Ghat, A, mask = ok2, ξ2, Ghat2, A2, m2
         elseif n2 > count(eqmask) + 1
             # several boundaries whose common point is not acceptable: the nearest one alone
@@ -537,7 +576,7 @@ function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,
                 (m2[j] && !eqmask[j]) || continue
                 m1 = setindex(eqmask, true, j)
                 ok1, ξ1, Ghat1, A1, _ = minnormpoint(G, fbar, m1)
-                if ok1 && norm(ξ1, opt.normp) < 1 + tol && modelfeasible(G, fbar, ξ1, Val(Nf))
+                if ok1 && inside(ξ1) && modelfeasible(G, fbar, ξ1, Val(Nf))
                     ok, ξ, Ghat, A, mask = ok1, ξ1, Ghat1, A1, m1
                     break
                 end
@@ -549,16 +588,16 @@ function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,
     nactive = count(errmask)
 
     if opt.interpolationorder == 0
-        signok || return false, blank
+        signok || return nothing
         # midpoint of the n-cube, moved to the closest point that satisfies the constraints
         ok0, ξ0, _, _, mask0 = closestfeasible(G, fbar, zero(SVector{Nfc,Bool}), Val(Nf))
-        ok0 || return false, blank
-        norm(ξ0, opt.normp) < 1 + tol || return false, blank
-        ok || return true, CubeData{N,Nfc,FT,NL}(ξ0, fbar, G, mask0, parent, seed.pfbar, seed.pg, seed.perr, FT(NaN), rng, trng, seed.dd, allaxes(Val(N)), seed.origin, sidemask(m, vals))
+        ok0 || return nothing
+        inside(ξ0) || return nothing
+        ok || return CubeData{N,Nfc,FT,NL}(ξ0, fbar, G, mask0, FT(NaN), rng, trng, seed.dd, allaxes(Val(N)), sidemask(m, vals), seed.node, seed.inherits)
     else
-        ok || return false, blank
-        norm(ξ, opt.normp) < 1 + tol || return false, blank
-        (!opt.requiresignchange || signok) || return false, blank
+        ok || return nothing
+        inside(ξ) || return nothing
+        (!opt.requiresignchange || signok) || return nothing
     end
 
     half = halfsize(m, nc)
@@ -592,7 +631,7 @@ function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,
     # interior of the feasible region of a constraint-only problem): there is nothing to refine
     nactive == 0 && (err = zero(FT))
     p = opt.interpolationorder == 0 ? closestfeasible(G, fbar, zero(SVector{Nfc,Bool}), Val(Nf))[2] : ξ
-    return true, CubeData{N,Nfc,FT,NL}(p, fbar, G, mask, parent, seed.pfbar, seed.pg, seed.perr, err, rng, trng, dd, best[2], seed.origin, sidemask(m, vals))
+    return CubeData{N,Nfc,FT,NL}(p, fbar, G, mask, err, rng, trng, dd, best[2], sidemask(m, vals), seed.node, seed.inherits)
 end
 
 """
@@ -601,7 +640,7 @@ of the n-cube. Along an axis that was just halved it is measured over the parent
 the one next to it) and divided by 4, the reduction of a smooth function; along the other axes
 that of the parent is kept. `keep` is the part of the parent's value below which it never falls.
 """
-@inline function seconddifferences(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,Nfc,FT,NL}, keep::FT, vals, farvalue::F) where {N,Nf,Nc,Nfc,NL,FT,F}
+@inline function seconddifferences(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::Seed{N,Nfc,FT,NL}, keep::FT, vals, farvalue::F) where {N,Nf,Nc,Nfc,NL,FT,F}
     (seed.origin == 0 || isnan(seed.pfbar[1])) && return griddifferences(m, nc, seed, vals)
     dd = MMatrix{N,Nfc,FT,NL}(seed.dd)
     for d in 1:N
@@ -631,7 +670,7 @@ that of the parent is kept. `keep` is the part of the parent's value below which
 end
 # The same for an n-cube without a fitted parent, over the n-cube and the next one on either side, as far as
 # they were evaluated. An n-cube found by the neighbour check starts with the values of the n-cube next to it.
-function griddifferences(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,Nfc,FT,NL}, vals) where {N,Nf,Nc,Nfc,NL,FT}
+function griddifferences(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::Seed{N,Nfc,FT,NL}, vals) where {N,Nf,Nc,Nfc,NL,FT}
     dd = MMatrix{N,Nfc,FT,NL}(seed.dd)
     for d in 1:N
         s = UNIT >> nc.level[d]
@@ -755,12 +794,11 @@ One stage of the method for the candidate cubes: evaluate the missing constraint
 as one batch, drop the infeasible cubes, evaluate the missing function values as one
 batch, fit and select. Returns the accepted cubes and their data.
 """
-function stage!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, parents::Vector{CubeData{N,Nfc,FT,NL}},
-    opt::FitOptions, kind::Symbol) where {N,Nf,Nc,Nfc,NL,FT}
+function stage!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, c::Candidates{N,Nfc,FT,NL}, opt::FitOptions, kind::Symbol) where {N,Nf,Nc,Nfc,NL,FT}
     t0 = time_ns()
     core = m.core
-    ncand = length(cands)
-    union!(core.visited, cands)
+    ncand = length(c)
+    foreach(n -> setstate!(core.tree, n, EXAMINED), c.nodes)
     newc = 0
     newf = 0
     # constraint functions in the given order: each is evaluated only in the cubes that are
@@ -768,16 +806,18 @@ function stage!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, pare
     cpos = fpos = Int32[]
     for g in eachindex(m.c)
         n = length(core.ccache)
-        g == 1 && (cpos = cornerpositions(core.ccache, cands, parents, nanvalue(core.ccache)))
+        g == 1 && (cpos = cornerpositions(core.ccache, core.tree, c.cubes, c.nodes, nanvalue(core.ccache)))
         newc += evaluate_c!(core, m.c[g], m.cgroups[g], cpos, n)
-        cands, parents, cpos = dropinfeasible(core, cands, parents, cpos, m.cgroups[g])
+        c, cpos = dropinfeasible(core, c, cpos, m.cgroups[g])
     end
     if Nf > 0
-        fpos, newf = evaluate_f!(m, cands, parents)
+        fpos, newf = evaluate_f!(m, c.cubes, c.nodes)
     end
-    outc, outd = fitstage(core, cands, parents, CornerPositions(fpos, cpos), opt)
-    if opt.interpolationorder == 2 && !isempty(outc)
-        halo = halokeys(core, outc)
+    n = length(core.ncubes)
+    fitstage!(core, c, CornerPositions(fpos, cpos), opt)
+    accepted = n+1:length(core.ncubes)
+    if opt.interpolationorder == 2 && !isempty(accepted)
+        halo = halokeys(core, view(core.ncubes, accepted))
         if Nf > 0
             n = length(core.fcache)
             foreach(k -> position!(core.fcache, k, nanvalue(core.fcache)), halo)
@@ -788,49 +828,59 @@ function stage!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, pare
         for g in eachindex(m.c)
             newc += evaluate_c!(core, m.c[g], m.cgroups[g], pos, g == 1 ? n : length(core.ccache))
         end
-        quadraticpoints!(core, outc, outd, opt)
+        quadraticpoints!(core, accepted, opt)
     end
-    m.sidedata === nothing || evaluate_side!(m, outc)
-    push!(core.log, StepLog(kind, ncand, length(outc), newf, newc, (time_ns() - t0) / 1e9))
-    return outc, outd
+    m.sidedata === nothing || evaluate_side!(m, view(core.ncubes, accepted))
+    push!(core.log, StepLog(kind, ncand, length(accepted), newf, newc, (time_ns() - t0) / 1e9))
+    return accepted
 end
 
-function dropinfeasible(core::MDBMCore{N}, cands::Vector{NCube{N}}, parents, pos::Vector{Int32}, rng::UnitRange{Int}) where {N}
-    keep = reduce(vcat, overblocks(b -> Bool[feasible(core, pos, i, rng) for i in b], length(cands)))
-    all(keep) && return cands, parents, pos
-    return cands[keep], parents[keep], vec(reshape(pos, 1 << N, :)[:, keep])
+function dropinfeasible(core::MDBMCore{N}, c::Candidates{N}, pos::Vector{Int32}, rng::UnitRange{Int}) where {N}
+    keep = reduce(vcat, overblocks(b -> Bool[feasible(core, pos, i, rng) for i in b], length(c)))
+    all(keep) && return c, pos
+    return c[keep], vec(reshape(pos, 1 << N, :)[:, keep])
 end
 
-function fitstage(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, parents::Vector{CubeData{N,Nfc,FT,NL}},
-    pos::CornerPositions, opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
+"Fit the candidates; the accepted ones are added to the n-cubes of `core`. `pos`: positions of their corner values."
+function fitstage!(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, c::Candidates{N,Nfc,FT,NL}, pos::CornerPositions, opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
     (opt.errormetric isa AbstractMatrix && size(opt.errorfactor) != (N, N)) &&
         throw(ArgumentError("errormetric: the matrix must be $N×$N, one row and column per parameter"))
-    parts = overblocks(length(cands)) do block
-        outc = NCube{N}[]
-        outd = CubeData{N,Nfc,FT,NL}[]
-        for i in block
-            nc = cands[i]
-            # value on the far side of the sibling along axis d, for the second differences
-            far = (d, b) -> begin
-                s = UNIT >> nc.level[d]
-                lower = nc.corner[d] & s == 0
-                off = 1 << count_ones(parents[i].origin >> d)
-                k = lower ? i + off : i - off
-                (1 <= k <= length(cands) && @inbounds(cands[k]) == NCube{N}(Base.setindex(nc.corner, nc.corner[d] + (lower ? s : -s), d), nc.level)) || return nothing
-                return cornervalue(core, pos, ((k - 1) << N) + (lower ? b | (1 << (d - 1)) : b) + 1)
-            end
-            ok, d = fitcube(core, nc, parents[i], opt, cornervalues(core, pos, i), far)
-            if ok
-                push!(outc, cands[i])
-                push!(outd, d)
-            end
+    if length(blocks(length(c))) == 1
+        fitcubes!(core.ncubes, core.data, core, c, pos, opt, 1:length(c))
+    else
+        parts = overblocks(b -> fitcubes!(NCube{N}[], CubeData{N,Nfc,FT,NL}[], core, c, pos, opt, b), length(c))
+        for (cubes, data) in parts
+            append!(core.ncubes, cubes)
+            append!(core.data, data)
         end
-        (outc, outd)
     end
-    length(parts) == 1 && return parts[1]
-    return reduce(vcat, first.(parts)), reduce(vcat, last.(parts))
+    n = length(core.fitted)
+    resize!(core.fitted, length(core.ncubes))
+    fill!(@view(core.fitted[n+1:end]), true)
+    return core
 end
-
+function fitcubes!(outc, outd, core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, c::Candidates{N,Nfc,FT,NL}, pos::CornerPositions, opt::FitOptions, block) where {N,Nf,Nc,Nfc,NL,FT}
+    nodes = c.nodes
+    inside = AcceptanceTest(opt, Val(N))
+    for i in block
+        nc = c.cubes[i]
+        seed = seedof(core.tree, c, i)
+        # value on the far side of the sibling along axis d, for the second differences
+        far = (d, b) -> begin
+            lower = nc.corner[d] & (UNIT >> nc.level[d]) == 0
+            off = 1 << count_ones(seed.origin >> d)
+            k = lower ? i + off : i - off
+            (1 <= k <= length(nodes) && @inbounds(nodes[k]) == nodes[i] + (k - i)) || return nothing
+            return cornervalue(core, pos, ((k - 1) << N) + (lower ? b | (1 << (d - 1)) : b) + 1)
+        end
+        dt = fitcube(core, nc, seed, opt, inside, cornervalues(core, pos, i), far)
+        if dt !== nothing
+            push!(outc, nc)
+            push!(outd, dt)
+        end
+    end
+    return outc, outd
+end
 """
     interpolate!(mdbm; refit = false, kwargs...)
 
@@ -848,54 +898,45 @@ interpolate!(problem; refit = true, interpolationorder = 0)   # the same n-cubes
 function interpolate!(m::MDBMProblem; refit::Bool=false, kwargs...)
     interpolate!(m, fitoptions(; also=(:refit,), interpolationorder=defaultorder(m), kwargs...); refit=refit)
 end
-function interpolate!(m::MDBMProblem, opt::FitOptions; refit::Bool=false, kind::Symbol=:interpolate)
-    cands, parents = takeunfitted!(m.core, refit)
-    opt.predictive && ((cands, parents) = predictedchildren(m.core, cands, parents, opt))
-    isempty(cands) && return m
-    outc, outd = stage!(m, cands, parents, opt, kind)
-    appendcubes!(m.core, outc, outd)
+interpolate!(m::MDBMProblem, opt::FitOptions; refit::Bool=false, kind::Symbol=:interpolate) =
+    interpolate!(m, opt, takeunfitted!(m.core, refit), kind)
+function interpolate!(m::MDBMProblem, opt::FitOptions, c::Candidates, kind::Symbol)
+    opt.predictive && (c = predictedchildren(m.core, c, opt))
+    isempty(c) || stage!(m, c, opt, kind)
     return m
 end
-
 function takeunfitted!(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, refit::Bool) where {N,Nf,Nc,Nfc,NL,FT}
     refit && fill!(core.fitted, false)
-    n0 = something(findfirst(!, core.fitted), length(core.fitted) + 1)
-    if !any(@view core.fitted[n0:end])                       # the children of the last refinement are at the end
-        cands, parents = core.ncubes[n0:end], core.data[n0:end]
-        resize!(core.ncubes, n0 - 1)
-        resize!(core.data, n0 - 1)
-        resize!(core.fitted, n0 - 1)
-        return cands, parents
-    end
     idx = findall(!, core.fitted)
-    cands = core.ncubes[idx]
-    parents = core.data[idx]
+    data = view(core.data, idx)
+    mixed = !all(d -> d.inherits, data)
+    c = Candidates{N,Nfc,FT,NL}(core.ncubes[idx], [d.node for d in data], mixed ? [d.inherits for d in data] : Bool[],
+        mixed ? [d.dd for d in data] : SMatrix{N,Nfc,FT,NL}[])
     deleteat!(core.ncubes, idx)
     deleteat!(core.data, idx)
     deleteat!(core.fitted, idx)
-    return cands, parents
+    return c
 end
-
-function appendcubes!(core::MDBMCore, outc, outd)
-    append!(core.ncubes, outc)
-    append!(core.data, outd)
-    append!(core.fitted, fill(true, length(outc)))
+"Add the children of `split!` to the n-cubes; `interpolate!` fits them later."
+function appendunfitted!(core::MDBMCore, c::Candidates)
+    append!(core.ncubes, c.cubes)
+    append!(core.data, [blankdata(core, n) for n in c.nodes])
+    append!(core.fitted, fill(false, length(c)))
     return core
 end
 
 "Children whose parent's linear model predicts a solution within `1 + predictivetolerance` of the child's centre."
-function predictedchildren(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, seeds::Vector{CubeData{N,Nfc,FT,NL}},
-    opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
-    Nf == 0 && return cands, seeds
-    keep = trues(length(cands))
-    for i in eachindex(cands)
-        sd = seeds[i]
+function predictedchildren(core::MDBMCore{N,Nf}, c::Candidates{N}, opt::FitOptions) where {N,Nf}
+    Nf == 0 && return c
+    keep = trues(length(c))
+    for i in eachindex(keep)
+        sd = seedof(core.tree, c, i)
         all(isfinite, sd.pfbar) || continue                 # no parent: keep
         mask = equationmask(sd.pfbar, sd.pg, Val(Nf))
         ok, ξ, _, _ = minnormpoint(sd.pg, sd.pfbar, mask)
         keep[i] = !ok || norm(ξ, opt.normp) < 1 + opt.predictivetolerance
     end
-    return cands[keep], seeds[keep]
+    return c[keep]
 end
 
 # ---- order 2: quadratic fit on the n-cube and its halo --------------------------------------
@@ -917,7 +958,7 @@ end
 end
 
 "All stencil points of the n-cubes whose whole stencil lies in the range (sorted, unique)."
-function halokeys(core::MDBMCore{N}, cubes::Vector{NCube{N}}) where {N}
+function halokeys(core::MDBMCore{N}, cubes::AbstractVector{NCube{N}}) where {N}
     keys = Set{PointKey{N}}()
     idx = CartesianIndices(ntuple(_ -> -1:2, Val(N)))
     for nc in cubes
@@ -1008,9 +1049,9 @@ pinned constraints. The order-1 point is kept if the stencil is incomplete or no
 (across an initial tick at which the tick spacing changes), the iteration does
 not converge within half a half-size of the order-1 point, or the new point violates a constraint.
 """
-function quadraticpoints!(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, cubes::Vector{NCube{N}}, data::Vector{CubeData{N,Nfc,FT,NL}},
-    opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
-    for i in eachindex(cubes)
+function quadraticpoints!(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, idx::UnitRange{Int}, opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
+    cubes, data = core.ncubes, core.data
+    for i in idx
         dt = data[i]
         any(dt.active) || continue
         stenciluniform(core, cubes[i]) || continue
@@ -1030,7 +1071,7 @@ function quadraticpoints!(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, cubes::Vector{NCube
             end
         end
         (converged && modelfeasible(dt.g, dt.fbar, ξ, Val(Nf))) || continue
-        data[i] = CubeData{N,Nfc,FT,NL}(ξ, dt.fbar, dt.g, dt.active, dt.parent, dt.pfbar, dt.pg, dt.perr, dt.err, dt.rng, dt.trng, dt.dd, dt.axes, dt.origin, dt.sides)
+        data[i] = CubeData{N,Nfc,FT,NL}(ξ, dt.fbar, dt.g, dt.active, dt.err, dt.rng, dt.trng, dt.dd, dt.axes, dt.sides, dt.node, dt.inherits)
     end
     return data
 end

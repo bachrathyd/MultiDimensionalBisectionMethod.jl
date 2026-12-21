@@ -204,9 +204,7 @@ function jumpcubes(m::MDBMCore{N,Nf}; levels::Integer=4, shallow::Bool=false) wh
     levels >= 1 || throw(ArgumentError("levels must be positive"))
     out = zeros(Bool, length(m.ncubes))
     Nf == 0 && return out
-    Threads.@threads for i in eachindex(m.ncubes)
-        @inbounds out[i] = isjump(m, i, levels) || (shallow && growsrange(m, i))
-    end
+    threaded(i -> (@inbounds out[i] = isjump(m, i, levels) || (shallow && growsrange(m, i))), length(out), PARALLELCUBES)
     return out
 end
 

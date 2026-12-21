@@ -374,8 +374,9 @@ end
     for v in (one.ncubes, one.data, one.fitted)
         deleteat!(v, 2:length(v))
     end
-    empty!(one.visited)                                     # forget what has been examined
-    push!(one.visited, one.ncubes[1])
+    # forget what has been examined, except the way to the kept n-cube
+    foreach(n -> MDBM.setstate!(one.tree, n, 0x00), eachindex(one.tree.nodes))
+    MDBM.setstate!(one.tree, one.data[1].node, MDBM.EXAMINED)
     checkneighbour!(one; neighbourmode=:facing)             # the kept cube may have no face with a sign change
     @test Set(one.ncubes) == Set(full.ncubes)
 end
@@ -400,7 +401,7 @@ end
             lv = getcubelevel(m)
             @test maximum(lv) - minimum(lv) >= 2
             @test length(unique(m.ncubes)) == length(m.ncubes)
-            @test all(nc -> MDBM.leafat(m.core.splits, nc.corner) == nc, m.ncubes)      # no cube lies inside another one
+            @test all(nc -> MDBM.leafat(m.core.tree, nc.corner)[2] == nc, m.ncubes)      # no cube lies inside another one
             @test leveljump(m) <= 1                                        # 2:1 grading
             deg = zeros(Int, length(m.ncubes))
             for (a, b) in connect(m; mode=:touching)
@@ -515,7 +516,7 @@ end
 end
 
 @testset "directions: halving only the axes that need it" begin
-    disjoint(m) = all(nc -> MDBM.leafat(m.core.splits, nc.corner) == nc, m.ncubes) && allunique(m.ncubes)
+    disjoint(m) = all(nc -> MDBM.leafat(m.core.tree, nc.corner)[2] == nc, m.ncubes) && allunique(m.ncubes)
     shapes(m) = length(unique(nc.level .- minimum(nc.level) for nc in m.ncubes))
     # free ends of a curve or a surface that are not on the edge of the box
     function openends(m)
@@ -1046,12 +1047,12 @@ end
     m = MDBMProblem((x, y, z) -> (norm((x, y, z)) - 1.0, z - 0.3x), ax3; constraint=(x, y, z) -> x + 2)
     solve!(m, 2; verbosity=0)
     opt = MDBM.FitOptions()
-    nanp = MDBM.blankdata(m.core)
-    @test (@inferred MDBM.fitcube(m.core, m.ncubes[1], nanp, opt)) isa Tuple
+    seed = @inferred MDBM.seedof(m.core.tree, m.ncubes[1], m.data[1].node)
+    @test (@inferred Nothing MDBM.fitcube(m.core, m.ncubes[1], seed, opt)) isa MDBM.CubeData
     @test (@inferred MDBM.facesignchange(m.core, m.ncubes[1], 1, true)) isa Bool
     @test (@inferred getinterpolatedsolution(m, 1)) isa NTuple{3,Float64}
     # Julia 1.10 leaves a few hundred bytes per call (inference of the larger functions); 1.11 on: none
-    @test (@allocated MDBM.fitcube(m.core, m.ncubes[1], nanp, opt)) <= (VERSION >= v"1.11" ? 0 : 2000)
+    @test (@allocated MDBM.fitcube(m.core, m.ncubes[1], seed, opt)) <= (VERSION >= v"1.11" ? 0 : 2000)
 end
 
 @testset "bookkeeping: jump test and choice of the axes" begin
@@ -1060,8 +1061,8 @@ end
     @test (length(m.ncubes), length(m.fcache)) == (2014, 3415)
     i = argmax([maximum(nc.level) for nc in m.ncubes])
     nc, d = m.ncubes[i], m.data[i]
-    MDBM.flatrange(m.core, d.rng, nc, d.origin, 4)
-    @test (@inferred MDBM.flatrange(m.core, d.rng, nc, d.origin, 4)) isa Bool
+    MDBM.flatrange(m.core, d.rng, d.node, nc, 4)
+    @test (@inferred MDBM.flatrange(m.core, d.rng, d.node, nc, 4)) isa Bool
     G, one2 = SMatrix{3,2}(1.0, 0.2, 0.1, -0.3, 1.0, 0.4), SVector(1.0, 1.0)
     @test (@inferred MDBM.modeldistance(G, one2, SVector(true, true))) isa Float64
     @test MDBM.modeldistance(G, one2, SVector(true, false)) ≈ 1 / norm(G[:, 1])
@@ -1071,6 +1072,88 @@ end
     bytes(k) = @allocated solve!(MDBMProblem(peak, (-2:0.5:2, -2:0.5:2)); abstol=1e-5, verbosity=0, jumpcheck=k)
     bytes(0), bytes(4)
     VERSION >= v"1.11" && @test bytes(4) < 1.5 * bytes(0)
+end
+
+@testset "tree of the n-cubes" begin
+    function check(core::MDBM.MDBMCore{N}) where {N}
+        local a, b, n, p, k, nc
+        t = core.tree
+        # the leaves fill the grid without overlap, and the search finds each of them from anywhere
+        leaves = Tuple{Int,MDBM.NCube{N}}[]
+        for I in CartesianIndices(t.cells)
+            root = MDBM.rootat(t, Int64.(Tuple(I) .- 1) .<< MDBM.MAXLEVEL)
+            MDBM.leavesin!(leaves, t, root..., root[2].corner, root[2].corner .+ MDBM.UNIT)
+        end
+        @test sum(l -> prod(d -> 1.0 / (1 << l[2].level[d]), 1:N), leaves) ≈ prod(t.cells)
+        @test allunique(first.(leaves)) && all(l -> MDBM.leafat(t, l[2].corner) == l, leaves)
+        for _ in 1:200
+            (n, a), (k, b) = rand(leaves), rand(leaves)
+            @test MDBM.locate(t, b, n, a) == (k, b) == MDBM.locate(t, b)
+        end
+        # the direct way to the n-cube next to one leads to the same place as the general search
+        for (n, a) in leaves, d in 1:N, upper in (false, true)
+            b = MDBM.shifted(core, a, ntuple(j -> j == d ? (upper ? 1 : -1) : 0, N))
+            b === nothing || (MDBM.locateface(t, b, n, a, d, upper) == MDBM.locate(t, b)) || (@test false)
+        end
+        # an n-cube, its node and the records of the splits belong together
+        @test all(i -> MDBM.leafat(t, core.ncubes[i].corner) == (core.data[i].node, core.ncubes[i]), eachindex(core.ncubes))
+        @test all(d -> MDBM.examined(t, d.node), core.data)
+        cubes = Set(MDBM.examinedcubes(t))
+        @test issubset(core.ncubes, cubes)
+        for i in 1:min(50, length(core.ncubes))
+            nc, n = core.ncubes[i], Int(core.data[i].node)
+            while (p = Int(t.nodes[n].parent)) != 0
+                a = MDBM.parentof(nc, MDBM.origin(t, n))
+                @test MDBM.contains(a, nc) && MDBM.childcube(a, t.nodes[p].axes, n - t.nodes[p].child) == nc
+                @test MDBM.ancestornode(t, core.data[i].node, core.ncubes[i], a) == p
+                nc, n = a, p
+            end
+            @test n == MDBM.rootat(t, nc.corner)[1]
+        end
+    end
+    curve(x, y, z) = (x^2 + 4y^2 + 9z^2 - 1, z - 0.3x)
+    ax = (-1:0.5:1.5, -1:0.5:1.5, -1:0.5:1.5)
+    p = solve!(MDBMProblem(curve, ax), 12; abstol=1e-3, verbosity=0)
+    check(p.core)
+    check(solve!(MDBMProblem(curve, ax), 3; verbosity=0, directions=[:x1, :x1, 3]).core)
+    q = MDBMProblem(curve, (0.5:0.5:1.5, -1:0.5:1.5, -1:0.5:1.5))             # extended on both sides afterwards
+    solve!(q, 12; abstol=1e-3, verbosity=0)
+    axesextend!(q, 1; prepend=-1:0.5:0, append=2.0:0.5:2.5)
+    check(solve!(q, 12; abstol=1e-3, verbosity=0).core)
+    xq, xp = getinterpolatedsolution(q)[1], getinterpolatedsolution(p)[1]
+    @test isapprox(collect(extrema(xq)), collect(extrema(xp)); atol=2e-3)
+    # written out in steps: the same as `solve!`
+    a, b = MDBMProblem(curve, ax), MDBMProblem(curve, ax)
+    solve!(a, 3; verbosity=0, directions=:all, neighbourcheck=:never)
+    interpolate!(b)
+    for _ in 1:3
+        n = length(b.ncubes)
+        @test refine!(b) == n && length(b.ncubes) == 8n && !any(b.fitted) && length(b.data) == 8n
+        interpolate!(b)
+    end
+    @test a.ncubes == b.ncubes && getinterpolatedsolution(a) == getinterpolatedsolution(b) && getcubeerror(a) == getcubeerror(b)
+    interpolate!(b; refit=true)
+    @test Set(a.ncubes) == Set(b.ncubes) && getcubeerror(a) == getcubeerror(b)
+end
+
+@testset "errors of the user's function" begin
+    # the values before and after the failing points are stored, the first failure in the order of the points is reported
+    f(x, y) = x > 0.9 ? throw(DomainError(x)) : x^2 + y^2 - 1
+    p = solve!(MDBMProblem(f, (-1.5:0.5:1.5, -1.5:0.5:1.5)), 2; verbosity=0)
+    @test p.failures[] == count(k -> MDBM.coordinates(p.core, k)[1] > 0.9, collect(keys(p.fcache))) == count(v -> isnan(v[1]), values(p.fcache))
+    @test p.firstfailure[1][3] isa DomainError && !isempty(p.ncubes)
+end
+
+@testset "acceptance test by the max-norm" begin
+    for N in 1:6, normp in (1.0, 2.0, 20.0, Inf), tol in (NaN, 0.0, 0.5)
+        opt = MDBM.FitOptions(; normp=normp, ncubetolerance=tol)
+        test, r = MDBM.AcceptanceTest(opt, Val(N)), 1 + MDBM.acceptancetolerance(opt, Val(N))
+        @test all(1:500) do _
+            ξ = SVector{N}(r .* (1 .+ rand((1e-12, 0.1, 1.0)) .* randn(N)) .* rand((0.0, 0.5, 0.99, 1.0), N))
+            test(ξ) == (norm(ξ, normp) < r)
+        end
+        @test !test(SVector{N}(fill(NaN, N)))
+    end
 end
 
 @testset "hash table of the grid points" begin

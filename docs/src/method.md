@@ -90,5 +90,9 @@ solution. [The surface has small holes](@ref) shows how to find and close them.
 
 Every grid point has integer coordinates on a virtual grid fine enough for 40 halvings of
 each initial cell. Function values are kept in a hash table keyed by these integers, so a value
-is never computed twice, a neighbour is found by integer arithmetic, and refined grid values
-are computed on demand rather than stored.
+is never computed twice, and refined grid values are computed on demand rather than stored.
+
+The n-cubes form a tree: its roots are the cells of the initial grid, and an n-cube that was split has one child for
+every part. An n-cube knows its place in the tree, so its neighbour is reached in a few steps through the common ancestor,
+without a search. The point and the linear model of an n-cube that was split are kept once in the tree; its children start
+from them.

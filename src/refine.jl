@@ -50,7 +50,13 @@ end
 See also [`solve!`](@ref), [`interpolate!`](@ref), [`checkneighbour!`](@ref).
 """
 refine!(m::MDBMProblem; kwargs...) = refine!(m.core; kwargs...)
-function refine!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}; directions=:all, refinementratio::Real=1.0, abstol::Real=0.0,
+function refine!(m::MDBMCore; kwargs...)
+    n, children = split!(m; kwargs...)
+    appendunfitted!(m, children)
+    return n
+end
+"The work of `refine!`; the children are returned and not stored (`solve!` fits them directly)."
+function split!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}; directions=:all, refinementratio::Real=1.0, abstol::Real=0.0,
     selection::Symbol=:minmax, maxleveldiff::Integer=1, globalleveldiff::Integer=0,
     also::Union{Nothing,AbstractVector{Bool}}=nothing, jumpcheck::Integer=0) where {N,Nf,Nc,Nfc,NL,FT}
     rounds = splitrounds(m, directions)
@@ -68,7 +74,7 @@ function refine!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}; directions=:all, refinementrati
             elseif selection === :meanmax
                 r * (sum(e) / length(e)) + (1 - r) * maximum(e)
             elseif selection === :count
-                sort(e; rev=true)[clamp(ceil(Int, length(e) * r), 1, length(e))]
+                partialsort!(e, clamp(ceil(Int, length(e) * r), 1, length(e)); rev=true)
             else
                 throw(ArgumentError("unknown selection rule $selection"))
             end
@@ -83,9 +89,7 @@ function refine!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}; directions=:all, refinementrati
         end
     end
     if jumpcheck > 0 && Nf > 0
-        Threads.@threads for i in 1:n
-            @inbounds sel[i] && isjump(m, i, jumpcheck) && (sel[i] = false)
-        end
+        threaded(i -> (@inbounds sel[i] && isjump(m, i, jumpcheck) && (sel[i] = false)), n, PARALLELCUBES)
     end
     if !all(sel)
         spread = maximum(nc -> maximum(nc.level), m.ncubes) - minimum(nc -> maximum(nc.level), m.ncubes)
@@ -139,55 +143,44 @@ isotropic(::MDBMCore{N}, rounds) where {N} = rounds !== :auto && all(==(allaxes(
 """
 Halve the n-cubes `idx`. `masks` are the rounds of axes that are halved, one after the other, in all
 of them; with `each = true` there is one round and `masks[k]` belongs to the n-cube `idx[k]`
-(`directions = :auto`). The children replace the n-cubes, carry the parent's model in their local
-coordinates and are not evaluated yet. Returns the number of n-cubes split.
+(`directions = :auto`). The n-cubes are removed; returns their number and the children.
 """
 function splitcubes!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, idx::Vector{Int}, masks::Vector{UInt16}; each::Bool=false) where {N,Nf,Nc,Nfc,NL,FT}
-    isempty(idx) && return 0
-    children, seeds = m.ncubes, m.data                          # appended in place, the parents are removed afterwards
+    children = Candidates{N,Nfc,FT,NL}()
+    isempty(idx) && return 0, children
+    n = each ? sum(k -> 1 << count_ones(k), masks) : length(idx) << sum(count_ones, masks)
+    resize!(children.cubes, n)
+    resize!(children.nodes, n)
+    last = 0                                                    # children written
     for (k, i) in enumerate(idx)
-        nc, dt = m.ncubes[i], m.data[i]
-        # every child carries the point, the linear model and the second differences of this n-cube
-        seed = CubeData{N,Nfc,FT,NL}(dt.p, dt.fbar, dt.g, dt.active, dt.p, dt.fbar, dt.g, dt.err, FT(NaN), dt.rng, dt.trng, dt.dd, dt.axes, dt.origin, dt.sides)
-        splitinto!(children, seeds, m.splits, nc, seed, masks, each ? k : 1, each ? k : length(masks))
-        # the jump test of the children needs these ranges
-        all(isfinite, dt.rng) && (m.ranges[nc] = (dt.rng, dt.trng))
+        dt = m.data[i]
+        record = SplitRecord{N,Nfc,FT,NL}(dt.p, dt.fbar, dt.g, dt.err, dt.rng, dt.trng, dt.dd)
+        last = splitinto!(children, last, m.tree, Int(dt.node), m.ncubes[i], record, masks, each ? k : 1, each ? k : length(masks))
     end
     deleteat!(m.ncubes, idx)
     deleteat!(m.data, idx)
     deleteat!(m.fitted, idx)
-    old = length(m.fitted)
-    resize!(m.fitted, length(m.ncubes))
-    fill!(@view(m.fitted[old+1:end]), false)
-    return length(idx)
+    return length(idx), children
 end
 
-# Children of `nc` after halving the axes masks[k], …, masks[last] one after the other. The point and the
-# linear model of the parent are given in the local coordinate of the child: ξ_parent = (ξ_child ∓ 1)/2 along a halved axis.
-function splitinto!(children, seeds, splits::SplitTree{N}, nc::NCube{N}, s::CubeData{N,Nfc,FT,NL}, masks::Vector{UInt16}, k::Int, last::Int) where {N,Nfc,FT,NL}
+# Write into `children`, after the first `written`, those of `nc` with the node `n` after halving the axes masks[k], …, masks[last] one after the other.
+function splitinto!(children, written::Int, tree::CubeTree{N,Nfc,FT,NL}, n::Int, nc::NCube{N}, record::SplitRecord, masks::Vector{UInt16}, k::Int, last::Int) where {N,Nfc,FT,NL}
     mask = masks[k]
-    splits[nc] = (mask, s.origin)
-    lev = ntuple(d -> Int8(nc.level[d] + hasaxis(mask, d)), Val(N))
-    Gh = SMatrix{N,Nfc,FT,NL}(ntuple(i -> hasaxis(mask, (i - 1) % N + 1) ? s.pg[i] / 2 : s.pg[i], Val(NL)))
-    blank = blankdata(Val(N), Val(Nfc), FT)
-    for r in 0:(1<<N)-1
-        side = ntuple(d -> (r >> (N - d)) & 1, Val(N))             # the first axis changes slowest
-        any(d -> side[d] == 1 && !hasaxis(mask, d), 1:N) && continue
-        cor = ntuple(d -> nc.corner[d] + (side[d] == 1 ? UNIT >> lev[d] : Int64(0)), Val(N))
-        sgn = SVector{N,FT}(ntuple(d -> !hasaxis(mask, d) ? zero(FT) : side[d] == 1 ? one(FT) : -one(FT), Val(N)))
-        ξ = SVector{N,FT}(ntuple(d -> hasaxis(mask, d) ? 2 * s.parent[d] - sgn[d] : s.parent[d], Val(N)))
-        fb = s.pfbar + Gh' * sgn
-        child = NCube{N}(cor, lev)
-        cs = CubeData{N,Nfc,FT,NL}(blank.p, blank.fbar, blank.g, blank.active, ξ, fb, Gh, s.perr, FT(NaN), blank.rng, blank.trng,
-            s.dd, allaxes(Val(N)), mask, UInt32(0))
+    first = split!(tree, n, mask, record)
+    for r in 0:(1<<count_ones(mask))-1
+        child = childcube(nc, mask, r)
         if k < last
-            splitinto!(children, seeds, splits, child, cs, masks, k + 1, last)
+            # the n-cube between two halvings was not fitted: the model of the n-cube that was, in its coordinates
+            s = seedof(tree, child, first + r)
+            nanf = SVector{Nfc,FT}(ntuple(_ -> FT(NaN), Val(Nfc)))
+            written = splitinto!(children, written, tree, first + r, child, SplitRecord{N,Nfc,FT,NL}(s.parent, s.pfbar, s.pg, s.perr, nanf, nanf, s.dd), masks, k + 1, last)
         else
-            push!(children, child)
-            push!(seeds, cs)
+            written += 1
+            @inbounds children.cubes[written] = child
+            @inbounds children.nodes[written] = first + r
         end
     end
-    return
+    return written
 end
 
 """
@@ -254,7 +247,9 @@ function balancestep!(m::MDBMCore{N}; maxleveldiff::Integer=1) where {N}
     for i in eachindex(sel)
         sel[i] && !cansplit(m.ncubes[i], allaxes(Val(N))) && (sel[i] = false)
     end
-    return splitcubes!(m, findall(sel), [allaxes(Val(N))])
+    n, children = splitcubes!(m, findall(sel), [allaxes(Val(N))])
+    appendunfitted!(m, children)
+    return n
 end
 
 """
@@ -278,13 +273,26 @@ function cornerrange(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}; trim::Bool=fa
 end
 
 """
-Range of the corner values of `nc` (trimmed or not), from the table of split n-cubes, else
-from the stored corners; `nothing` if unknown.
+Range of the corner values of the n-cube `nc` with the node `n` (trimmed or not): stored when it was split, else
+from its corners; `nothing` if unknown.
 """
-@inline function storedrange(m::MDBMCore, nc::NCube, trim::Bool)
-    r = get(m.ranges, nc, nothing)
-    r === nothing || return trim ? r[2] : r[1]
-    return cornerrange(m, nc; trim=trim)
+@inline function storedrange(m::MDBMCore, n::Integer, nc::NCube, trim::Bool)
+    r = n == 0 ? Int32(0) : @inbounds m.tree.nodes[n].record
+    (r == 0 || !all(isfinite, @inbounds m.tree.records[r].rng)) && return cornerrange(m, nc; trim=trim)
+    return @inbounds firstequations(m, trim ? m.tree.records[r].trng : m.tree.records[r].rng)
+end
+@inline firstequations(::MDBMCore{N,Nf}, v::SVector) where {N,Nf} = SVector{Nf}(ntuple(j -> v[j], Val(Nf)))
+
+"The node of the ancestor `a` of the n-cube `nc` with the node `n`; 0: the n-cubes were not split in this way."
+@inline function ancestornode(t::CubeTree, n::Integer, nc::NCube, a::NCube)
+    n = Int(n)
+    @inbounds while nc != a
+        n = Int(t.nodes[n].parent)
+        n == 0 && return 0
+        nc = parentof(nc, t.nodes[n].axes)
+        contains(a, nc) || return 0
+    end
+    return n
 end
 
 """
@@ -293,11 +301,9 @@ levels up (trimmed, see `cornerrange`), the largest over the equations; `NaN` if
 ancestor's range is not known. About `2^-levels` at a root of a smooth function, 1 at a
 jump, more than 1 at a pole.
 """
-function rangeratio(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, rc, nc::NCube{N}, levels::Integer) where {N,Nf,Nc,Nfc,NL,FT}
-    (rc === nothing || !all(isfinite, rc)) && return FT(NaN)
-    a = ancestor(nc, levels)
-    a === nothing && return FT(NaN)
-    ra = storedrange(m, a, true)
+function rangeratio(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, rc, a::Union{Nothing,NCube{N}}, n::Integer, nc::NCube{N}) where {N,Nf,Nc,Nfc,NL,FT}
+    (a === nothing || rc === nothing || !all(isfinite, rc)) && return FT(NaN)
+    ra = storedrange(m, ancestornode(m.tree, n, nc, a), a, true)
     ra === nothing && return FT(NaN)
     r = FT(NaN)
     for j in 1:Nf
@@ -308,28 +314,29 @@ function rangeratio(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, rc, nc::NCube{N}, levels::In
     end
     return r
 end
-rangeratio(m::MDBMCore, nc::NCube, levels::Integer) = rangeratio(m, storedrange(m, nc, false), nc, levels)
 
 """
 The range of the function over the corners has not halved in `levels` levels, neither for the
 `i`-th n-cube nor for its parent.
 """
 function isjump(m::MDBMCore{N}, i::Integer, levels::Integer) where {N}
-    nc = m.ncubes[i]
-    rc = m.data[i].rng
+    nc, n = m.ncubes[i], m.data[i].node
+    rc = firstequations(m, m.data[i].rng)
     all(isfinite, rc) || (rc = cornerrange(m, nc))
     if !all(==(nc.level[1]), nc.level)
         rc === nothing && return false
-        flatrange(m, rc, nc, m.data[i].origin, levels) || return false
-        s = get(m.splits, parentof(nc, m.data[i].origin), nothing)
-        s === nothing && return false
-        p = parentof(nc, m.data[i].origin)
-        rp = storedrange(m, p, false)
-        return rp !== nothing && flatrange(m, rp, p, s[2], levels)
+        flatrange(m, rc, n, nc, levels) || return false
+        p = m.tree.nodes[n].parent
+        p == 0 && return false
+        np = parentof(nc, m.tree.nodes[p].axes)
+        rp = storedrange(m, p, np, false)
+        return rp !== nothing && flatrange(m, rp, p, np, levels)
     end
-    rangeratio(m, rc, nc, levels) >= 0.5 || return false
+    rangeratio(m, rc, ancestor(nc, levels), n, nc) >= 0.5 || return false
     p = ancestor(nc, 1)
-    return p !== nothing && rangeratio(m, p, levels) >= 0.5
+    p === nothing && return false
+    rp = storedrange(m, ancestornode(m.tree, n, nc, p), p, false)
+    return rangeratio(m, rp, ancestor(p, levels), n, nc) >= 0.5
 end
 
 """
@@ -337,15 +344,14 @@ The range of the function over the corners of the `i`-th n-cube is at least 1.5 
 n-cubes that were halved on the way to it, as at a pole. It needs one halving only, where `isjump` needs several.
 """
 function growsrange(m::MDBMCore{N,Nf}, i::Integer) where {N,Nf}
-    a, origin, rc = m.ncubes[i], m.data[i].origin, m.data[i].rng
+    a, rc = m.ncubes[i], m.data[i].rng
     all(isfinite, rc) || return false
-    while origin != 0
-        a = parentof(a, origin)
-        s = get(m.splits, a, nothing)
-        s === nothing && return false
-        ra = storedrange(m, a, false)
+    n = m.tree.nodes[m.data[i].node].parent
+    while n != 0
+        a = parentof(a, m.tree.nodes[n].axes)
+        ra = storedrange(m, n, a, false)
         ra !== nothing && any(j -> 0 < ra[j] <= rc[j] / 1.5, 1:Nf) && return true
-        origin = s[2]
+        n = m.tree.nodes[n].parent
     end
     return false
 end
@@ -354,24 +360,23 @@ end
 # the function hardly changes does not reduce the range, so the number of halvings says nothing: the
 # n-cube is compared with the closest ancestor for which a linear function with the ancestor's own
 # gradient predicts at most 2^-levels of its range (with equally halved axes: `levels` levels up).
-function flatrange(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, rc, nc::NCube{N}, origin::UInt16, levels::Integer) where {N,Nf,Nc,Nfc,NL,FT}
+function flatrange(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, rc, n::Integer, nc::NCube{N}, levels::Integer) where {N,Nf,Nc,Nfc,NL,FT}
     a = nc
     k = 0
-    while origin != 0
-        a = parentof(a, origin)
-        s = get(m.splits, a, nothing)
-        s === nothing && return false
-        origin = s[2]
+    n = m.tree.nodes[n].parent
+    while n != 0
+        a = parentof(a, m.tree.nodes[n].axes)
+        p, n = n, m.tree.nodes[n].parent
         k += 1
         k * N >= levels || continue
-        ra = storedrange(m, a, true)
+        ra = storedrange(m, p, a, true)
         ra === nothing && continue
         flat = false                                     # a smooth function: the range has shrunk, here already
         for j in 1:Nf
             (isfinite(rc[j]) && isfinite(ra[j]) && ra[j] > 0 && rc[j] >= ra[j] / 2) && (flat = true)
         end
         flat || return false
-        share = cornergradient(m, a)
+        share = cornergradient(m, p, a)
         share === nothing && return false
         done = true
         for j in 1:Nf
@@ -385,7 +390,11 @@ function flatrange(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, rc, nc::NCube{N}, origin::UIn
 end
 @inline leftover(share::SMatrix{N,Nf,FT}, j::Int, la::NTuple{N,Int8}, ln::NTuple{N,Int8}) where {N,Nf,FT} =
     sum(ntuple(d -> ldexp(abs(share[d, j]), Int(la[d]) - Int(ln[d])), Val(N)))
-function cornergradient(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}) where {N,Nf,Nc,Nfc,NL,FT}
+function cornergradient(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, n::Integer, nc::NCube{N}) where {N,Nf,Nc,Nfc,NL,FT}
+    r = m.tree.nodes[n].record
+    if r != 0 && all(isfinite, m.tree.records[r].rng)     # from its fit
+        return SMatrix{N,Nf,FT}(ntuple(i -> @inbounds(m.tree.records[r].g[i]), Val(N * Nf)))
+    end
     G = zero(SMatrix{N,Nf,FT})
     for b in 0:(1<<N)-1
         v = get(m.fcache, cornerkey(nc, b), nothing)

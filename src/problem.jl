@@ -64,34 +64,29 @@ struct CubeData{N,Nfc,FT,NL}
     g::SMatrix{N,Nfc,FT,NL}
     "equations and pinned constraints that determine the point"
     active::SVector{Nfc,Bool}
-    "interpolated point of the parent cube in the ξ of this cube (NaN: no parent)"
-    parent::SVector{N,FT}
-    "linear model of the parent cube expressed in the ξ of this cube (NaN: no parent)"
-    pfbar::SVector{Nfc,FT}
-    pg::SMatrix{N,Nfc,FT,NL}
-    "error indicator of the parent cube (NaN: no parent)"
-    perr::FT
     "error indicator in physical units"
     err::FT
     "range of each corner value over the corners (NaN: not fitted), for the jump test"
     rng::SVector{Nfc,FT}
     "the same without the most extreme corner (two or more parameters)"
     trng::SVector{Nfc,FT}
-    "expected |second difference| of the values along each axis of this n-cube (before the fit: of the parent; Inf: not known)"
+    "expected |second difference| of the values along each axis of this n-cube (Inf: not known)"
     dd::SMatrix{N,Nfc,FT,NL}
     "axes that `directions = :auto` halves next (bit mask)"
     axes::UInt16
-    "axes whose halving created this n-cube (bit mask; 0: initial grid)"
-    origin::UInt16
     "faces on which every equation changes sign and every constraint is feasible somewhere: bit 2(d-1) + upper"
     sides::UInt32
+    "its node in the tree of the n-cubes, see tree.jl"
+    node::Int32
+    "it was created by a split and starts from the model of that n-cube; not if the neighbour check found it"
+    inherits::Bool
 end
-function blankdata(::Val{N}, ::Val{Nfc}, ::Type{FT}) where {N,Nfc,FT}
-    nanv = SVector{N,FT}(ntuple(_ -> FT(NaN), Val(N)))
+"Data of an n-cube that was not fitted yet."
+function blankdata(::Val{N}, ::Val{Nfc}, ::Type{FT}, node::Integer) where {N,Nfc,FT}
     nanf = SVector{Nfc,FT}(ntuple(_ -> FT(NaN), Val(Nfc)))
     z = zero(SMatrix{N,Nfc,FT,N * Nfc})
-    CubeData{N,Nfc,FT,N * Nfc}(zero(SVector{N,FT}), nanf, z, zero(SVector{Nfc,Bool}), nanv, nanf, z, FT(NaN), FT(NaN), nanf, nanf,
-        SMatrix{N,Nfc,FT}(ntuple(_ -> FT(Inf), Val(N * Nfc))), UInt16((1 << N) - 1), UInt16(0), UInt32(0))
+    CubeData{N,Nfc,FT,N * Nfc}(zero(SVector{N,FT}), nanf, z, zero(SVector{Nfc,Bool}), FT(NaN), nanf, nanf,
+        SMatrix{N,Nfc,FT}(ntuple(_ -> FT(Inf), Val(N * Nfc))), UInt16((1 << N) - 1), UInt32(0), Int32(node), true)
 end
 
 "Summary of one refinement step of `solve!` (step 0: the initial grid)."
@@ -124,22 +119,18 @@ struct MDBMCore{N,Nf,Nc,Nfc,NL,FT,AX}
     ncubes::Vector{NCube{N}}
     data::Vector{CubeData{N,Nfc,FT,NL}}
     fitted::Vector{Bool}
-    "every cube that has ever been examined (accepted, rejected or split)"
-    visited::Set{NCube{N}}
+    "all n-cubes: the initial grid and the parts of the ones that were split"
+    tree::CubeTree{N,Nfc,FT,NL}
     flevel::SVector{Nf,FT}
     clevel::SVector{Nc,FT}
     log::Vector{StepLog}
     steps::Vector{StepSummary}
-    "corner-value ranges (full, trimmed) of the n-cubes that have been split, for the jump test"
-    ranges::Dict{NCube{N},Tuple{SVector{Nfc,FT},SVector{Nfc,FT}}}
-    "the tree of the splits: n-cube -> (halved axes, axes whose halving created it), see tree.jl"
-    splits::Dict{NCube{N},Tuple{UInt16,UInt16}}
     "evaluations of `f` or `c` that threw an error (stored as NaN): count, and the first (function, point, exception)"
     failures::Base.RefValue{Int}
     firstfailure::Vector{Any}
 end
 
-blankdata(::MDBMCore{N,Nf,Nc,Nfc,NL,FT}) where {N,Nf,Nc,Nfc,NL,FT} = blankdata(Val(N), Val(Nfc), FT)
+blankdata(::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, node::Integer) where {N,Nf,Nc,Nfc,NL,FT} = blankdata(Val(N), Val(Nfc), FT, node)
 
 """
     MDBMProblem(f, axes; constraint = nothing, sidedata = nothing, vectorized = nothing,
@@ -268,13 +259,12 @@ function MDBMCore(::Val{N}, ::Val{nf}, ::Val{nc}, ::Type{FT}, ax, level_f, level
     nfc = nf + nc
     initial = vec([NCube{N}(ntuple(d -> Int64(I[d] - 1) << MAXLEVEL, N), ntuple(d -> Int8(0), N))
                    for I in CartesianIndices(ntuple(d -> ncells(ax[d]), N))])
-    blank = blankdata(Val(N), Val(nfc), FT)
     fl = level_f === nothing ? zero(SVector{nf,FT}) : tosv(Val(nf), FT, level_f)
     cl = level_c === nothing ? zero(SVector{nc,FT}) : tosv(Val(nc), FT, level_c)
     MDBMCore{N,nf,nc,nfc,N * nfc,FT,typeof(ax)}(ax,
         GridTable{PointKey{N},SVector{nf,FT}}(), GridTable{PointKey{N},SVector{nc,FT}}(),
-        initial, fill(blank, length(initial)), fill(false, length(initial)), Set{NCube{N}}(), fl, cl, StepLog[], StepSummary[],
-        Dict{NCube{N},Tuple{SVector{nfc,FT},SVector{nfc,FT}}}(), Dict{NCube{N},Tuple{UInt16,UInt16}}(), Ref(0), Any[])
+        initial, [blankdata(Val(N), Val(nfc), FT, i) for i in eachindex(initial)], fill(false, length(initial)),
+        CubeTree{N,nfc,FT,N * nfc}(ntuple(d -> ncells(ax[d]), N)), fl, cl, StepLog[], StepSummary[], Ref(0), Any[])
 end
 
 """
@@ -292,7 +282,7 @@ p1 = solve!(recreate(p4; contour_level_f = 1.0), 4)     # the stored values are 
 function recreate(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}; contour_level_f=nothing, contour_level_c=nothing) where {N,Nf,Nc,Nfc,NL,FT}
     fresh = MDBMCore(Val(N), Val(Nf), Val(Nc), FT, m.axes, contour_level_f, contour_level_c)
     core = typeof(m.core)(m.axes, m.fcache, m.ccache, fresh.ncubes, fresh.data, fresh.fitted,
-        fresh.visited, fresh.flevel, fresh.clevel, StepLog[], StepSummary[], fresh.ranges, fresh.splits, m.core.failures, m.core.firstfailure)
+        fresh.tree, fresh.flevel, fresh.clevel, StepLog[], StepSummary[], m.core.failures, m.core.firstfailure)
     return MDBMProblem(m.f, m.c, m.fvec, m.cgroups, m.sidedata, m.sidecache, core)
 end
 
@@ -384,31 +374,17 @@ function axesextend!(m::MDBMProblem{N}, axis; prepend=(), append=(), initialcube
         for i in eachindex(core.ncubes)
             core.ncubes[i] = NCube{N}(sh(core.ncubes[i].corner), core.ncubes[i].level)
         end
-        old = collect(core.visited)
-        empty!(core.visited)
-        for nc in old
-            push!(core.visited, NCube{N}(sh(nc.corner), nc.level))
-        end
-        oldr = collect(core.ranges)
-        empty!(core.ranges)
-        for (nc, r) in oldr
-            core.ranges[NCube{N}(sh(nc.corner), nc.level)] = r
-        end
-        olds = collect(core.splits)
-        empty!(core.splits)
-        for (nc, s) in olds
-            core.splits[NCube{N}(sh(nc.corner), nc.level)] = s
-        end
     end
+    extendroots!(core.tree, d, np, length(post))
     empty!(ax.ticks)
     append!(ax.ticks, new)
     initialcubes || return m
-    blank = blankdata(core)
     newcells = vcat(collect(0:np-1), collect(np+oldcells:ncells(ax)-1))
     ranges = ntuple(k -> k == d ? newcells : collect(0:ncells(core.axes[k])-1), N)
     for I in Iterators.product(ranges...)
-        push!(core.ncubes, NCube{N}(ntuple(k -> Int64(I[k]) << MAXLEVEL, N), ntuple(_ -> Int8(0), N)))
-        push!(core.data, blank)
+        n, nc = rootat(core.tree, ntuple(k -> Int64(I[k]) << MAXLEVEL, N))
+        push!(core.ncubes, nc)
+        push!(core.data, blankdata(core, n))
         push!(core.fitted, false)
     end
     return m

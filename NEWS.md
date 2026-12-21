@@ -4,13 +4,15 @@ The same results in less time and memory; nothing changes in the use of the pack
 
 ## Faster
 
+- The bookkeeping takes a fifth of the time of v1.3.2 (geometric mean of 11 problems with two to three parameters, one thread):
+  0.3–0.8 µs instead of 1–12 µs per evaluation.
 - The jump test (`jumpcheck`, on by default) took up to 80 % of the run time with `directions = :auto`, because of a type
-  instability: with the default settings a curve with a sharp peak now needs 2 µs of bookkeeping per evaluation instead of 13 µs,
-  the D-curves of a delayed oscillator (two equations) 1.3 instead of 7.2 µs.
-- The place of the corner values in the table is searched once per n-cube, and n-cubes from the same split share it; the
-  factorization behind the choice of the axes is computed once per n-cube.
+  instability.
+- The n-cubes are in a linked tree instead of three hash tables: the neighbours and the ancestors are found without a search.
+- What the children take over from an n-cube that was split is stored once, not in every child: a third of the memory is allocated.
+- The place of the corner values in the table is searched once per n-cube, and n-cubes from the same split share it.
 - The stored values are in a compact hash table (`problem.fcache` and `problem.ccache` are still dictionaries for reading).
-- Fewer temporary copies of the n-cubes: 15–50 % less memory allocated.
+- With one thread no tasks are started; the user's functions are called in blocks.
 
 # MultiDimensionalBisectionMethod.jl v1.3.2
 

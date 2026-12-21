@@ -23,3 +23,55 @@ function overblocks(f::F, n::Int) where {F}
         throw(e isa TaskFailedException ? first(Base.current_exceptions(e.task)).exception : e)
     end
 end
+
+"`body(i)` for `i in 1:n` on all threads, in one block of `1:n` if there is one thread or if `n < least`."
+function threaded(body::F, n::Int, least::Int=2) where {F}
+    if n < least || Threads.nthreads() == 1
+        foreach(body, 1:n)
+    else
+        Threads.@threads for i in 1:n
+            body(i)
+        end
+    end
+    return
+end
+
+"""
+    evaluateall(f, store, point, n) -> failures
+
+`store(i, f(point(i)...))` for `i in 1:n` on all threads. An error thrown by the user's function (e.g. `sin(Inf)`) does not stop
+the solution: nothing is stored for this point, and `(i, exception)` is added to the returned list (`solve!` warns about it).
+"""
+function evaluateall(f::F, store::S, point::P, n::Int) where {F,S,P}
+    failures = Tuple{Int,Any}[]
+    guard = ReentrantLock()
+    k = min(n, Threads.nthreads())
+    threaded(j -> evaluateblock(f, store, point, (div((j - 1) * n, k)+1):div(j * n, k), failures, guard), k)
+    return sort!(failures; by=first)
+end
+# one `try` for the whole block, entered again after an error
+function evaluateblock(f::F, store::S, point::P, block::UnitRange{Int}, failures, guard) where {F,S,P}
+    next = first(block)
+    while next <= last(block)
+        next = evaluateuntilerror(f, store, point, next, last(block), failures, guard) + 1
+    end
+    return
+end
+function evaluateuntilerror(f::F, store::S, point::P, from::Int, to::Int, failures, guard) where {F,S,P}
+    at = Ref(from)
+    called = Ref(false)                                  # the error comes from `f`, not from storing its value
+    try
+        for i in from:to
+            at[] = i
+            called[] = true
+            y = f(point(i)...)
+            called[] = false
+            store(i, y)
+        end
+    catch e
+        (e isa InterruptException || !called[]) && rethrow()
+        lock(() -> push!(failures, (at[], e)), guard)
+        return at[]
+    end
+    return to
+end

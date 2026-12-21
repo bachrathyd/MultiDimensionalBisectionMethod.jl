@@ -148,7 +148,7 @@ function splitcubes!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, idx::Vector{Int}, masks::Ve
     for (k, i) in enumerate(idx)
         nc, dt = m.ncubes[i], m.data[i]
         # every child carries the point, the linear model and the second differences of this n-cube
-        seed = CubeData{N,Nfc,FT,NL}(dt.p, dt.fbar, dt.g, dt.active, dt.p, dt.fbar, dt.g, dt.err, FT(NaN), dt.rng, dt.trng, dt.dd, dt.axes, dt.origin)
+        seed = CubeData{N,Nfc,FT,NL}(dt.p, dt.fbar, dt.g, dt.active, dt.p, dt.fbar, dt.g, dt.err, FT(NaN), dt.rng, dt.trng, dt.dd, dt.axes, dt.origin, dt.sides)
         splitinto!(children, seeds, m.splits, nc, seed, masks, each ? k : 1, each ? k : length(masks))
         # the jump test of the children needs these ranges
         all(isfinite, dt.rng) && (m.ranges[nc] = (dt.rng, dt.trng))
@@ -179,7 +179,7 @@ function splitinto!(children, seeds, splits::SplitTree{N}, nc::NCube{N}, s::Cube
         fb = s.pfbar + Gh' * sgn
         child = NCube{N}(cor, lev)
         cs = CubeData{N,Nfc,FT,NL}(blank.p, blank.fbar, blank.g, blank.active, ξ, fb, Gh, s.perr, FT(NaN), blank.rng, blank.trng,
-            s.dd, allaxes(Val(N)), mask)
+            s.dd, allaxes(Val(N)), mask, UInt32(0))
         if k < last
             splitinto!(children, seeds, splits, child, cs, masks, k + 1, last)
         else

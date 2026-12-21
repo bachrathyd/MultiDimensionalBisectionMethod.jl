@@ -83,13 +83,15 @@ struct CubeData{N,Nfc,FT,NL}
     axes::UInt16
     "axes whose halving created this n-cube (bit mask; 0: initial grid)"
     origin::UInt16
+    "faces on which every equation changes sign and every constraint is feasible somewhere: bit 2(d-1) + upper"
+    sides::UInt32
 end
 function blankdata(::Val{N}, ::Val{Nfc}, ::Type{FT}) where {N,Nfc,FT}
     nanv = SVector{N,FT}(ntuple(_ -> FT(NaN), Val(N)))
     nanf = SVector{Nfc,FT}(ntuple(_ -> FT(NaN), Val(Nfc)))
     z = zero(SMatrix{N,Nfc,FT,N * Nfc})
     CubeData{N,Nfc,FT,N * Nfc}(zero(SVector{N,FT}), nanf, z, zero(SVector{Nfc,Bool}), nanv, nanf, z, FT(NaN), FT(NaN), nanf, nanf,
-        SMatrix{N,Nfc,FT}(ntuple(_ -> FT(Inf), Val(N * Nfc))), UInt16((1 << N) - 1), UInt16(0))
+        SMatrix{N,Nfc,FT}(ntuple(_ -> FT(Inf), Val(N * Nfc))), UInt16((1 << N) - 1), UInt16(0), UInt32(0))
 end
 
 "Summary of one refinement step of `solve!` (step 0: the initial grid)."

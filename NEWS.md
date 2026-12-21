@@ -7,7 +7,8 @@ The same results in less time and memory; nothing changes in the use of the pack
 - The jump test (`jumpcheck`, on by default) took up to 80 % of the run time with `directions = :auto`, because of a type
   instability: with the default settings a curve with a sharp peak now needs 2 µs of bookkeeping per evaluation instead of 13 µs,
   the D-curves of a delayed oscillator (two equations) 1.3 instead of 7.2 µs.
-- The corner values are read once per n-cube; the factorization behind the choice of the axes is computed once per n-cube.
+- The place of the corner values in the table is searched once per n-cube, and n-cubes from the same split share it; the
+  factorization behind the choice of the axes is computed once per n-cube.
 - The stored values are in a compact hash table (`problem.fcache` and `problem.ccache` are still dictionaries for reading).
 - Fewer temporary copies of the n-cubes: 15–50 % less memory allocated.
 

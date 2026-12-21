@@ -159,7 +159,7 @@ function neighbourcandidates(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, front::AbstractV
             push!(cands, target)
             dd = directional ? frontdata[i].dd : blank.dd
             push!(parents, CubeData{N,Nfc,FT,NL}(blank.p, blank.fbar, blank.g, blank.active, blank.parent, blank.pfbar, blank.pg, blank.perr,
-                blank.err, blank.rng, blank.trng, dd, blank.axes, origin))
+                blank.err, blank.rng, blank.trng, dd, blank.axes, origin, UInt32(0)))
         end
         return
     end
@@ -170,11 +170,8 @@ function neighbourcandidates(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, front::AbstractV
         end
     else
         # bit 2(d-1) + upper: the neighbour on that side is examined
-        sides = reduce(vcat, overblocks(length(front)) do block
-            UInt32[mode === :facing ? UInt32((1 << 2N) - 1) : sidemask(core, cornervalues(core, front[i])) for i in block]
-        end)
         for i in eachindex(front), d in 1:N, upper in (false, true)
-            (sides[i] >> (2 * (d - 1) + upper)) & 0x1 == 0x1 || continue
+            mode === :facing || (frontdata[i].sides >> (2 * (d - 1) + upper)) & 0x1 == 0x1 || continue
             consider(i, ntuple(k -> k == d ? (upper ? 1 : -1) : 0, Val(N)))
         end
     end

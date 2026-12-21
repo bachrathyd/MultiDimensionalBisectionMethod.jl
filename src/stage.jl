@@ -163,35 +163,102 @@ function fitoptions(; also=(), kwargs...)
     return opt
 end
 
-function missingkeys(cache::GridTable{PointKey{N},V}, cubes::Vector{NCube{N}}) where {N,V}
-    return cornerswhere(k -> !haskey(cache, k), cubes)
+"""
+Positions of the corners of the n-cubes in the table `t` (`2^N` per n-cube, in the order of `cornerkey`). A corner that is
+not in the table is added with the value `v` if `add`, else it gets 0. The children of one n-cube follow each other
+in the order of `splitinto!`: a corner that belongs also to a sibling before it is taken over from there.
+"""
+function cornerpositions!(pos::Vector{Int32}, t::GridTable{PointKey{N}}, cubes::Vector{NCube{N}}, parents::Vector{<:CubeData}, v, add::Bool, block) where {N}
+    nco = 1 << N
+    @inbounds for i in block
+        nc = cubes[i]
+        o = (i - 1) << N
+        # the sibling next to it on the lower side of every halved axis (0: this is the lower one, or it is not there)
+        origin = parents[i].origin
+        sib = ntuple(Val(N)) do d
+            hasaxis(origin, d) || return 0
+            s = UNIT >> nc.level[d]
+            nc.corner[d] & s == 0 && return 0
+            k = i - (1 << count_ones(origin >> d))
+            (k >= first(block) && cubes[k] == NCube{N}(Base.setindex(nc.corner, nc.corner[d] - s, d), nc.level)) ? k : 0
+        end
+        for b in 0:nco-1
+            q = Int32(0)
+            for d in 1:N
+                (sib[d] != 0 && (b >> (d - 1)) & 1 == 0) || continue
+                q = pos[((sib[d]-1)<<N)+(b|(1<<(d-1)))+1]
+                break
+            end
+            if q == 0
+                k = cornerkey(nc, b)
+                q = add ? position!(t, k, v) % Int32 : findslot(t, k)[2] % Int32
+            end
+            pos[o+b+1] = q
+        end
+    end
+    return pos
 end
 
-function evaluate_f!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, keys::Vector{PointKey{N}}) where {N,Nf,Nc,Nfc,NL,FT}
-    isempty(keys) && return 0
-    vals = Vector{SVector{Nf,FT}}(undef, length(keys))
+"The same for all n-cubes; the corners that are not in the table are added with the value `v`, after the entries that are there."
+function cornerpositions(t::GridTable{PointKey{N}}, cubes::Vector{NCube{N}}, parents::Vector{<:CubeData}, v) where {N}
+    pos = Vector{Int32}(undef, length(cubes) << N)
+    length(blocks(length(cubes))) == 1 && return cornerpositions!(pos, t, cubes, parents, v, true, 1:length(cubes))
+    overblocks(block -> cornerpositions!(pos, t, cubes, parents, v, false, block), length(cubes))      # search on several threads
+    @inbounds for j in eachindex(pos)                                                                  # add on one
+        pos[j] == 0 && (pos[j] = position!(t, cornerkey(cubes[((j-1)>>N)+1], (j - 1) & ((1 << N) - 1)), v))
+    end
+    return pos
+end
+
+"Run `evaluate()`; if it is stopped by an error, the entries of the table `t` after the first `n`, which have no value yet, are removed."
+function filltable(evaluate::F, t::GridTable, n::Int) where {F}
+    try
+        evaluate()
+    catch
+        truncate!(t, n)
+        rethrow()
+    end
+    return
+end
+
+nanvalue(::GridTable{K,SVector{M,FT}}) where {K,M,FT} = SVector{M,FT}(ntuple(_ -> FT(NaN), Val(M)))
+
+"""
+Positions of the corners of the n-cubes among the stored values of `f` (see `cornerpositions!`), after the evaluation
+at the missing ones, and the number of evaluations.
+"""
+function evaluate_f!(m::MDBMProblem{N}, cubes::Vector{NCube{N}}, parents::Vector{<:CubeData}) where {N}
+    n = length(m.fcache)
+    pos = cornerpositions(m.fcache, cubes, parents, nanvalue(m.fcache))
+    return pos, evaluatenew!(m, n)
+end
+"Evaluate `f` at the points of the table after the first `n`; returns their number."
+function evaluatenew!(m::MDBMProblem, n::Int)
+    new = n+1:length(m.fcache)
+    isempty(new) || filltable(() -> evaluatenew!(m, new), m.fcache, n)
+    return length(new)
+end
+function evaluatenew!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, new::UnitRange{Int}) where {N,Nf,Nc,Nfc,NL,FT}
+    keys, vals = m.fcache.keys, m.fcache.vals
     if m.fvec === nothing
         f = m.f
         core = m.core
-        nanv = SVector{Nf,FT}(ntuple(_ -> FT(NaN), Val(Nf)))
-        errs = Vector{Any}(nothing, length(keys))
-        Threads.@threads for i in eachindex(keys)
-            y = guarded(f, coordinates(core, keys[i]), errs, i)
-            @inbounds vals[i] = errs[i] === nothing ? tosv(Val(Nf), FT, y) : nanv
+        errs = Vector{Any}(nothing, length(new))
+        n0 = first(new) - 1
+        Threads.@threads for i in new
+            y = @inbounds guarded(f, coordinates(core, keys[i]), errs, i - n0)
+            @inbounds errs[i-n0] === nothing && (vals[i] = tosv(Val(Nf), FT, y))
         end
-        recordfailures!(core, :f, keys, errs)
-    else
-        raw = m.fvec([coordinates(m.core, k) for k in keys])
-        length(raw) == length(keys) || error("the vectorized function returned $(length(raw)) values for $(length(keys)) points")
-        for i in eachindex(keys)
-            vals[i] = tosv(Val(Nf), FT, raw[i])
+        recordfailures!(core, :f, view(keys, new), errs)
+    else                                                  # one call with the points in the order of the grid
+        order = sort(new; by=i -> @inbounds(keys[i]))
+        raw = m.fvec([coordinates(m.core, keys[i]) for i in order])
+        length(raw) == length(new) || error("the vectorized function returned $(length(raw)) values for $(length(new)) points")
+        for (k, i) in enumerate(order)
+            vals[i] = tosv(Val(Nf), FT, raw[k])
         end
     end
-    sizehint!(m.fcache, length(m.fcache) + length(keys))
-    for i in eachindex(keys)
-        m.fcache[keys[i]] = vals[i]
-    end
-    return length(keys)
+    return
 end
 
 # An error thrown by the user's function (e.g. `sin(Inf)`) is stored as NaN, like an undefined
@@ -215,23 +282,26 @@ function recordfailures!(core::MDBMCore, name::Symbol, keys, errs)
     return
 end
 
-"Evaluate the constraint function `c` (components `rng` of the constraint vector) at `keys`."
-function evaluate_c!(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, c::C, rng::UnitRange{Int}, keys::Vector{PointKey{N}}) where {N,Nf,Nc,Nfc,NL,FT,C}
-    isempty(keys) && return 0
-    nanv = SVector{Nc,FT}(ntuple(_ -> FT(NaN), Val(Nc)))
-    vals = Vector{SVector{Nc,FT}}(undef, length(keys))
-    cache = core.ccache
-    errs = Vector{Any}(nothing, length(keys))
-    Threads.@threads for i in eachindex(keys)
-        y = guarded(c, coordinates(core, keys[i]), errs, i)
-        @inbounds vals[i] = errs[i] === nothing ? setcomponents(get(cache, keys[i], nanv), rng, y) : get(cache, keys[i], nanv)
+"""
+Evaluate the constraint function `c` (components `rng` of the constraint vector) at the points of the table with the
+positions `pos` where these components are not known yet; the points after the first `n` are new. Returns the number of evaluations.
+"""
+function evaluate_c!(core::MDBMCore, c::C, rng::UnitRange{Int}, pos::Vector{Int32}, n::Int) where {C}
+    points, vals = core.ccache.keys, core.ccache.vals
+    j = first(rng)
+    need = unique!(sort!([p for p in pos if p <= n && isnan(vals[p][j])]))
+    append!(need, n+1:length(vals))
+    isempty(need) && return 0
+    errs = Vector{Any}(nothing, length(need))
+    filltable(core.ccache, n) do
+        Threads.@threads for q in eachindex(need)
+            i = need[q]
+            y = guarded(c, coordinates(core, points[i]), errs, q)
+            errs[q] === nothing && (vals[i] = setcomponents(vals[i], rng, y))
+        end
     end
-    recordfailures!(core, :c, keys, errs)
-    sizehint!(cache, length(cache) + length(keys))
-    for i in eachindex(keys)
-        cache[keys[i]] = vals[i]
-    end
-    return length(keys)
+    recordfailures!(core, :c, view(points, need), errs)
+    return length(need)
 end
 @inline setcomponents(v::SVector, rng::UnitRange{Int}, y::Number) = setindex(v, toreal(eltype(v), y), first(rng))
 @inline function setcomponents(v::SVector, rng::UnitRange{Int}, y)
@@ -241,14 +311,6 @@ end
         v = setindex(v, toreal(eltype(v), yj), j)
     end
     return v
-end
-
-"Corner points of the cubes at which component `j` of the constraint vector is not known yet."
-function missingckeys(cache::GridTable{PointKey{N},V}, cubes::Vector{NCube{N}}, j::Int) where {N,V}
-    return cornerswhere(cubes) do k
-        v = get(cache, k, nothing)
-        v === nothing || isnan(v[j])
-    end
 end
 
 function evaluate_side!(m::MDBMProblem{N}, cubes::Vector{NCube{N}}) where {N}
@@ -276,16 +338,13 @@ end
 @inline cvalue(m::MDBMCore{N,Nf,0,Nfc,NL,FT}, key) where {N,Nf,Nfc,NL,FT} = SVector{0,FT}()
 @inline cvalue(m::MDBMCore, key) = m.ccache[key] - m.clevel
 
-"Every constraint component in `rng` is non-negative in at least one corner."
-function feasible(m::MDBMCore{N,Nf,Nc}, nc::NCube{N}, rng::UnitRange{Int}) where {N,Nf,Nc}
+"Every constraint component in `rng` is non-negative in at least one corner of the `i`-th n-cube (`pos`: positions of the corners)."
+function feasible(m::MDBMCore{N,Nf,Nc}, pos::Vector{Int32}, i::Int, rng::UnitRange{Int}) where {N,Nf,Nc}
     anypos = zero(SVector{Nc,Bool})
-    for b in 0:(1<<N)-1
-        anypos = anypos .| (cvalue(m, cornerkey(nc, b)) .>= 0)
+    for q in ((i-1)<<N)+1:(i<<N)
+        @inbounds anypos = anypos .| (m.ccache.vals[pos[q]] - m.clevel .>= 0)
     end
-    for j in rng
-        anypos[j] || return false
-    end
-    return true
+    return all(j -> anypos[j], rng)
 end
 
 """
@@ -378,6 +437,16 @@ end
 @inline cornervalues(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}) where {N,Nf,Nc,Nfc,NL,FT} =
     ntuple(b -> (k = cornerkey(nc, b - 1); SVector{Nfc,FT}(vcat(fvalue(m, k), cvalue(m, k)))), Val(1 << N))
 
+"Positions of the corner values of the candidates of one stage in the tables (see `cornerpositions!`)."
+struct CornerPositions
+    f::Vector{Int32}
+    c::Vector{Int32}
+end
+@inline cornervalue(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, pos::CornerPositions, j::Int) where {N,Nf,Nc,Nfc,NL,FT} =
+    @inbounds SVector{Nfc,FT}(vcat(Nf == 0 ? SVector{Nf,FT}(ntuple(_ -> zero(FT), Val(Nf))) : m.fcache.vals[pos.f[j]] - m.flevel,
+        Nc == 0 ? SVector{Nc,FT}(ntuple(_ -> zero(FT), Val(Nc))) : m.ccache.vals[pos.c[j]] - m.clevel))
+@inline cornervalues(m::MDBMCore{N}, pos::CornerPositions, i::Int) where {N} = ntuple(b -> cornervalue(m, pos, ((i - 1) << N) + b), Val(1 << N))
+
 "Mean, sum of squares, fitted gradient and sign flags of the corner values of a cube."
 @inline function cornerstats(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, vals) where {N,Nf,Nc,Nfc,NL,FT}
     nco = 1 << N
@@ -415,8 +484,8 @@ end
 Fit the cube: returns `(accepted, CubeData)`.
 All corner values must already be in the caches.
 """
-function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,Nfc,FT,NL}, opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
-    vals = cornervalues(m, nc)
+fitcube(m::MDBMCore, nc::NCube, seed::CubeData, opt::FitOptions) = fitcube(m, nc, seed, opt, cornervalues(m, nc), (d, b) -> nothing)
+function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,Nfc,FT,NL}, opt::FitOptions, vals::Tuple, far::F) where {N,Nf,Nc,Nfc,NL,FT,F}
     fbar, ss, G, anypos, anyneg, rng, trng = cornerstats(m, vals)
     blank = seed
     parent = seed.parent
@@ -485,7 +554,7 @@ function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,
         ok0, ξ0, _, _, mask0 = closestfeasible(G, fbar, zero(SVector{Nfc,Bool}), Val(Nf))
         ok0 || return false, blank
         norm(ξ0, opt.normp) < 1 + tol || return false, blank
-        ok || return true, CubeData{N,Nfc,FT,NL}(ξ0, fbar, G, mask0, parent, seed.pfbar, seed.pg, seed.perr, FT(NaN), rng, trng, seed.dd, allaxes(Val(N)), seed.origin)
+        ok || return true, CubeData{N,Nfc,FT,NL}(ξ0, fbar, G, mask0, parent, seed.pfbar, seed.pg, seed.perr, FT(NaN), rng, trng, seed.dd, allaxes(Val(N)), seed.origin, sidemask(m, vals))
     else
         ok || return false, blank
         norm(ξ, opt.normp) < 1 + tol || return false, blank
@@ -496,7 +565,7 @@ function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,
     # with a tolerance per parameter the distances are measured in units of these tolerances
     isempty(opt.errorscale) || (half = half ./ SVector{N,FT}(ntuple(d -> FT(opt.errorscale[d]), Val(N))))
     metric = opt.errormetric
-    dd = opt.directional ? seconddifferences(m, nc, seed, FT(opt.inheritederror), vals) : seed.dd
+    dd = opt.directional ? seconddifferences(m, nc, seed, FT(opt.inheritederror), vals, far) : seed.dd
     # An n-cube of the initial grid has only a rough estimate, which limits that of its children from below
     parts = opt.directional && all(isfinite, seed.dd) | (seed.origin != 0) ? axisparts(m, vals, G, dd, opt) : nothing
     e_res, e_par, e_mod, best = if metric === nothing
@@ -523,7 +592,7 @@ function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,
     # interior of the feasible region of a constraint-only problem): there is nothing to refine
     nactive == 0 && (err = zero(FT))
     p = opt.interpolationorder == 0 ? closestfeasible(G, fbar, zero(SVector{Nfc,Bool}), Val(Nf))[2] : ξ
-    return true, CubeData{N,Nfc,FT,NL}(p, fbar, G, mask, parent, seed.pfbar, seed.pg, seed.perr, err, rng, trng, dd, best[2], seed.origin)
+    return true, CubeData{N,Nfc,FT,NL}(p, fbar, G, mask, parent, seed.pfbar, seed.pg, seed.perr, err, rng, trng, dd, best[2], seed.origin, sidemask(m, vals))
 end
 
 """
@@ -532,7 +601,7 @@ of the n-cube. Along an axis that was just halved it is measured over the parent
 the one next to it) and divided by 4, the reduction of a smooth function; along the other axes
 that of the parent is kept. `keep` is the part of the parent's value below which it never falls.
 """
-@inline function seconddifferences(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,Nfc,FT,NL}, keep::FT, vals) where {N,Nf,Nc,Nfc,NL,FT}
+@inline function seconddifferences(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,Nfc,FT,NL}, keep::FT, vals, farvalue::F) where {N,Nf,Nc,Nfc,NL,FT,F}
     (seed.origin == 0 || isnan(seed.pfbar[1])) && return griddifferences(m, nc, seed, vals)
     dd = MMatrix{N,Nfc,FT,NL}(seed.dd)
     for d in 1:N
@@ -542,10 +611,12 @@ that of the parent is kept. `keep` is the part of the parent's value below which
         q = SVector{Nfc,FT}(ntuple(_ -> FT(-1), Val(Nfc)))
         for b in 0:(1<<N)-1
             ((b >> (d - 1)) & 1) == 0 || continue
-            k0 = cornerkey(nc, b)
-            kf = Base.setindex(k0, k0[d] + (lower ? 2s : -s), d)
-            far = storedvalue(m, kf)
-            far === nothing && continue
+            far = farvalue(d, b)                          # from the sibling, if it is there
+            if far === nothing
+                k0 = cornerkey(nc, b)
+                far = storedvalue(m, Base.setindex(k0, k0[d] + (lower ? 2s : -s), d))
+                far === nothing && continue
+            end
             @inbounds v0, v1 = vals[b+1], vals[(b|(1<<(d-1)))+1]
             a = abs.(lower ? far + v0 - 2 * v1 : far + v1 - 2 * v0)
             q = ifelse.(a .> q, a, q)                    # not evaluated or not finite (NaN): skipped
@@ -694,22 +765,28 @@ function stage!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, pare
     newf = 0
     # constraint functions in the given order: each is evaluated only in the cubes that are
     # not entirely infeasible for the previous ones
+    cpos = fpos = Int32[]
     for g in eachindex(m.c)
-        rng = m.cgroups[g]
-        newc += evaluate_c!(core, m.c[g], rng, missingckeys(core.ccache, cands, first(rng)))
-        cands, parents = dropinfeasible(core, cands, parents, rng)
+        n = length(core.ccache)
+        g == 1 && (cpos = cornerpositions(core.ccache, cands, parents, nanvalue(core.ccache)))
+        newc += evaluate_c!(core, m.c[g], m.cgroups[g], cpos, n)
+        cands, parents, cpos = dropinfeasible(core, cands, parents, cpos, m.cgroups[g])
     end
     if Nf > 0
-        newf = evaluate_f!(m, missingkeys(core.fcache, cands))
+        fpos, newf = evaluate_f!(m, cands, parents)
     end
-    outc, outd = fitstage(core, cands, parents, opt)
+    outc, outd = fitstage(core, cands, parents, CornerPositions(fpos, cpos), opt)
     if opt.interpolationorder == 2 && !isempty(outc)
         halo = halokeys(core, outc)
-        Nf > 0 && (newf += evaluate_f!(m, [k for k in halo if !haskey(core.fcache, k)]))
+        if Nf > 0
+            n = length(core.fcache)
+            foreach(k -> position!(core.fcache, k, nanvalue(core.fcache)), halo)
+            newf += evaluatenew!(m, n)
+        end
+        n = length(core.ccache)
+        pos = isempty(m.c) ? Int32[] : Int32[position!(core.ccache, k, nanvalue(core.ccache)) for k in halo]
         for g in eachindex(m.c)
-            j0 = first(m.cgroups[g])
-            miss = [k for k in halo if (v = get(core.ccache, k, nothing); v === nothing || isnan(v[j0]))]
-            newc += evaluate_c!(core, m.c[g], m.cgroups[g], miss)
+            newc += evaluate_c!(core, m.c[g], m.cgroups[g], pos, g == 1 ? n : length(core.ccache))
         end
         quadraticpoints!(core, outc, outd, opt)
     end
@@ -718,20 +795,31 @@ function stage!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, pare
     return outc, outd
 end
 
-function dropinfeasible(core::MDBMCore{N}, cands::Vector{NCube{N}}, parents, rng::UnitRange{Int}) where {N}
-    keep = reduce(vcat, overblocks(b -> Bool[feasible(core, cands[i], rng) for i in b], length(cands)))
-    return cands[keep], parents[keep]
+function dropinfeasible(core::MDBMCore{N}, cands::Vector{NCube{N}}, parents, pos::Vector{Int32}, rng::UnitRange{Int}) where {N}
+    keep = reduce(vcat, overblocks(b -> Bool[feasible(core, pos, i, rng) for i in b], length(cands)))
+    all(keep) && return cands, parents, pos
+    return cands[keep], parents[keep], vec(reshape(pos, 1 << N, :)[:, keep])
 end
 
 function fitstage(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, cands::Vector{NCube{N}}, parents::Vector{CubeData{N,Nfc,FT,NL}},
-    opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
+    pos::CornerPositions, opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
     (opt.errormetric isa AbstractMatrix && size(opt.errorfactor) != (N, N)) &&
         throw(ArgumentError("errormetric: the matrix must be $N×$N, one row and column per parameter"))
     parts = overblocks(length(cands)) do block
         outc = NCube{N}[]
         outd = CubeData{N,Nfc,FT,NL}[]
         for i in block
-            ok, d = fitcube(core, cands[i], parents[i], opt)
+            nc = cands[i]
+            # value on the far side of the sibling along axis d, for the second differences
+            far = (d, b) -> begin
+                s = UNIT >> nc.level[d]
+                lower = nc.corner[d] & s == 0
+                off = 1 << count_ones(parents[i].origin >> d)
+                k = lower ? i + off : i - off
+                (1 <= k <= length(cands) && @inbounds(cands[k]) == NCube{N}(Base.setindex(nc.corner, nc.corner[d] + (lower ? s : -s), d), nc.level)) || return nothing
+                return cornervalue(core, pos, ((k - 1) << N) + (lower ? b | (1 << (d - 1)) : b) + 1)
+            end
+            ok, d = fitcube(core, nc, parents[i], opt, cornervalues(core, pos, i), far)
             if ok
                 push!(outc, cands[i])
                 push!(outd, d)
@@ -942,7 +1030,7 @@ function quadraticpoints!(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, cubes::Vector{NCube
             end
         end
         (converged && modelfeasible(dt.g, dt.fbar, ξ, Val(Nf))) || continue
-        data[i] = CubeData{N,Nfc,FT,NL}(ξ, dt.fbar, dt.g, dt.active, dt.parent, dt.pfbar, dt.pg, dt.perr, dt.err, dt.rng, dt.trng, dt.dd, dt.axes, dt.origin)
+        data[i] = CubeData{N,Nfc,FT,NL}(ξ, dt.fbar, dt.g, dt.active, dt.parent, dt.pfbar, dt.pg, dt.perr, dt.err, dt.rng, dt.trng, dt.dd, dt.axes, dt.origin, dt.sides)
     end
     return data
 end

@@ -246,16 +246,39 @@ end
 end
 
 @testset "bookkeeping in blocks" begin
-    for k in 1:6
-        parts = [sort(unique(rand(1:50, rand(0:30)))) for _ in 1:k]
-        @test MDBM.mergesorted(parts) == sort(unique(reduce(vcat, parts)))
-    end
     n = 3 * MDBM.PARALLELCUBES
     @test reduce(vcat, MDBM.overblocks(collect, n)) == 1:n
     @test length(MDBM.blocks(10)) == 1 && length(MDBM.blocks(0)) == 1
+    # positions of the corners: taken over from the siblings or not, found on one thread or on several
+    m = MDBM.solve!(MDBM.MDBMProblem((x, y, z) -> x^2 + 4y^2 + 9z^2 - 1, (-1:0.5:1.5, -1:0.5:1.5, -1:0.5:1.5)); abstol=1e-3, verbosity=0)
+    cubes, data = m.core.ncubes, m.core.data
+    for order in (eachindex(cubes), sortperm(cubes; by=hash))
+        t = MDBM.GridTable{MDBM.PointKey{3},Int}()
+        pos = MDBM.cornerpositions(t, cubes[order], data[order], 0)
+        @test length(t) == length(Set(MDBM.cornerkey(nc, b) for nc in cubes for b in 0:7)) && all(isassigned(t.keys, p) for p in pos)
+        @test all(t.keys[pos[j]] == MDBM.cornerkey(cubes[order[((j-1)>>3)+1]], (j - 1) & 7) for j in eachindex(pos))
+    end
     # an error of the user's metric arrives as it is, also from a task
     m = MDBM.MDBMProblem((x, y) -> x^2 + y^2 - 1, (-2:0.1:2, -2:0.1:2))
     @test_throws DomainError MDBM.solve!(m; abstol=1e-3, errormetric=(dx, x) -> throw(DomainError(0)), verbosity=0)
+end
+
+@testset "a stopped evaluation leaves no points without a value" begin
+    # the wrong number of values is an error (an exception of the function itself is stored as NaN)
+    calls = Ref(0)
+    f(x, y) = (calls[] += 1) > 60 ? (1.0, 2.0) : x^2 + y^2 - 1
+    p = MDBM.MDBMProblem(f, (-1.5:0.5:1.5, -1.5:0.5:1.5))
+    @test_throws Exception MDBM.solve!(p, 4; verbosity=0)
+    @test all(v -> all(isfinite, v), values(p.fcache)) && all(k -> haskey(p.fcache, k), keys(p.fcache))
+    g(X) = length(X) > 60 ? zeros(3) : [x^2 + y^2 - 1 for (x, y) in X]
+    p = MDBM.MDBMProblem((x, y) -> x^2 + y^2 - 1, (-1.5:0.5:1.5, -1.5:0.5:1.5); vectorized=g)
+    @test_throws Exception MDBM.solve!(p, 6; verbosity=0)
+    @test all(v -> all(isfinite, v), values(p.fcache))
+    # the points of one call are sorted
+    ok = Ref(true)
+    h(X) = (ok[] &= issorted(X); [x^2 + y^2 - 1 for (x, y) in X])
+    q = MDBM.solve!(MDBM.MDBMProblem((x, y) -> x^2 + y^2 - 1, (-1.5:0.5:1.5, -1.5:0.5:1.5); vectorized=h), 4; verbosity=0)
+    @test ok[] && length(q.fcache) == length(MDBM.solve!(MDBM.MDBMProblem((x, y) -> x^2 + y^2 - 1, (-1.5:0.5:1.5, -1.5:0.5:1.5)), 4; verbosity=0).fcache)
 end
 
 @testset "constraint across a periodic seam, 3D region" begin

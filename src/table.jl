@@ -67,6 +67,23 @@ function Base.setindex!(t::GridTable{K}, v, key) where {K}
     2 * length(t.keys) > length(t.slots) && reslot!(t, 2 * length(t.slots))
     return t
 end
+"Position of `k` in the arrays; a new point is added with the value `v`."
+@inline function position!(t::GridTable{K}, k::K, v) where {K}
+    s, i = findslot(t, k)
+    i == 0 || return i
+    push!(t.keys, k)
+    push!(t.vals, v)
+    n = length(t.keys)
+    @inbounds t.slots[s] = n
+    2n > length(t.slots) && reslot!(t, 2 * length(t.slots))
+    return n
+end
+"Remove the entries after the first `n`."
+function truncate!(t::GridTable, n::Int)
+    resize!(t.keys, n)
+    resize!(t.vals, n)
+    return reslot!(t, length(t.slots))
+end
 function reslot!(t::GridTable, n::Int)
     t.slots = slots = zeros(Int32, n)
     mask = n - 1

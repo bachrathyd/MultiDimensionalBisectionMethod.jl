@@ -13,7 +13,10 @@ contributors.
 | File | Content |
 |---|---|
 | `grid.jl` | integer grid coordinates, `GridAxis`, `NCube`, axis values |
+| `table.jl` | hash table of the stored values |
 | `problem.jl` | `MDBMProblem`, `MDBMCore`, conversion of the returned values |
+| `tree.jl` | the tree of the splits: which n-cube was halved along which axes |
+| `parallel.jl` | bookkeeping in blocks on several threads |
 | `stage.jl` | evaluation of a batch of n-cubes, the fits (order 0, 1, 2), constraints, error indicator |
 | `refine.jl` | selection rules, splitting, level grading |
 | `neighbours.jl` | neighbour check |

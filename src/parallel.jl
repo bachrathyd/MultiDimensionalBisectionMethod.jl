@@ -54,12 +54,12 @@ end
 "The corner points of the n-cubes for which `missing(key)` is true, sorted, each once."
 function cornerswhere(missing::F, cubes::Vector{NCube{N}}) where {F,N}
     parts = overblocks(length(cubes)) do block
-        miss = Set{PointKey{N}}()
+        miss = GridTable{PointKey{N},Nothing}()
         for i in block, b in 0:(1<<N)-1
             k = cornerkey(cubes[i], b)
-            missing(k) && push!(miss, k)
+            missing(k) && (miss[k] = nothing)
         end
-        sort!(collect(miss))
+        sort!(miss.keys)
     end
     return mergesorted(parts)
 end

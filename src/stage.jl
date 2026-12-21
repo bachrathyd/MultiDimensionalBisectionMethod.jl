@@ -88,23 +88,33 @@ end
 # changes equation j by ±Δ_j is Ĝ(ĜᵀĜ)⁻¹(±Δ̂), which is larger than the single distances when the
 # gradients are close to parallel; the largest norm over the sign patterns is taken.
 # `measure` gives the size of a displacement vector in the coordinates of `Gp` (default: its length).
-@inline function modeldistance(Gp::SMatrix{N,M,FT}, Δ::SVector{M,FT}, mask::SVector{M,Bool}, measure::F=norm) where {N,M,FT,F}
+@inline modeldistance(Gp::SMatrix{N,M,FT}, Δ::SVector{M,FT}, mask::SVector{M,Bool}, measure::F=norm) where {N,M,FT,F} =
+    modeldistance(distancefactors(Gp, mask), Gp, Δ, measure)
+@inline function distancefactors(Gp::SMatrix{N,M,FT}, mask::SVector{M,Bool}) where {N,M,FT}
     w = SVector{M,FT}(ntuple(Val(M)) do j
         mask[j] || return zero(FT)
         n = norm(Gp[:, j])
         n > 0 ? inv(n) : zero(FT)
     end)
-    dist = Δ .* w
     k = count(>(0), w)
-    (k <= 1 || k > N || k > 6) && return separatedistance(Gp, dist, w, measure)
     Ghat = SMatrix{N,M,FT}(ntuple(i -> Gp[i] * w[(i-1)÷N+1], Val(N * M)))
+    (k <= 1 || k > N || k > 6) && return (w, 0, Ghat)
     A = Ghat' * Ghat + SMatrix{M,M,FT}(Diagonal(SVector{M,FT}(ntuple(j -> w[j] > 0 ? zero(FT) : one(FT), Val(M)))))
-    det(A) > 1e-12 || return separatedistance(Gp, dist, w, measure)
-    B = Ghat / A
-    rank = SVector{M,Int}(ntuple(j -> count(>(0), w[SOneTo(j)]) - 1, Val(M)))
+    det(A) > 1e-12 || return (w, 0, Ghat)
+    return (w, k, Ghat / A)
+end
+@inline function modeldistance((w, k, B)::Tuple{SVector{M,FT},Int,SMatrix{N,M,FT}}, Gp::SMatrix{N,M,FT}, Δ::SVector{M,FT}, measure::F) where {N,M,FT,F}
+    dist = Δ .* w
+    k == 0 && return separatedistance(Gp, dist, w, measure)
     worst = zero(FT)
     for bits in 0:(1<<(k-1))-1
-        s = SVector{M,FT}(ntuple(j -> (w[j] > 0 && rank[j] > 0 && ((bits >> (rank[j] - 1)) & 1) == 1) ? -dist[j] : dist[j], Val(M)))
+        s = dist
+        r = -1                                       # position of equation j among the active ones, from 0
+        for j in 1:M
+            w[j] > 0 || continue
+            r += 1
+            r > 0 && ((bits >> (r - 1)) & 1) == 1 && (s = setindex(s, -dist[j], j))
+        end
         worst = max(worst, FT(measure(B * s)))
     end
     return worst
@@ -153,7 +163,7 @@ function fitoptions(; also=(), kwargs...)
     return opt
 end
 
-function missingkeys(cache::Dict{PointKey{N},V}, cubes::Vector{NCube{N}}) where {N,V}
+function missingkeys(cache::GridTable{PointKey{N},V}, cubes::Vector{NCube{N}}) where {N,V}
     return cornerswhere(k -> !haskey(cache, k), cubes)
 end
 
@@ -234,7 +244,7 @@ end
 end
 
 "Corner points of the cubes at which component `j` of the constraint vector is not known yet."
-function missingckeys(cache::Dict{PointKey{N},V}, cubes::Vector{NCube{N}}, j::Int) where {N,V}
+function missingckeys(cache::GridTable{PointKey{N},V}, cubes::Vector{NCube{N}}, j::Int) where {N,V}
     return cornerswhere(cubes) do k
         v = get(cache, k, nothing)
         v === nothing || isnan(v[j])
@@ -364,8 +374,12 @@ function closestfeasible(G::SMatrix{N,M,FT}, fbar::SVector{M,FT}, eqmask::SVecto
     return modelfeasible(G, fbar, ξ, Val(Nf)), ξ, Ghat, A, mask
 end
 
+"Values of the equations and constraints at the corners of an n-cube, minus the contour levels; the order is that of `cornerkey`."
+@inline cornervalues(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}) where {N,Nf,Nc,Nfc,NL,FT} =
+    ntuple(b -> (k = cornerkey(nc, b - 1); SVector{Nfc,FT}(vcat(fvalue(m, k), cvalue(m, k)))), Val(1 << N))
+
 "Mean, sum of squares, fitted gradient and sign flags of the corner values of a cube."
-@inline function cornerstats(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}) where {N,Nf,Nc,Nfc,NL,FT}
+@inline function cornerstats(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, vals) where {N,Nf,Nc,Nfc,NL,FT}
     nco = 1 << N
     fbar = zero(SVector{Nfc,FT})
     ss = zero(SVector{Nfc,FT})
@@ -375,8 +389,7 @@ end
     inf = SVector{Nfc,FT}(ntuple(_ -> FT(Inf), Val(Nfc)))
     lo1, lo2, hi1, hi2 = inf, inf, -inf, -inf             # smallest two and largest two values
     for b in 0:nco-1
-        key = cornerkey(nc, b)
-        v = SVector{Nfc,FT}(vcat(fvalue(m, key), cvalue(m, key)))
+        @inbounds v = vals[b+1]
         fbar += v
         ss += v .* v
         G += cornersign(Val(N), FT, b) * v'
@@ -403,8 +416,8 @@ Fit the cube: returns `(accepted, CubeData)`.
 All corner values must already be in the caches.
 """
 function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,Nfc,FT,NL}, opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
-    nco = 1 << N
-    fbar, ss, G, anypos, anyneg, rng, trng = cornerstats(m, nc)
+    vals = cornervalues(m, nc)
+    fbar, ss, G, anypos, anyneg, rng, trng = cornerstats(m, vals)
     blank = seed
     parent = seed.parent
 
@@ -483,9 +496,9 @@ function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,
     # with a tolerance per parameter the distances are measured in units of these tolerances
     isempty(opt.errorscale) || (half = half ./ SVector{N,FT}(ntuple(d -> FT(opt.errorscale[d]), Val(N))))
     metric = opt.errormetric
-    dd = opt.directional ? seconddifferences(m, nc, seed, FT(opt.inheritederror)) : seed.dd
+    dd = opt.directional ? seconddifferences(m, nc, seed, FT(opt.inheritederror), vals) : seed.dd
     # An n-cube of the initial grid has only a rough estimate, which limits that of its children from below
-    parts = opt.directional && all(isfinite, seed.dd) | (seed.origin != 0) ? axisparts(m, nc, G, dd, opt) : nothing
+    parts = opt.directional && all(isfinite, seed.dd) | (seed.origin != 0) ? axisparts(m, vals, G, dd, opt) : nothing
     e_res, e_par, e_mod, best = if metric === nothing
         Gm = G ./ half
         (errorestimates(G, fbar, ss, errmask, ξ, Ghat, A, parent, seed, half, Gm, norm, norm)...,
@@ -519,8 +532,8 @@ of the n-cube. Along an axis that was just halved it is measured over the parent
 the one next to it) and divided by 4, the reduction of a smooth function; along the other axes
 that of the parent is kept. `keep` is the part of the parent's value below which it never falls.
 """
-@inline function seconddifferences(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,Nfc,FT,NL}, keep::FT) where {N,Nf,Nc,Nfc,NL,FT}
-    (seed.origin == 0 || isnan(seed.pfbar[1])) && return griddifferences(m, nc, seed)
+@inline function seconddifferences(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,Nfc,FT,NL}, keep::FT, vals) where {N,Nf,Nc,Nfc,NL,FT}
+    (seed.origin == 0 || isnan(seed.pfbar[1])) && return griddifferences(m, nc, seed, vals)
     dd = MMatrix{N,Nfc,FT,NL}(seed.dd)
     for d in 1:N
         hasaxis(seed.origin, d) || continue
@@ -530,11 +543,10 @@ that of the parent is kept. `keep` is the part of the parent's value below which
         for b in 0:(1<<N)-1
             ((b >> (d - 1)) & 1) == 0 || continue
             k0 = cornerkey(nc, b)
-            k1 = Base.setindex(k0, k0[d] + s, d)
             kf = Base.setindex(k0, k0[d] + (lower ? 2s : -s), d)
             far = storedvalue(m, kf)
             far === nothing && continue
-            v0, v1 = vcat(fvalue(m, k0), cvalue(m, k0)), vcat(fvalue(m, k1), cvalue(m, k1))
+            @inbounds v0, v1 = vals[b+1], vals[(b|(1<<(d-1)))+1]
             a = abs.(lower ? far + v0 - 2 * v1 : far + v1 - 2 * v0)
             q = ifelse.(a .> q, a, q)                    # not evaluated or not finite (NaN): skipped
         end
@@ -548,7 +560,7 @@ that of the parent is kept. `keep` is the part of the parent's value below which
 end
 # The same for an n-cube without a fitted parent, over the n-cube and the next one on either side, as far as
 # they were evaluated. An n-cube found by the neighbour check starts with the values of the n-cube next to it.
-function griddifferences(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,Nfc,FT,NL}) where {N,Nf,Nc,Nfc,NL,FT}
+function griddifferences(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::CubeData{N,Nfc,FT,NL}, vals) where {N,Nf,Nc,Nfc,NL,FT}
     dd = MMatrix{N,Nfc,FT,NL}(seed.dd)
     for d in 1:N
         s = UNIT >> nc.level[d]
@@ -558,9 +570,8 @@ function griddifferences(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::Cub
             out = ((b >> (d - 1)) & 1) == 0 ? -s : s
             far = storedvalue(m, Base.setindex(k0, k0[d] + out, d))
             far === nothing && continue
-            k1 = Base.setindex(k0, k0[d] - out, d)
             w = cellratio(m.axes[d], k0[d], out)
-            f0, f1 = vcat(fvalue(m, k0), cvalue(m, k0)), vcat(fvalue(m, k1), cvalue(m, k1))
+            @inbounds f0, f1 = vals[b+1], vals[xor(b, 1 << (d - 1))+1]
             a = w == 1 ? abs.(far + f1 - 2 * f0) : abs.(2 / (1 + FT(w)) * ((far - f0) / FT(w) + f1 - f0))
             q = ifelse.(a .> q, a, q)
         end
@@ -591,11 +602,10 @@ end
 # changes of the function values (rows: axes, columns: equations and constraints). With
 # f = f̄ + Σ g_d ξ_d + Σ ½ δ_d ξ_d² + Σ_{i<j} t_ij ξ_i ξ_j a halving along d leaves ¼ of δ_d and ½ of t_dj.
 # With order 0 the point is the centre, and its error is also the size of the n-cube across the set.
-@inline function axisparts(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, G::SMatrix{N,Nfc,FT,NL}, dd::SMatrix{N,Nfc,FT,NL}, opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
+@inline function axisparts(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, vals, G::SMatrix{N,Nfc,FT,NL}, dd::SMatrix{N,Nfc,FT,NL}, opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
     t = zeros(MMatrix{N,N,SVector{Nfc,FT}})
     for b in 0:(1<<N)-1
-        k = cornerkey(nc, b)
-        v = SVector{Nfc,FT}(vcat(fvalue(m, k), cvalue(m, k))) / (1 << N)
+        @inbounds v = vals[b+1] / (1 << N)
         for i in 1:N, j in i+1:N
             t[i, j] += ((b >> (i - 1)) & 1) == ((b >> (j - 1)) & 1) ? v : -v
         end
@@ -617,8 +627,9 @@ end
 @inline function axischoice(Gm::SMatrix{N,M,FT}, parts::Tuple, mask::SVector{M,Bool}, measure::F, opt::FitOptions) where {N,M,FT,F}
     err, gain = parts
     all(ntuple(j -> !mask[j] || all(isfinite, err[:, j]), Val(M))) || return FT(NaN), allaxes(Val(N))
-    total = modeldistance(Gm, SVector{M,FT}(ntuple(j -> mask[j] ? sum(err[:, j]) : zero(FT), Val(M))), mask, measure)
-    g = SVector{N,FT}(ntuple(d -> modeldistance(Gm, SVector{M,FT}(ntuple(j -> mask[j] ? gain[d, j] : zero(FT), Val(M))), mask, measure), Val(N)))
+    fac = distancefactors(Gm, mask)
+    total = modeldistance(fac, Gm, SVector{M,FT}(ntuple(j -> mask[j] ? sum(err[:, j]) : zero(FT), Val(M))), measure)
+    g = SVector{N,FT}(ntuple(d -> modeldistance(fac, Gm, SVector{M,FT}(ntuple(j -> mask[j] ? gain[d, j] : zero(FT), Val(M))), measure), Val(N)))
     top = maximum(g)
     top > 0 || return total, allaxes(Val(N))
     axes = UInt16(0)
@@ -760,6 +771,14 @@ end
 
 function takeunfitted!(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, refit::Bool) where {N,Nf,Nc,Nfc,NL,FT}
     refit && fill!(core.fitted, false)
+    n0 = something(findfirst(!, core.fitted), length(core.fitted) + 1)
+    if !any(@view core.fitted[n0:end])                       # the children of the last refinement are at the end
+        cands, parents = core.ncubes[n0:end], core.data[n0:end]
+        resize!(core.ncubes, n0 - 1)
+        resize!(core.data, n0 - 1)
+        resize!(core.fitted, n0 - 1)
+        return cands, parents
+    end
     idx = findall(!, core.fitted)
     cands = core.ncubes[idx]
     parents = core.data[idx]

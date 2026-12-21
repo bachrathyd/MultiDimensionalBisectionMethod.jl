@@ -117,8 +117,8 @@ All the numerical work is done on this type, so it is compiled once per problem 
 """
 struct MDBMCore{N,Nf,Nc,Nfc,NL,FT,AX}
     axes::AX
-    fcache::Dict{PointKey{N},SVector{Nf,FT}}
-    ccache::Dict{PointKey{N},SVector{Nc,FT}}
+    fcache::GridTable{PointKey{N},SVector{Nf,FT}}
+    ccache::GridTable{PointKey{N},SVector{Nc,FT}}
     ncubes::Vector{NCube{N}}
     data::Vector{CubeData{N,Nfc,FT,NL}}
     fitted::Vector{Bool}
@@ -270,7 +270,7 @@ function MDBMCore(::Val{N}, ::Val{nf}, ::Val{nc}, ::Type{FT}, ax, level_f, level
     fl = level_f === nothing ? zero(SVector{nf,FT}) : tosv(Val(nf), FT, level_f)
     cl = level_c === nothing ? zero(SVector{nc,FT}) : tosv(Val(nc), FT, level_c)
     MDBMCore{N,nf,nc,nfc,N * nfc,FT,typeof(ax)}(ax,
-        Dict{PointKey{N},SVector{nf,FT}}(), Dict{PointKey{N},SVector{nc,FT}}(),
+        GridTable{PointKey{N},SVector{nf,FT}}(), GridTable{PointKey{N},SVector{nc,FT}}(),
         initial, fill(blank, length(initial)), fill(false, length(initial)), Set{NCube{N}}(), fl, cl, StepLog[], StepSummary[],
         Dict{NCube{N},Tuple{SVector{nfc,FT},SVector{nfc,FT}}}(), Dict{NCube{N},Tuple{UInt16,UInt16}}(), Ref(0), Any[])
 end
@@ -411,7 +411,7 @@ function axesextend!(m::MDBMProblem{N}, axis; prepend=(), append=(), initialcube
     end
     return m
 end
-function rekey!(cache::Dict, sh)
+function rekey!(cache::AbstractDict, sh)
     items = collect(cache)
     empty!(cache)
     for (k, v) in items

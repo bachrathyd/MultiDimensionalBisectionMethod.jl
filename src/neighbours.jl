@@ -1,11 +1,11 @@
-"Sign condition of the equations (and feasibility of the constraints) on one face of a cube."
-function facesignchange(m::MDBMCore{N,Nf,Nc,Nfc}, nc::NCube{N}, dir::Int, upper::Bool) where {N,Nf,Nc,Nfc}
+"Sign condition of the equations (and feasibility of the constraints) on one face of a cube, given by the cube or its corner values."
+facesignchange(m::MDBMCore, nc::NCube, dir::Int, upper::Bool) = facesignchange(m, cornervalues(m, nc), dir, upper)
+function facesignchange(m::MDBMCore{N,Nf,Nc,Nfc}, vals::Tuple, dir::Int, upper::Bool) where {N,Nf,Nc,Nfc}
     anypos = zero(SVector{Nfc,Bool})
     anyneg = zero(SVector{Nfc,Bool})
     for b in 0:(1<<N)-1
         (((b >> (dir - 1)) & 1) == 1) == upper || continue
-        key = cornerkey(nc, b)
-        v = vcat(fvalue(m, key), cvalue(m, key))
+        @inbounds v = vals[b+1]
         anypos = anypos .| (v .>= 0)
         anyneg = anyneg .| (v .<= 0)
     end
@@ -80,9 +80,13 @@ function checkneighbour!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, opt::FitOptions; nei
             @inbounds seeds[i] && isjump(core, i, jumpcheck) && (seeds[i] = false)
         end
     end
-    front, frontdata = core.ncubes[seeds], core.data[seeds]
+    idx = findall(seeds)
+    front, frontdata = view(core.ncubes, idx), view(core.data, idx)
     # n-cubes that wait for their evaluation: one that is reached by the search is evaluated here
-    waiting = Dict{NCube{N},Int}(core.ncubes[i] => i for i in eachindex(core.fitted) if !core.fitted[i])
+    waiting = Dict{NCube{N},Int}()
+    all(core.fitted) || for i in eachindex(core.fitted)
+        core.fitted[i] || (waiting[core.ncubes[i]] = i)
+    end
     taken = Int[]
     active = Set{NCube{N}}()
     added = 0
@@ -95,7 +99,8 @@ function checkneighbour!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, opt::FitOptions; nei
         appendcubes!(core, outc, outd)
         isempty(active) || union!(active, outc)
         added += length(outc)
-        front, frontdata = outc, outd
+        idx = collect(length(core.ncubes)-length(outc)+1:length(core.ncubes))          # the n-cubes just added
+        front, frontdata = view(core.ncubes, idx), view(core.data, idx)
     end
     if !isempty(taken)
         sort!(taken)
@@ -106,11 +111,20 @@ function checkneighbour!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, opt::FitOptions; nei
     return added
 end
 
+"The faces with a sign change as a bit mask: bit 2(d-1) + upper."
+@inline function sidemask(core::MDBMCore{N}, vals) where {N}
+    m = UInt32(0)
+    for d in 1:N, upper in (false, true)
+        m |= UInt32(facesignchange(core, vals, d, upper)) << (2 * (d - 1) + upper)
+    end
+    return m
+end
+
 """
 Parts of the neighbours of the cubes in `front` that were not examined yet, and their data before
 the fit. `active` (the set of the current n-cubes) is filled when it is needed for the first time.
 """
-function neighbourcandidates(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, front::Vector{NCube{N}}, frontdata::Vector{CubeData{N,Nfc,FT,NL}},
+function neighbourcandidates(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, front::AbstractVector{NCube{N}}, frontdata::AbstractVector{CubeData{N,Nfc,FT,NL}},
     active::Set{NCube{N}}, waiting::Dict{NCube{N},Int}, taken::Vector{Int}, mode::Symbol, directional::Bool) where {N,Nf,Nc,Nfc,NL,FT}
     cands = NCube{N}[]
     parents = CubeData{N,Nfc,FT,NL}[]
@@ -157,8 +171,7 @@ function neighbourcandidates(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, front::Vector{NC
     else
         # bit 2(d-1) + upper: the neighbour on that side is examined
         sides = reduce(vcat, overblocks(length(front)) do block
-            UInt32[sum(UInt32(mode === :facing || facesignchange(core, front[i], d, upper)) << (2 * (d - 1) + upper) for d in 1:N for upper in (false, true))
-                   for i in block]
+            UInt32[mode === :facing ? UInt32((1 << 2N) - 1) : sidemask(core, cornervalues(core, front[i])) for i in block]
         end)
         for i in eachindex(front), d in 1:N, upper in (false, true)
             (sides[i] >> (2 * (d - 1) + upper)) & 0x1 == 0x1 || continue

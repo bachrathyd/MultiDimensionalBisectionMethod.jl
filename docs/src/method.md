@@ -89,6 +89,6 @@ solution. [The surface has small holes](@ref) shows how to find and close them.
 ## Storage
 
 Every grid point has integer coordinates on a virtual grid fine enough for 40 halvings of
-each initial cell. Function values are kept in a hash map keyed by these integers, so a value
+each initial cell. Function values are kept in a hash table keyed by these integers, so a value
 is never computed twice, a neighbour is found by integer arithmetic, and refined grid values
 are computed on demand rather than stored.

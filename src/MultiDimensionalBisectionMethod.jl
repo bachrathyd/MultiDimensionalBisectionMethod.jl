@@ -22,6 +22,7 @@ export MDBMProblem, GridAxis, NCube,
     getcubeerror, errorhistogram, getcubelevel, jumpcubes, dropcubes!, getsidedata, interpolatesidedata, recreate, solvelevels, predictstep, axesextend!
 
 include("grid.jl")
+include("table.jl")
 include("problem.jl")
 include("tree.jl")
 include("parallel.jl")

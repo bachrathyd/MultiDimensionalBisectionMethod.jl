@@ -144,10 +144,7 @@ coordinates and are not evaluated yet. Returns the number of n-cubes split.
 """
 function splitcubes!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, idx::Vector{Int}, masks::Vector{UInt16}; each::Bool=false) where {N,Nf,Nc,Nfc,NL,FT}
     isempty(idx) && return 0
-    children = NCube{N}[]
-    seeds = CubeData{N,Nfc,FT,NL}[]
-    sizehint!(children, length(idx) << N)
-    sizehint!(seeds, length(idx) << N)
+    children, seeds = m.ncubes, m.data                          # appended in place, the parents are removed afterwards
     for (k, i) in enumerate(idx)
         nc, dt = m.ncubes[i], m.data[i]
         # every child carries the point, the linear model and the second differences of this n-cube
@@ -159,9 +156,9 @@ function splitcubes!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, idx::Vector{Int}, masks::Ve
     deleteat!(m.ncubes, idx)
     deleteat!(m.data, idx)
     deleteat!(m.fitted, idx)
-    append!(m.ncubes, children)
-    append!(m.data, seeds)
-    append!(m.fitted, fill(false, length(children)))
+    old = length(m.fitted)
+    resize!(m.fitted, length(m.ncubes))
+    fill!(@view(m.fitted[old+1:end]), false)
     return length(idx)
 end
 
@@ -379,13 +376,15 @@ function flatrange(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, rc, nc::NCube{N}, origin::UIn
         done = true
         for j in 1:Nf
             total = sum(abs, share[:, j])
-            left = sum(ntuple(d -> ldexp(abs(share[d, j]), a.level[d] - nc.level[d]), Val(N)))
+            left = leftover(share, j, a.level, nc.level)
             left <= ldexp(total, -levels) * (1 + FT(1e-6)) || (done = false)
         end
         done && return true
     end
     return false
 end
+@inline leftover(share::SMatrix{N,Nf,FT}, j::Int, la::NTuple{N,Int8}, ln::NTuple{N,Int8}) where {N,Nf,FT} =
+    sum(ntuple(d -> ldexp(abs(share[d, j]), Int(la[d]) - Int(ln[d])), Val(N)))
 function cornergradient(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}) where {N,Nf,Nc,Nfc,NL,FT}
     G = zero(SMatrix{N,Nf,FT})
     for b in 0:(1<<N)-1

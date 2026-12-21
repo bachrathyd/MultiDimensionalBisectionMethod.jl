@@ -319,6 +319,7 @@ freememory(memorylimit, extra) = (!isfinite(memorylimit) || extra < 2^28 || Sys.
 
 "Approximate memory of the stored values and n-cubes in bytes (the arrays only, so `BigFloat` values count as pointers)."
 function memoryestimate(m::MDBMProblem)
+    table(d::GridTable) = tablebytes(d)
     table(d::Dict) = length(d.slots) * (1 + elsize(d.keys) + elsize(d.vals))
     elsize(v) = isempty(v) ? 0 : sizeof(v) ÷ length(v)
     c = m.core

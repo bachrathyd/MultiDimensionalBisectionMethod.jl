@@ -1054,6 +1054,49 @@ end
     @test (@allocated MDBM.fitcube(m.core, m.ncubes[1], nanp, opt)) <= (VERSION >= v"1.11" ? 0 : 2000)
 end
 
+@testset "bookkeeping: jump test and choice of the axes" begin
+    peak(x, y) = y - 0.3 * sin(3x) - 0.8 * exp(-40 * (x - 0.31)^2)
+    m = solve!(MDBMProblem(peak, (-2:0.5:2, -2:0.5:2)); abstol=1e-5, verbosity=0)
+    @test (length(m.ncubes), length(m.fcache)) == (2014, 3415)
+    i = argmax([maximum(nc.level) for nc in m.ncubes])
+    nc, d = m.ncubes[i], m.data[i]
+    MDBM.flatrange(m.core, d.rng, nc, d.origin, 4)
+    @test (@inferred MDBM.flatrange(m.core, d.rng, nc, d.origin, 4)) isa Bool
+    G, one2 = SMatrix{3,2}(1.0, 0.2, 0.1, -0.3, 1.0, 0.4), SVector(1.0, 1.0)
+    @test (@inferred MDBM.modeldistance(G, one2, SVector(true, true))) isa Float64
+    @test MDBM.modeldistance(G, one2, SVector(true, false)) ≈ 1 / norm(G[:, 1])
+    # the largest displacement over the sign patterns, against the direct solution
+    @test MDBM.modeldistance(G, one2, SVector(true, true)) ≈ maximum(s -> norm(G * ((G' * G) \ s)), (SVector(1.0, 1.0), SVector(1.0, -1.0)))
+    # the jump test must not dominate: it once took 80 % of the time and two thirds of the memory
+    bytes(k) = @allocated solve!(MDBMProblem(peak, (-2:0.5:2, -2:0.5:2)); abstol=1e-5, verbosity=0, jumpcheck=k)
+    bytes(0), bytes(4)
+    VERSION >= v"1.11" && @test bytes(4) < 1.5 * bytes(0)
+end
+
+@testset "hash table of the grid points" begin
+    for N in 1:4
+        t, d = MDBM.GridTable{NTuple{N,Int64},Int}(), Dict{NTuple{N,Int64},Int}()
+        for i in 1:5000                                                   # many repeated keys, different levels
+            k = ntuple(_ -> Int64(rand(0:12)) << rand((20, 38, 40)), N)
+            t[k] = i; d[k] = i
+        end
+        @test length(t) == length(d) && t == d && d == t
+        @test all(k -> t[k] == d[k], keys(d)) && sort(collect(keys(t))) == sort(collect(keys(d)))
+        @test all(i -> t.keys[i] in keys(d), 1:length(t)) && allunique(t.keys)
+        k = ntuple(_ -> Int64(7), N)
+        @test !haskey(t, k) && get(t, k, -1) == -1 && !(k in keys(t))
+        @test_throws KeyError t[k]
+        @test isempty(empty!(t)) && !haskey(t, first(keys(d)))
+    end
+    m = solve!(MDBMProblem(nsphere, ax2), 3; verbosity=0)
+    x = (MDBM.UNIT, Int64(0))
+    @test m.fcache[x] == m.fcache[Int128.(x)] && m.fcache isa AbstractDict
+    # few collisions: the points are searched at about 1.5 places on average
+    probes(t, k) = mod(MDBM.findslot(t, k)[1] - 1 - (MDBM.gridhash(k) % Int), length(t.slots)) + 1
+    m = solve!(MDBMProblem(nsphere, ax3), 4; verbosity=0)
+    @test sum(k -> probes(m.fcache, k), m.fcache.keys) / length(m.fcache) < 2.5
+end
+
 @testset "evaluated points and show" begin
     m = solve!(MDBMProblem(nsphere, ax2), 2; verbosity=0)
     x, y = getevaluatedpoints(m)

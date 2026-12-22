@@ -28,7 +28,7 @@ mdbmplot(reconstruct(problem))
 
 The functions and keywords have the names of the Julia package, without `!`; `help mdbm.MDBMProblem` lists them. Differences and
 speed: [Python and MATLAB](https://bachrathyd.github.io/MultiDimensionalBisectionMethod.jl/dev/languages/) in the documentation.
-Examples: [examples](examples). Tests: `runtests("tests")`.
+Examples: folder `examples`. Tests: `runtests("tests")`.
 
 The earlier version, written in MATLAB ([File Exchange 69414](https://www.mathworks.com/matlabcentral/fileexchange/69414)), can stay
 on the path: its function `mdbm(...)` and the names `mdbm.…` of this version do not disturb each other.

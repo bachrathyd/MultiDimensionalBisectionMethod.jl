@@ -1,5 +1,25 @@
-const SOLVEKEYWORDS = (:directions, :refinementratio, :abstol, :selection, :maxleveldiff, :globalleveldiff, :balancecheck, :jumpcheck, :neighbourcheck,
-    :neighbourmode, :maxneighbouriteration, :timelimit, :evaluationlimit, :memorylimit, :predictionthreshold, :sidedatatol, :sidedatametric, :verbosity, :warnings)
+"The keywords of `solve!` that are not in `FitOptions`."
+Base.@kwdef struct SolveOptions
+    directions::Any = nothing
+    refinementratio::Float64 = 1.0
+    abstol::Any = 0.0
+    selection::Symbol = :minmax
+    maxleveldiff::Int = 1
+    globalleveldiff::Int = 0
+    balancecheck::Symbol = :end
+    jumpcheck::Any = :auto
+    neighbourcheck::Symbol = :end                # `:every` for isolated points
+    neighbourmode::Symbol = :signchange
+    maxneighbouriteration::Int = 0
+    timelimit::Float64 = Inf
+    evaluationlimit::Float64 = Inf
+    memorylimit::Float64 = Sys.total_memory() / 2
+    predictionthreshold::Float64 = 5.0
+    sidedatatol::Float64 = 0.0
+    sidedatametric::Any = defaultsidemetric
+    verbosity::Int = 1
+    warnings::Bool = true
+end
 
 """
     solve!(problem::MDBMProblem, steps::Integer; kwargs...) -> problem
@@ -111,44 +131,64 @@ See also [`MDBMProblem`](@ref), [`getinterpolatedsolution`](@ref), [`reconstruct
 [`FitOptions`](@ref), [`refine!`](@ref), [`checkneighbour!`](@ref), [`predictstep`](@ref),
 [`solvelevels`](@ref).
 """
-function solve!(m::MDBMProblem{N}, iteration::Integer;
-    directions=nothing, refinementratio::Real=1.0, abstol::Union{Real,Tuple,AbstractVector}=0.0, selection::Symbol=:minmax,
-    maxleveldiff::Integer=1, globalleveldiff::Integer=0, balancecheck::Symbol=:end, jumpcheck::Union{Integer,Symbol}=:auto,
-    neighbourcheck::Symbol=defaultorder(m) == 0 ? :every : :end, neighbourmode::Symbol=:signchange, maxneighbouriteration::Integer=0,
-    timelimit::Real=Inf, evaluationlimit::Real=Inf, memorylimit::Real=Sys.total_memory() / 2, predictionthreshold::Real=5.0,
-    sidedatatol::Real=0.0, sidedatametric=defaultsidemetric,
-    verbosity::Integer=1, warnings::Bool=true, kwargs...) where {N}
+function solve!(m::MDBMProblem, iteration::Integer; kwargs...)
+    solvesteps!(erased(m), Int(iteration), keywords(values(kwargs)))
+    return m
+end
+# without a number of steps: until the tolerance or a limit is reached (MAXLEVEL halvings of every axis at most)
+function solve!(m::MDBMProblem; kwargs...)
+    given = keywords(values(kwargs))
+    (any(>(0), get(given, :abstol, 0.0)) || isfinite(get(given, :timelimit, Inf)) || isfinite(get(given, :evaluationlimit, Inf))) ||
+        throw(ArgumentError("give the number of refinement steps, `solve!(problem, 5)`, or a tolerance, `solve!(problem; abstol = 1e-3)`"))
+    solvesteps!(erased(m), length(m.axes) * MAXLEVEL, given)
+    return m
+end
+
+function solvesteps!(m::MDBMProblem{N}, iteration::Int, given::Dict{Symbol,Any}) where {N}
+    get!(given, :neighbourcheck, defaultorder(m) == 0 ? :every : :end)
+    s = withkeywords(SolveOptions(), given)
+    (; directions, refinementratio, abstol, maxleveldiff, balancecheck, jumpcheck, neighbourcheck) = s
     neighbourcheck in (:end, :every, :never) || throw(ArgumentError("unknown neighbourcheck $neighbourcheck"))
     balancecheck in (:end, :every, :never) || throw(ArgumentError("unknown balancecheck $balancecheck"))
     (jumpcheck === :auto || (jumpcheck isa Integer && jumpcheck >= 0)) ||
         throw(ArgumentError("jumpcheck must be :auto, 0 (off) or the number of levels of the test"))
     0 <= refinementratio <= 1 || throw(ArgumentError("refinementratio = $refinementratio: it must be between 0 and 1"))
+    abstol isa Union{Real,Tuple,AbstractVector} || throw(TypeError(:solve!, "abstol", Union{Real,Tuple,AbstractVector}, abstol))
     (abstol isa Real && !(0 <= abstol < Inf)) && throw(ArgumentError("abstol = $abstol: it must not be negative"))
     iteration >= 0 || throw(ArgumentError("the number of steps must not be negative"))
     adaptive = refinementratio < 1 || any(>(0), abstol)
-    directions === nothing && (directions = adaptive ? :auto : :all)
-    rounds = splitrounds(m, directions)
-    isotropic(m.core, rounds) || (maxleveldiff = 0)
-    steplevel = balancecheck === :every ? maxleveldiff : 0        # grading inside the refinement loop
-    ordergiven = haskey(kwargs, :interpolationorder)
-    kwargs = (; interpolationorder=defaultorder(m), directional=rounds === :auto, kwargs...)
-    if abstol isa Real
-        opt = fitoptions(; also=SOLVEKEYWORDS, kwargs...)
-    else
+    rounds = splitrounds(m, directions === nothing ? (adaptive ? :auto : :all) : directions)
+    fit = filter(kv -> !hasfield(SolveOptions, kv[1]), given)
+    ordergiven = haskey(fit, :interpolationorder)
+    get!(fit, :interpolationorder, defaultorder(m))
+    get!(fit, :directional, rounds === :auto)
+    if !(abstol isa Real)
         # one tolerance per parameter: distances are measured in units of these tolerances
         (length(abstol) == N && all(t -> t isa Real && t > 0, abstol)) ||
             throw(ArgumentError("abstol must be a positive number or $N positive numbers, one per parameter"))
-        opt = fitoptions(; also=SOLVEKEYWORDS, errorscale=collect(Float64, abstol), kwargs...)
+        get!(fit, :errorscale, collect(Float64, abstol))
         abstol = 1.0
     end
+    opt = fitoptions(fit, fieldnames(SolveOptions))
     # n-cubes on a jump or a pole are not refined; order 0, if asked for, keeps every sign change
     jumpcheck === :auto && (jumpcheck = ordergiven && opt.interpolationorder == 0 ? 0 : 4)
     if opt.predictive && neighbourcheck === :end && (refinementratio < 1 || abstol > 0)
         # A child that was wrongly skipped must be found again before the next selection, otherwise
         # it re-enters only at the end, without a parent, and is not refined to the tolerance.
         neighbourcheck = :every
-        verbosity >= 1 && println("  predictive adaptive refinement: the neighbour check runs after every step")
+        s.verbosity >= 1 && println("  predictive adaptive refinement: the neighbour check runs after every step")
     end
+    runsteps!(m, iteration, opt, withkeywords(s, Dict{Symbol,Any}(:directions => rounds, :abstol => Float64(abstol), :jumpcheck => Int(jumpcheck),
+        :neighbourcheck => neighbourcheck, :maxleveldiff => isotropic(m.core, rounds) ? maxleveldiff : 0)))
+end
+
+# the steps of `solve!`
+function runsteps!(m::MDBMProblem, iteration::Int, opt::FitOptions, s::SolveOptions)
+    (; refinementratio, selection, maxleveldiff, globalleveldiff, balancecheck, neighbourcheck, neighbourmode, maxneighbouriteration,
+        timelimit, evaluationlimit, memorylimit, predictionthreshold, verbosity, warnings) = s
+    rounds::Union{Symbol,Vector{UInt16}}, abstol::Float64, jumpcheck::Int = s.directions, s.abstol, s.jumpcheck
+    steplevel = balancecheck === :every ? maxleveldiff : 0        # grading inside the refinement loop
+    adaptive = refinementratio < 1 || abstol > 0
     t0 = time()
     evals0 = length(m.fcache) + length(m.ccache)
     fail0 = m.core.failures[]
@@ -171,11 +211,11 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
         bytes = memoryestimate(m)
         if p !== nothing
             if time() - t0 + p.seconds >= timelimit
-                verbosity >= 1 && (erase!(live); println("  stopped before step $k: predicted ", round(p.seconds; sigdigits=3), " s exceeds the time limit"))
+                verbosity >= 1 && (erase!(live); println(string("  stopped before step $k: predicted ", round(p.seconds; sigdigits=3), " s exceeds the time limit")))
                 stopped, reason = true, "the time limit stopped the refinement"
                 break
             elseif length(m.fcache) + length(m.ccache) - evals0 + p.evaluations > evaluationlimit
-                verbosity >= 1 && (erase!(live); println("  stopped before step $k: predicted ", p.evaluations, " evaluations exceed the evaluation limit"))
+                verbosity >= 1 && (erase!(live); println(string("  stopped before step $k: predicted ", p.evaluations, " evaluations exceed the evaluation limit")))
                 stopped, reason = true, "the evaluation limit stopped the refinement"
                 break
             end
@@ -194,17 +234,17 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
             end
             if verbosity >= 1 && p.seconds >= predictionthreshold
                 erase!(live)
-                println("  step $k is predicted to take about ", round(p.seconds; sigdigits=2), " s (", p.evaluations, " evaluations, ",
-                    p.ncubes, " n-cubes; growth ", round(p.growth; digits=2), " per step)")
+                println(string("  step $k is predicted to take about ", round(p.seconds; sigdigits=2), " s (", p.evaluations, " evaluations, ",
+                    p.ncubes, " n-cubes; growth ", round(p.growth; digits=2), " per step)"))
                 draw!(live, m.core)
             end
         end
         logk = length(m.log)
-        also = sidedatatol > 0 && m.sidedata !== nothing ? sideselection(m, sidedatatol, sidedatametric) : nothing
-        nsplit, children = split!(m.core; directions=directions, refinementratio=refinementratio, abstol=abstol, selection=selection,
+        also::Union{Nothing,Vector{Bool}} = s.sidedatatol > 0 && m.sidedata !== nothing ? sideselection(m, s.sidedatatol, s.sidedatametric) : nothing
+        nsplit, children = split!(m.core, rounds; refinementratio=refinementratio, abstol=abstol, selection=selection,
             maxleveldiff=steplevel, globalleveldiff=globalleveldiff, also=also, jumpcheck=jumpcheck)
         if nsplit == 0
-            verbosity >= 1 && (erase!(live); println("  no cube needs refinement; stopped before step $k"))
+            verbosity >= 1 && (erase!(live); println(string("  no cube needs refinement; stopped before step $k")))
             break
         end
         interpolate!(m, opt, children, :refine)
@@ -229,8 +269,8 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
     if balancecheck === :end && maxleveldiff > 0
         # grade the final mesh: each pass reduces the largest level difference by one
         logk = length(m.log)
-        while (s = balancestep!(m.core; maxleveldiff=maxleveldiff)) > 0
-            graded += s
+        while (nb = balancestep!(m.core; maxleveldiff=maxleveldiff)) > 0
+            graded += nb
             interpolate!(m, opt; kind=:balance)
         end
         erase!(live)
@@ -249,20 +289,20 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
             "value there). First error, at ", x, ":\n", sprint(showerror, e))
     end
     if verbosity >= 1 && isempty(m.ncubes)
-        println("  note: no bracketing n-cube was found. The initial grid may be too coarse to show a sign change (a closed curve inside ",
-            "one cell), the function may touch zero without changing sign, or a constraint may exclude everything.")
+        println(string("  note: no bracketing n-cube was found. The initial grid may be too coarse to show a sign change (a closed curve inside ",
+            "one cell), the function may touch zero without changing sign, or a constraint may exclude everything."))
     end
     if verbosity >= 1
         Nc = length(m.ccache) > 0 || ncons(m) > 0
-        println("MDBM: ", length(m.ncubes), " n-cubes, ", length(m.fcache), " f", Nc ? string(" and ", length(m.ccache), " c") : "",
-            " evaluations, ", round(time() - t0; digits=3), " s")
+        println(string("MDBM: ", length(m.ncubes), " n-cubes, ", length(m.fcache), " f", Nc ? string(" and ", length(m.ccache), " c") : "",
+            " evaluations, ", round(time() - t0; digits=3), " s"))
         if verbosity >= 2
             efficiencyline(stdout, m.core, ncons(m))
-            println()
+            println("")
             errorhistogram(stdout, m.core; abstol=abstol)
         end
         nbad = count(v -> !all(isfinite, v), values(m.fcache))
-        nbad > 0 && println("  note: the function is NaN or Inf at ", nbad, " of the evaluated points; n-cubes with such a corner are not kept")
+        nbad > 0 && println(string("  note: the function is NaN or Inf at ", nbad, " of the evaluated points; n-cubes with such a corner are not kept"))
         jumps = jumpcheck > 0 ? jumpcubes(m.core; levels=jumpcheck) : fill(false, length(m.ncubes))
         if warnings && abstol > 0 && (stopped || k >= iteration)
             open = [i for i in eachindex(m.ncubes) if !(m.data[i].err < abstol) && !jumps[i] && cansplit(m.ncubes[i], m.data[i].axes)]
@@ -287,13 +327,6 @@ function solve!(m::MDBMProblem{N}, iteration::Integer;
         end
     end
     return m
-end
-
-# without a number of steps: until the tolerance or a limit is reached (MAXLEVEL halvings of every axis at most)
-function solve!(m::MDBMProblem{N}; abstol=0.0, timelimit::Real=Inf, evaluationlimit::Real=Inf, kwargs...) where {N}
-    (any(>(0), abstol) || isfinite(timelimit) || isfinite(evaluationlimit)) ||
-        throw(ArgumentError("give the number of refinement steps, `solve!(problem, 5)`, or a tolerance, `solve!(problem; abstol = 1e-3)`"))
-    return solve!(m, N * MAXLEVEL; abstol, timelimit, evaluationlimit, kwargs...)
 end
 
 # Isolated points: the linear fit can reject the one n-cube that contains the root; a sign change of every equation is safer.

@@ -1136,6 +1136,31 @@ end
     @test Set(a.ncubes) == Set(b.ncubes) && getcubeerror(a) == getcubeerror(b)
 end
 
+@testset "steps of the solution without the types of the functions" begin
+    # the driver is compiled once per size of the problem, not for every new function
+    p, q = MDBMProblem((x, y) -> x^2 + y^2 - 1, (-1.5:0.5:1.5, -1.5:0.5:1.5)), MDBMProblem((x, y) -> x - y^3, (-1.5:0.5:1.5, -1.5:0.5:1.5))
+    @test typeof(p) != typeof(q) && typeof(MDBM.erased(p)) == typeof(MDBM.erased(q)) && MDBM.erased(p).core === p.core
+    @test solve!(p, 2; verbosity=0) === p && checkneighbour!(p) == 0 && interpolate!(p) === p
+    # the parts for several threads give the same result, also on one thread
+    runs = map((0, 3)) do workers
+        MDBM.WORKERS[] = workers
+        m = MDBMProblem((x, y, z) -> x^2 + y^2 + z^2 - 1, (-1.5:0.5:1.5, -1.5:0.5:1.5, -1.5:0.5:1.5); constraint=(x, y, z) -> x + y,
+            sidedata=(x, y, z) -> x)
+        solve!(m; abstol=1e-2, verbosity=0)
+        MDBM.WORKERS[] = 0
+        m
+    end
+    @test runs[1].ncubes == runs[2].ncubes && runs[1].fcache.keys == runs[2].fcache.keys && runs[1].sidecache == runs[2].sidecache
+    @test isequal([d.p for d in runs[1].data], [d.p for d in runs[2].data])
+    # keywords
+    @test_throws TypeError solve!(p, 1; selection=3, verbosity=0)
+    @test_throws TypeError solve!(p, 1; verbosity=0.5)
+    @test_throws TypeError solve!(p, 1; abstol="small", verbosity=0)
+    @test_throws ArgumentError solve!(p, 1; tolerance=1e-3)
+    @test_throws ArgumentError solve!(p; verbosity=0)
+    @test MDBM.withkeywords(MDBM.SolveOptions(), MDBM.keywords((; abstol=1f-3, timelimit=3))).timelimit === 3.0
+end
+
 @testset "tolerance of another number type" begin
     f(x, y) = x^2 + y^2 - 1
     n = length(solve!(MDBMProblem(f, (-1.5:0.5:1.5, -1.5:0.5:1.5)); abstol=2.0^-10, verbosity=0).ncubes)

@@ -66,7 +66,7 @@ added = checkneighbour!(problem; neighbourmode = :all)    # a wider one, if part
 See also [`solve!`](@ref) (keywords `neighbourcheck`, `neighbourmode`).
 """
 function checkneighbour!(m::MDBMProblem; neighbourmode::Symbol=:signchange, maxiteration::Integer=0, jumpcheck::Integer=0, kwargs...)
-    checkneighbour!(m, fitoptions(; also=(:neighbourmode, :maxiteration, :jumpcheck), interpolationorder=defaultorder(m), kwargs...); neighbourmode=neighbourmode,
+    checkneighbour!(erased(m), fitoptions(; also=(:neighbourmode, :maxiteration, :jumpcheck), interpolationorder=defaultorder(m), kwargs...); neighbourmode=neighbourmode,
         maxiteration=maxiteration, jumpcheck=jumpcheck)
 end
 function checkneighbour!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, opt::FitOptions; neighbourmode::Symbol=:signchange,

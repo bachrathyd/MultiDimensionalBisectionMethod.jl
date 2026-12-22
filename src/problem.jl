@@ -23,7 +23,7 @@ function tosv(::Val{M}, ::Type{FT}, y) where {M,FT}
 end
 noutputs(y) = y === nothing ? 0 : y isa Number ? 1 : (y isa Tuple || y isa AbstractArray) ? length(y) : throw(ArgumentError(outputmessage(y)))
 hasbool(y) = y isa Bool || ((y isa Tuple || y isa AbstractArray) && any(v -> v isa Bool, y))
-function firstoutput(g, x0, what::String)
+function firstoutput(@nospecialize(g), x0, what::String)
     applicable(g, x0...) || throw(ArgumentError("$what is called with one argument per axis, as `f(" * join(("x$i" for i in eachindex(x0)), ", ") *
                                                  ")` for the $(length(x0)) axes given, and has no method for that. For a function of one vector write `(x...) -> f(collect(x))`."))
     y = g(x0...)
@@ -229,7 +229,18 @@ end
 end
 Base.propertynames(m::MDBMProblem) = (fieldnames(MDBMProblem)..., fieldnames(MDBMCore)...)
 
-function MDBMProblem(f, axes; constraint=nothing, constraints=nothing, vectorized=nothing, sidedata=nothing, Nf=nothing, Nc=nothing,
+"""
+The same problem without the types of the user's functions. The steps of the solution work with this one: they are compiled
+once per size of the problem (the usual ones when the package is installed) and not again for every new function. Only the
+loops over the points (`evaluateall`, `storevalues!`, `sidevalues!`) are compiled for the function that they call.
+"""
+erased(@nospecialize(m::MDBMProblem)) = erased(m.core, m.cgroups, m.sidecache, m.f, m.c, m.fvec, m.sidedata)
+erased(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT,AX}, groups::NTuple{G,UnitRange{Int}}, sidecache::Dict{PointKey{N},S}, @nospecialize(f), @nospecialize(c),
+    @nospecialize(fvec), @nospecialize(sidedata)) where {N,Nf,Nc,Nfc,NL,FT,AX,G,S} =
+    MDBMProblem{N,Nf,Nc,Nfc,NL,FT,AX,Any,NTuple{G,Any},Any,G,Any,S}(f, c, fvec, groups, sidedata, sidecache, core)
+
+function MDBMProblem(@nospecialize(f), axes; @nospecialize(constraint=nothing), @nospecialize(constraints=nothing),
+    @nospecialize(vectorized=nothing), @nospecialize(sidedata=nothing), Nf=nothing, Nc=nothing,
     contour_level_f=nothing, contour_level_c=nothing, valuetype::Union{Nothing,Type}=nothing)
     ax = Tuple(toaxis(a, i) for (i, a) in enumerate(axes))
     N = length(ax)

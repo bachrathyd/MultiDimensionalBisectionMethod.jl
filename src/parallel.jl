@@ -4,10 +4,15 @@
 
 # Below this number of n-cubes starting the tasks costs more than it saves (0.1-0.5 µs per n-cube and 10-50 µs per task).
 const PARALLELCUBES = 1000
+# Number of blocks that every step is cut into, however small it is; 0: the number of threads, and no blocks for small steps.
+# Only for the precompilation, which runs on one thread, and for tests.
+const WORKERS = Ref(0)
+workers() = WORKERS[] > 0 ? WORKERS[] : Threads.nthreads()
 
 "Blocks of `1:n` that are worth a task each; one block if there are few n-cubes or one thread."
 function blocks(n::Int)
-    k = n < PARALLELCUBES ? 1 : min(Threads.nthreads(), n ÷ (PARALLELCUBES ÷ 4))
+    least = WORKERS[] > 0 ? 1 : PARALLELCUBES ÷ 4
+    k = n < 4 * least ? 1 : min(workers(), n ÷ least)
     return [(div((i - 1) * n, k)+1):div(i * n, k) for i in 1:k]
 end
 
@@ -26,7 +31,7 @@ end
 
 "`body(i)` for `i in 1:n` on all threads, in one block of `1:n` if there is one thread or if `n < least`."
 function threaded(body::F, n::Int, least::Int=2) where {F}
-    if n < least || Threads.nthreads() == 1
+    if (n < least && WORKERS[] == 0) || workers() == 1
         foreach(body, 1:n)
     else
         Threads.@threads for i in 1:n
@@ -46,17 +51,18 @@ const PARALLELWORK = 5e-5
 the solution: nothing is stored for this point, and `(i, exception)` is added to the returned list (`solve!` warns about it).
 `cost[j]`: seconds per call in the last step, updated; a step with little work stays on one thread.
 """
-function evaluateall(cost::Vector{Float64}, j::Int, f::F, store::S, point::P, n::Int) where {F,S,P}
+function evaluateall(cost::Vector{Float64}, j::Int, @nospecialize(f), store::S, point::P, n::Int) where {S,P}
     failures = Tuple{Int,Any}[]
     n == 0 && return failures
     guard = ReentrantLock()
-    k = n * cost[j] < PARALLELWORK ? 1 : min(n, Threads.nthreads())
+    k = n * cost[j] < PARALLELWORK ? 1 : min(n, workers())
     t0 = time_ns()
-    threaded(q -> evaluateblock(f, store, point, (div((q - 1) * n, k)+1):div(q * n, k), failures, guard), k)
+    g = Ref{Any}(f)                                      # the type of `f` does not enter the type of the closure
+    threaded(q -> evaluateblock(g[], store, point, (div((q - 1) * n, k)+1):div(q * n, k), failures, guard), k)
     cost[j] = (time_ns() - t0) * 1e-9 * k / n
     return sort!(failures; by=first)
 end
-# one `try` for the whole block, entered again after an error
+# One `try` for the whole block, entered again after an error. Only this part is compiled for the user's function.
 function evaluateblock(f::F, store::S, point::P, block::UnitRange{Int}, failures, guard) where {F,S,P}
     next = first(block)
     while next <= last(block)
@@ -97,7 +103,7 @@ positions, one list each. The points follow in the table as if they had been add
 """
 function positions!(t::GridTable{K}, found::Vector{Vector{K}}, v) where {K}
     n0, m = length(t), sum(length, found; init=0)
-    if m < PARALLELCUBES || Threads.nthreads() == 1
+    if (m < PARALLELCUBES && WORKERS[] == 0) || workers() == 1
         return [Int32[position!(t, k, v) for k in points] for points in found]
     end
     first = n0 .+ cumsum([0; length.(found)])              # points before every list

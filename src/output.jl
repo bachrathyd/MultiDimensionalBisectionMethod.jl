@@ -290,8 +290,8 @@ end
 # The histogram that `solve!` redraws in place below the lines of the steps. `lines` is the
 # height of the block on the screen. The range of the axis only grows during a run: with a range
 # fitted to every step the histogram would not be seen to move.
-mutable struct LiveHistogram{IOT<:IO}
-    const io::IOT
+mutable struct LiveHistogram
+    const io::IO
     const on::Bool
     const abstol::Float64
     lines::Int

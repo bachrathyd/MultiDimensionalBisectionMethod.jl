@@ -147,18 +147,42 @@ end
     return sqrt(s)
 end
 
+# Keywords as a dictionary: nothing is compiled for a new set of them.
+function keywords(@nospecialize(kw::NamedTuple))
+    given = Dict{Symbol,Any}()
+    for j in 1:nfields(kw)
+        given[fieldname(typeof(kw), j)] = getfield(kw, j)
+    end
+    return given
+end
+
+"The options with the values `given`, converted to the types of the fields."
+withkeywords(options::T, given::Dict{Symbol,Any}) where {T} =
+    T(ntuple(j -> fieldvalue(fieldtype(T, j), fieldname(T, j), getfield(options, j), given), Val(fieldcount(T)))...)
+function fieldvalue(::Type{F}, name::Symbol, default, given::Dict{Symbol,Any})::F where {F}
+    haskey(given, name) || return default
+    v = given[name]
+    v isa F && return v
+    try
+        return convert(F, v)::F
+    catch
+        throw(TypeError(Symbol("keyword argument"), name, F, v))
+    end
+end
+
 """
     fitoptions(; kwargs...) -> FitOptions
 
 `FitOptions` from keywords, with a message that names the keyword or value that is not valid.
 `also` lists further keywords that the calling function accepts (for the message only).
 """
-function fitoptions(; also=(), kwargs...)
+fitoptions(; also=(), kwargs...) = fitoptions(keywords(values(kwargs)), also)
+function fitoptions(given::Dict{Symbol,Any}, @nospecialize(also::Tuple))
     valid = fieldnames(FitOptions)
-    for k in keys(kwargs)
+    for k in keys(given)
         k in valid || throw(ArgumentError("unknown keyword `$k`. Valid keywords: " * join((also..., valid...), ", ")))
     end
-    opt = FitOptions(; kwargs...)
+    opt = withkeywords(FitOptions(), given)
     opt.interpolationorder in (0, 1, 2) || throw(ArgumentError("interpolationorder = $(opt.interpolationorder): it must be 0, 1 or 2"))
     opt.errorindicator in (:model, :parent, :residual, :max) || throw(ArgumentError("errorindicator = :$(opt.errorindicator): it must be :model, :parent, :residual or :max"))
     opt.constraintpinning in (:auto, :closest, :mixed) || throw(ArgumentError("constraintpinning = :$(opt.constraintpinning): it must be :auto, :closest or :mixed"))
@@ -171,7 +195,7 @@ function fitoptions(; also=(), kwargs...)
         (size(W, 1) == size(W, 2) && all(isfinite, W) && W ≈ W') || throw(ArgumentError("errormetric: the matrix must be square and symmetric"))
         C = cholesky(Symmetric((W + W') / 2); check=false)
         issuccess(C) || throw(ArgumentError("errormetric: the matrix must be positive definite"))
-        opt = FitOptions(; (k => getfield(opt, k) for k in fieldnames(FitOptions) if k !== :errorfactor)..., errorfactor=Matrix(C.U))
+        opt = withkeywords(opt, Dict{Symbol,Any}(:errorfactor => Matrix(C.U)))
     elseif em !== nothing
         em isa Function || throw(ArgumentError("errormetric must be `nothing`, a symmetric positive definite matrix or a function (Δx, x) -> distance"))
         isempty(opt.errorscale) || throw(ArgumentError("give either `abstol` per parameter or `errormetric`, not both"))
@@ -277,9 +301,13 @@ function evaluatenew!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, new::UnitRange{Int}) wh
         order = sort(new; by=i -> @inbounds(keys[i]))
         raw = m.fvec([coordinates(m.core, keys[i]) for i in order])
         length(raw) == length(new) || error("the vectorized function returned $(length(raw)) values for $(length(new)) points")
-        for (k, i) in enumerate(order)
-            vals[i] = tosv(Val(Nf), FT, raw[k])
-        end
+        storevalues!(vals, order, raw)
+    end
+    return
+end
+function storevalues!(vals::Vector{SVector{Nf,FT}}, order::Vector{Int}, raw) where {Nf,FT}
+    for (k, i) in enumerate(order)
+        vals[i] = tosv(Val(Nf), FT, raw[k])
     end
     return
 end
@@ -296,7 +324,7 @@ end
 Evaluate the constraint function `c` (components `rng` of the constraint vector) at the points of the table with the
 positions `pos` where these components are not known yet; the points after the first `n` are new. Returns the number of evaluations.
 """
-function evaluate_c!(core::MDBMCore, c::C, rng::UnitRange{Int}, pos::Vector{Int32}, n::Int) where {C}
+function evaluate_c!(core::MDBMCore, @nospecialize(c), rng::UnitRange{Int}, pos::Vector{Int32}, n::Int)
     points, vals = core.ccache.keys, core.ccache.vals
     j = first(rng)
     need = unique!(sort!([p for p in pos if p <= n && isnan(vals[p][j])]))
@@ -328,13 +356,15 @@ function evaluate_side!(m::MDBMProblem{N}, cubes::AbstractVector{NCube{N}}) wher
     keys = sort!(collect(need))
     isempty(keys) && return 0
     vals = Vector{valtype(m.sidecache)}(undef, length(keys))
-    s = m.sidedata
-    threaded(i -> (@inbounds vals[i] = s(coordinates(core, keys[i])...)), length(keys))
+    sidevalues!(vals, m.sidedata, core, keys)
     for i in eachindex(keys)
         m.sidecache[keys[i]] = vals[i]
     end
     return length(keys)
 end
+
+sidevalues!(vals::Vector, s::F, core::MDBMCore, keys::Vector) where {F} =
+    threaded(i -> (@inbounds vals[i] = s(coordinates(core, keys[i])...)), length(keys))
 
 @inline fvalue(m::MDBMCore{N,0,Nc,Nfc,NL,FT}, key) where {N,Nc,Nfc,NL,FT} = SVector{0,FT}()
 @inline fvalue(m::MDBMCore, key) = m.fcache[key] - m.flevel
@@ -925,7 +955,8 @@ interpolate!(problem; refit = true, interpolationorder = 0)   # the same n-cubes
 ```
 """
 function interpolate!(m::MDBMProblem; refit::Bool=false, kwargs...)
-    interpolate!(m, fitoptions(; also=(:refit,), interpolationorder=defaultorder(m), kwargs...); refit=refit)
+    interpolate!(erased(m), fitoptions(; also=(:refit,), interpolationorder=defaultorder(m), kwargs...); refit=refit)
+    return m
 end
 interpolate!(m::MDBMProblem, opt::FitOptions; refit::Bool=false, kind::Symbol=:interpolate) =
     interpolate!(m, opt, takeunfitted!(m.core, refit), kind)

@@ -56,10 +56,10 @@ function refine!(m::MDBMCore; kwargs...)
     return n
 end
 "The work of `refine!`; the children are returned and not stored (`solve!` fits them directly)."
-function split!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}; directions=:all, refinementratio::Real=1.0, abstol::Real=0.0,
+split!(m::MDBMCore; directions=:all, kwargs...) = split!(m, splitrounds(m, directions); kwargs...)
+function split!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, rounds::Union{Symbol,Vector{UInt16}}; refinementratio::Real=1.0, abstol::Real=0.0,
     selection::Symbol=:minmax, maxleveldiff::Integer=1, globalleveldiff::Integer=0,
     also::Union{Nothing,AbstractVector{Bool}}=nothing, jumpcheck::Integer=0) where {N,Nf,Nc,Nfc,NL,FT}
-    rounds = splitrounds(m, directions)
     isotropic(m, rounds) || (maxleveldiff = 0)
     n = length(m.ncubes)
     sel = copy(m.fitted)

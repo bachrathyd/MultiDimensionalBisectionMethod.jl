@@ -1048,6 +1048,47 @@ end
     @test calls[] == count(s -> s.new_f > 0, b.log)
 end
 
+@testset "Batched: function, constraints and side data, one call per stage each" begin
+    f(x, y, z) = (x^2 + y^2 + z^2 - 1, z - 0.3x)
+    c1(x, y, z) = x + 0.4
+    c2(x, y, z) = (y + 0.9, 0.9 - y)
+    s(x, y, z) = (w=x * y,)
+    ax = ntuple(_ -> -1.5:0.5:1.5, 3)
+    calls = zeros(Int, 4)
+    npts = zeros(Int, 4)
+    tasks = Set{Task}()
+    ok = Ref(true)
+    batch(i, g) = MDBM.Batched(function (X)
+        calls[i] += 1
+        npts[i] += length(X)
+        push!(tasks, current_task())
+        ok[] &= issorted(X) && allunique(X)
+        return [g(x...) for x in X]
+    end)
+    for kw in ((;), (; abstol=1e-3), (; interpolationorder=2), (; interpolationorder=0, neighbourcheck=:every))
+        steps = haskey(kw, :abstol) ? () : (3,)
+        a = solve!(MDBMProblem(f, ax; constraint=(c1, c2), sidedata=s), steps...; verbosity=0, kw...)
+        for i in 1:4                                      # any of the four functions batched, then all of them
+            fill!(calls, 0)
+            fill!(npts, 0)
+            on(j, g) = i == 4 || i == j ? batch(j, g) : g
+            b = solve!(MDBMProblem(on(1, f), ax; constraint=(on(2, c1), i == 4 ? batch(4, c2) : c2), sidedata=on(3, s)), steps...; verbosity=0, kw...)
+            @test b.ncubes == a.ncubes && getinterpolatedsolution(a) == getinterpolatedsolution(b)
+            @test getsidedata(a) == getsidedata(b)
+            i in (1, 4) && @test npts[1] == length(b.fcache) + 1 && calls[1] <= length(b.log) + 1 + 2 * (get(kw, :interpolationorder, 1) == 2) * length(b.log)
+            i in (3, 4) && @test npts[3] == length(getsidedata(b)[2])
+        end
+    end
+    @test ok[] && tasks == Set([current_task()])
+    # an error in a batched function stops the solution and leaves no points without a value
+    late(X) = length(X) > 60 ? error("no licence") : [x - y for (x, y) in X]
+    p = MDBMProblem((x, y) -> x^2 + y^2 - 1, (-1.5:0.5:1.5, -1.5:0.5:1.5); constraint=MDBM.Batched(late))
+    @test_throws "no licence" solve!(p, 6; verbosity=0)
+    @test all(v -> all(isfinite, v), values(p.ccache))
+    p = MDBMProblem(MDBM.Batched(X -> length(X) == 1 ? [1.0] : zeros(3)), (-1.5:0.5:1.5, -1.5:0.5:1.5))
+    @test_throws DimensionMismatch solve!(p, 1; verbosity=0)
+end
+
 @testset "type stability of the hot path" begin
     m = MDBMProblem((x, y, z) -> (norm((x, y, z)) - 1.0, z - 0.3x), ax3; constraint=(x, y, z) -> x + 2)
     solve!(m, 2; verbosity=0)
@@ -1604,6 +1645,7 @@ end
     @test all(≈(log10(0.5 * 0.25 / 64)), MDBM.cubequantity(m, :cubesize).values)
     @test MDBM.cubequantity(m, :red) === nothing && MDBM.cubequantity(m, nothing) === nothing
 end
+include("interop.jl")
 include("case_studies.jl")
 include("review.jl")
 

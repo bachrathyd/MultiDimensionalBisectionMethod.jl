@@ -55,6 +55,37 @@ function storagetype(types)
     return T === Float16 ? Float32 : T
 end
 
+"""
+    Batched(g)
+
+Marks a function that takes many points at once: `g(points::Vector{<:Tuple})` returns one value (a number or a
+tuple) per point, in the order of `points`. It can be given to [`MDBMProblem`](@ref) in place of `f`, of any
+constraint function and of the side-data function, also mixed with ordinary functions:
+
+```julia
+import MultiDimensionalBisectionMethod as MDBM
+
+f(points) = [x^2 + y^2 - 4 for (x, y) in points]      # replace by one call of the batched code
+c(points) = [x - y for (x, y) in points]
+problem = MDBM.MDBMProblem(MDBM.Batched(f), (:x => -3:3, :y => -3:3); constraint = MDBM.Batched(c))
+MDBM.solve!(problem, 4)
+```
+
+Every stage of the method then makes one call per function, with all new points in the order of the grid and without
+duplicates, always from the task that called `solve!`. This suits a GPU kernel, a cluster job or a function
+written in another language. An error thrown by `g` stops `solve!`; return `NaN` for the points where the function is not
+defined. For a single point, `Batched(g)(x...)` calls `g([x])`.
+"""
+struct Batched{G}
+    g::G
+end
+(b::Batched)(x...) = batchvalues(b.g, [x])[1]
+function batchvalues(@nospecialize(g), points::Vector)
+    values = g(points)
+    length(values) == length(points) || throw(DimensionMismatch("the vectorized function returned $(length(values)) values for $(length(points)) points"))
+    return values
+end
+
 struct CubeData{N,Nfc,FT,NL}
     "interpolated point in the local coordinate ξ ∈ [-1,1]^N of the cube"
     p::SVector{N,FT}
@@ -174,14 +205,15 @@ Creating the problem evaluates nothing except one point (to find the number of e
 - `Nf`, `Nc`: number of equations / constraints. If not given they are found from one
   evaluation at the first grid point.
 - `vectorized = fv`: `fv(points::Vector{<:Tuple})` returns the values of `f` at all
-  `points`; each stage then makes one call instead of a threaded loop over `f`.
+  `points`; each stage then makes one call instead of a threaded loop over `f`. The same without a second
+  form of `f`, and for the constraints and the side data: [`Batched`](@ref).
 
 - `contour_level_f`, `contour_level_c`: solve `f = level` (and `c >= level`) instead of
   zero; a number, or one value per equation / constraint. Several levels on the same stored
   values: [`solvelevels`](@ref) (or [`recreate`](@ref)).
 
-Without `vectorized`, `f`, the constraints and the side-data function are called from several
-threads when Julia runs with more than one, and must be thread-safe (no shared work arrays).
+`f`, the constraints and the side-data function are called from several threads when Julia runs with more than one,
+and must be thread-safe (no shared work arrays); batched functions (`vectorized`, `Batched`) are not.
 
 The fields `ncubes` (the bracketing n-cubes) and `fcache`, `ccache` (the stored values) can be
 read, e.g. `length(problem.fcache)` is the number of function evaluations.

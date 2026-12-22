@@ -31,5 +31,23 @@ using PrecompileTools: @setup_workload, @compile_workload
             getcubeerror(m); getcubelevel(m)
             sprint(show, m)
         end
+        # the interface for other languages
+        for (n, nf, nc) in ((2, 1, 0), (2, 1, 1), (2, 0, 1), (3, 1, 0), (3, 1, 1), (3, 2, 0), (3, 2, 1))
+            values(which, P) = which == 0 ? [i == 1 ? r(P[:, j]...) : P[1, j] - P[2, j] for i in 1:nf, j in axes(P, 2)] :
+                               which > 0 ? [nf == 0 ? -r(P[:, j]...) : P[1, j] for i in 1:1, j in axes(P, 2)] : P[1:1, :]
+            q = Interop.open([Interop.Axis("x$d", collect(ax(n)[d]), false) for d in 1:n], nf > 0, Float64(nc), true, Float64[], Float64[])
+            finish(q) = (while !q.done; q = Interop.answer(q.id, values(q.which, q.points)); end)
+            finish(q)
+            finish(Interop.start(q.id, 1.0, [Interop.Option("verbosity", "", [0.0])]))
+            finish(Interop.start(q.id, -1.0, [Interop.Option("verbosity", "", [0.0]), Interop.Option("abstol", "", [0.5])]))
+            foreach(w -> Interop.sessionresult(q.id, w), ("points", "errors", "levels", "cubes", "evaluatedpoints", "sidepoints", "sidevalues"))
+            Interop.sessionsummary(q.id)
+            R = Interop.sessionmesh(q.id, "cut", 0.0)
+            nf > 0 && Interop.sessionmesh(q.id, "cut", 2.0)
+            n - nf == 1 && Interop.sessionbranches(q.id, 1.0)
+            Interop.sessionsidedata(q.id, 1.0, 1.0)
+            Interop.close(q.id)
+        end
+        Interop.LASTID[] = 0
     end
 end

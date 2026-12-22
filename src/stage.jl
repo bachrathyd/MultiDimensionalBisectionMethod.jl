@@ -291,7 +291,8 @@ function evaluatenew!(m::MDBMProblem, n::Int)
 end
 function evaluatenew!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, new::UnitRange{Int}) where {N,Nf,Nc,Nfc,NL,FT}
     keys, vals = m.fcache.keys, m.fcache.vals
-    if m.fvec === nothing
+    batched = m.fvec !== nothing ? m.fvec : m.f isa Batched ? m.f.g : nothing
+    if batched === nothing
         f = m.f
         core = m.core
         n0 = first(new) - 1
@@ -299,9 +300,7 @@ function evaluatenew!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, new::UnitRange{Int}) wh
         recordfailures!(core, :f, i -> keys[n0+i], failures)
     else                                                  # one call with the points in the order of the grid
         order = sort(new; by=i -> @inbounds(keys[i]))
-        raw = m.fvec([coordinates(m.core, keys[i]) for i in order])
-        length(raw) == length(new) || error("the vectorized function returned $(length(raw)) values for $(length(new)) points")
-        storevalues!(vals, order, raw)
+        storevalues!(vals, order, batchvalues(batched, [coordinates(m.core, keys[i]) for i in order]))
     end
     return
 end
@@ -331,6 +330,12 @@ function evaluate_c!(core::MDBMCore, @nospecialize(c), rng::UnitRange{Int}, pos:
     append!(need, n+1:length(vals))
     isempty(need) && return 0
     filltable(core.ccache, n) do
+        if c isa Batched
+            sort!(need; by=q -> @inbounds(points[q]))
+            raw = batchvalues(c.g, [coordinates(core, points[q]) for q in need])
+            foreach((q, y) -> vals[q] = setcomponents(vals[q], rng, y), need, raw)
+            return
+        end
         failures = evaluateall(core.callcost, 1 + first(rng), c, (q, y) -> (vals[need[q]] = setcomponents(vals[need[q]], rng, y)), q -> coordinates(core, points[need[q]]), length(need))
         recordfailures!(core, :c, q -> points[need[q]], failures)
     end
@@ -365,6 +370,8 @@ end
 
 sidevalues!(vals::Vector, s::F, core::MDBMCore, keys::Vector) where {F} =
     threaded(i -> (@inbounds vals[i] = s(coordinates(core, keys[i])...)), length(keys))
+sidevalues!(vals::Vector, s::Batched, core::MDBMCore, keys::Vector) =
+    copyto!(vals, batchvalues(s.g, [coordinates(core, k) for k in keys]))
 
 @inline fvalue(m::MDBMCore{N,0,Nc,Nfc,NL,FT}, key) where {N,Nc,Nfc,NL,FT} = SVector{0,FT}()
 @inline fvalue(m::MDBMCore, key) = m.fcache[key] - m.flevel

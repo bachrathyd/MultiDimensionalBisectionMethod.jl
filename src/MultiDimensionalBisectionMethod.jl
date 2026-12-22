@@ -13,7 +13,7 @@ using StaticArrays
 using LinearAlgebra
 import CommonSolve: solve!      # the `solve!` of the SciML packages: no name clash when both are loaded
 
-export MDBMProblem, GridAxis, NCube,
+export MDBMProblem, Batched, GridAxis, NCube,
     solve!, interpolate!, refine!, checkneighbour!,
     connect, triangulation, reconstruct, boundaryfacets, polylines, Reconstruction, smooth,
     linecoordinates, cubeoutlines, EvaluatedPoints, CubeOutlines, mdbmplot, mdbmplot!,
@@ -34,6 +34,7 @@ include("solve.jl")
 include("output.jl")
 include("reconstruct.jl")
 include("plotdata.jl")
+include("interop.jl")
 
 function __init__()
     # `mdbmplot` gets its methods from the Makie extension; say so when it is called without Makie

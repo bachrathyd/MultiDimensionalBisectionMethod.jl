@@ -131,17 +131,17 @@ See also [`MDBMProblem`](@ref), [`getinterpolatedsolution`](@ref), [`reconstruct
 [`FitOptions`](@ref), [`refine!`](@ref), [`checkneighbour!`](@ref), [`predictstep`](@ref),
 [`solvelevels`](@ref).
 """
-function solve!(m::MDBMProblem, iteration::Integer; kwargs...)
-    hidden(solvesteps!)(erased(m), Int(iteration), keywords(values(kwargs)))
+solve!(m::MDBMProblem, iteration::Integer; kwargs...) = solvegiven!(m, Int(iteration), keywords(values(kwargs)))
+solve!(m::MDBMProblem; kwargs...) = solvegiven!(m, nothing, keywords(values(kwargs)))
+function solvegiven!(m::MDBMProblem, iteration::Int, given::Dict{Symbol,Any})
+    hidden(solvesteps!)(erased(m), iteration, given)
     return m
 end
 # without a number of steps: until the tolerance or a limit is reached (MAXLEVEL halvings of every axis at most)
-function solve!(m::MDBMProblem; kwargs...)
-    given = keywords(values(kwargs))
+function solvegiven!(m::MDBMProblem, ::Nothing, given::Dict{Symbol,Any})
     (any(>(0), get(given, :abstol, 0.0)) || isfinite(get(given, :timelimit, Inf)) || isfinite(get(given, :evaluationlimit, Inf))) ||
         throw(ArgumentError("give the number of refinement steps, `solve!(problem, 5)`, or a tolerance, `solve!(problem; abstol = 1e-3)`"))
-    hidden(solvesteps!)(erased(m), length(m.axes) * MAXLEVEL, given)
-    return m
+    return solvegiven!(m, length(m.axes) * MAXLEVEL, given)
 end
 
 function solvesteps!(m::MDBMProblem{N}, iteration::Int, given::Dict{Symbol,Any}) where {N}

@@ -300,8 +300,10 @@ mutable struct LiveHistogram{IOT<:IO}
 end
 # The indicators of a finished run end between abstol/2 and about abstol/100 (a quarter per split that
 # was not needed for the tolerance, e.g. by the grading), so the axis starts at abstol/100.
-LiveHistogram(io::IO, on::Bool, abstol::Real) =
-    LiveHistogram(io, on, Float64(abstol), 0, abstol > 0 ? abstol / 100 : Inf, 0.0)
+function LiveHistogram(io::IO, on::Bool, abstol::Real)
+    tol = Float64(abstol)
+    return LiveHistogram(io, on, tol, 0, tol > 0 ? tol / 100 : Inf, 0.0)
+end
 
 # only a terminal can move the cursor back; a block wider than the window would wrap
 canredraw(io::IO) = io isa Base.TTY && displaysize(io)[2] >= 72 && displaysize(io)[1] >= 12

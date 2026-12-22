@@ -146,41 +146,58 @@ of them; with `each = true` there is one round and `masks[k]` belongs to the n-c
 (`directions = :auto`). The n-cubes are removed; returns their number and the children.
 """
 function splitcubes!(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, idx::Vector{Int}, masks::Vector{UInt16}; each::Bool=false) where {N,Nf,Nc,Nfc,NL,FT}
-    children = Candidates{N,Nfc,FT,NL}()
-    isempty(idx) && return 0, children
-    n = each ? sum(k -> 1 << count_ones(k), masks) : length(idx) << sum(count_ones, masks)
-    resize!(children.cubes, n)
-    resize!(children.nodes, n)
-    last = 0                                                    # children written
-    for (k, i) in enumerate(idx)
-        dt = m.data[i]
-        record = SplitRecord{N,Nfc,FT,NL}(dt.p, dt.fbar, dt.g, dt.err, dt.rng, dt.trng, dt.dd)
-        last = splitinto!(children, last, m.tree, Int(dt.node), m.ncubes[i], record, masks, each ? k : 1, each ? k : length(masks))
+    isempty(idx) && return 0, Candidates{N,Nfc,FT,NL}()
+    function parent(k)
+        dt = m.data[idx[k]]
+        return m.ncubes[idx[k]], dt.node, SplitRecord{N,Nfc,FT,NL}(dt.p, dt.fbar, dt.g, dt.err, dt.rng, dt.trng, dt.dd)
     end
-    deleteat!(m.ncubes, idx)
-    deleteat!(m.data, idx)
-    deleteat!(m.fitted, idx)
+    children = splitround!(m.tree, parent, length(idx), each ? masks : fill(masks[1], length(idx)))
+    each || for mask in @view masks[2:end]
+        # the n-cubes between two halvings were not fitted: they get the model of the one that was, in their coordinates
+        cubes, nodes = children.cubes, children.nodes
+        function between(k)
+            s = seedof(m.tree, cubes[k], nodes[k])
+            nanf = SVector{Nfc,FT}(ntuple(_ -> FT(NaN), Val(Nfc)))
+            return cubes[k], nodes[k], SplitRecord{N,Nfc,FT,NL}(s.parent, s.pfbar, s.pg, s.perr, nanf, nanf, s.dd)
+        end
+        children = splitround!(m.tree, between, length(cubes), fill(mask, length(cubes)))
+    end
+    if length(idx) == length(m.ncubes)
+        foreach(empty!, (m.ncubes, m.data, m.fitted))
+    else
+        foreach(v -> deleteat!(v, idx), (m.ncubes, m.data, m.fitted))
+    end
     return length(idx), children
 end
 
-# Write into `children`, after the first `written`, those of `nc` with the node `n` after halving the axes masks[k], …, masks[last] one after the other.
-function splitinto!(children, written::Int, tree::CubeTree{N,Nfc,FT,NL}, n::Int, nc::NCube{N}, record::SplitRecord, masks::Vector{UInt16}, k::Int, last::Int) where {N,Nfc,FT,NL}
-    mask = masks[k]
-    first = split!(tree, n, mask, record)
-    for r in 0:(1<<count_ones(mask))-1
-        child = childcube(nc, mask, r)
-        if k < last
-            # the n-cube between two halvings was not fitted: the model of the n-cube that was, in its coordinates
-            s = seedof(tree, child, first + r)
-            nanf = SVector{Nfc,FT}(ntuple(_ -> FT(NaN), Val(Nfc)))
-            written = splitinto!(children, written, tree, first + r, child, SplitRecord{N,Nfc,FT,NL}(s.parent, s.pfbar, s.pg, s.perr, nanf, nanf, s.dd), masks, k + 1, last)
-        else
-            written += 1
-            @inbounds children.cubes[written] = child
-            @inbounds children.nodes[written] = first + r
+# Halve n n-cubes once: `parent(k)` gives the n-cube, its node and its record. The places of the children in the arrays are
+# known in advance, so that the blocks can be written on several threads.
+function splitround!(tree::CubeTree{N,Nfc,FT,NL}, parent::F, n::Int, masks::Vector{UInt16}) where {N,Nfc,FT,NL,F}
+    offset = Vector{Int}(undef, n)                             # children of the n-cubes before
+    total = 0
+    for k in 1:n
+        offset[k] = total
+        total += 1 << count_ones(masks[k])
+    end
+    n0, r0 = length(tree.nodes), length(tree.records)
+    n0 + total <= typemax(Int32) || error("too many n-cubes for the tree (2^31)")
+    resize!(tree.nodes, n0 + total)
+    resize!(tree.records, r0 + n)
+    cubes, nodes = Vector{NCube{N}}(undef, total), Vector{Int32}(undef, total)
+    overblocks(n) do block
+        @inbounds for k in block
+            nc, i, record = parent(k)
+            o, mask, v = offset[k], masks[k], tree.nodes[i]
+            tree.records[r0+k] = record
+            tree.nodes[i] = Node(v.parent, n0 + o + 1, r0 + k, mask, v.state)
+            for r in 0:(1<<count_ones(mask))-1                 # the first axis changes slowest
+                tree.nodes[n0+o+r+1] = Node(i)
+                nodes[o+r+1] = n0 + o + r + 1
+                cubes[o+r+1] = childcube(nc, mask, r)
+            end
         end
     end
-    return written
+    return Candidates{N,Nfc,FT,NL}(cubes, nodes, Bool[], SMatrix{N,Nfc,FT,NL}[])
 end
 
 """

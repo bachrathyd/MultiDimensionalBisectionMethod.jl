@@ -56,12 +56,11 @@ end
 "Axes whose halving created the n-cube of the node `n` (0: initial grid)."
 @inline origin(t::CubeTree, n::Integer) = (p = @inbounds t.nodes[n].parent; p == 0 ? UInt16(0) : @inbounds t.nodes[p].axes)
 
-"Halve the axes `mask` of the leaf `n`; returns the node of the first child. The first axis changes slowest among the children."
-function split!(t::CubeTree, n::Integer, mask::UInt16, record=nothing)
+"Halve the axes `mask` of the leaf `n` without a record; returns the node of the first child (see also `splitround!`)."
+function split!(t::CubeTree, n::Integer, mask::UInt16)
     c = length(t.nodes) + 1
-    record === nothing || push!(t.records, record)
     v = t.nodes[n]
-    t.nodes[n] = Node(v.parent, c, record === nothing ? 0 : length(t.records), mask, v.state)
+    t.nodes[n] = Node(v.parent, c, 0, mask, v.state)
     resize!(t.nodes, c - 1 + (1 << count_ones(mask)))
     fill!(@view(t.nodes[c:end]), Node(n))
     return c

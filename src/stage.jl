@@ -180,15 +180,14 @@ function fitoptions(; also=(), kwargs...)
 end
 
 """
-Positions of the corners of the n-cubes in the table `t` (`2^N` per n-cube, in the order of `cornerkey`). A corner that is
-not in the table is added with the value `v` if `add`, else it gets 0. The children of one n-cube follow each other
-in the order of `split!`: a corner that belongs also to a sibling before it is taken over from there.
+Positions of the corners of the n-cubes `block` in the table `t` (`2^N` per n-cube, in the order of `cornerkey`). A corner
+that is not in the table is added with the value `v`; with a second table `new` it is added there, and its position gets a
+minus sign. The children of one n-cube follow each other in the order of `split!`: a corner that belongs also to a sibling
+before it is taken over from there.
 """
-function cornerpositions!(pos::Vector{Int32}, t::GridTable{PointKey{N}}, tree::CubeTree{N}, cubes::Vector{NCube{N}}, nodes::Vector{Int32}, v, add::Bool, block) where {N}
-    nco = 1 << N
+function cornerpositions!(pos::Vector{Int32}, t::GridTable{PointKey{N}}, new, tree::CubeTree{N}, cubes::Vector{NCube{N}}, nodes::Vector{Int32}, v, block) where {N}
     @inbounds for i in block
         nc = cubes[i]
-        o = (i - 1) << N
         # the sibling next to it on the lower side of every halved axis (0: this is the lower one, or it is not there)
         halved = origin(tree, nodes[i])
         sib = ntuple(Val(N)) do d
@@ -196,7 +195,7 @@ function cornerpositions!(pos::Vector{Int32}, t::GridTable{PointKey{N}}, tree::C
             k = i - (1 << count_ones(halved >> d))
             (k >= first(block) && nodes[k] == nodes[i] - (i - k)) ? k : 0
         end
-        for b in 0:nco-1
+        for b in 0:(1<<N)-1
             q = Int32(0)
             for d in 1:N
                 (sib[d] != 0 && (b >> (d - 1)) & 1 == 0) || continue
@@ -205,21 +204,35 @@ function cornerpositions!(pos::Vector{Int32}, t::GridTable{PointKey{N}}, tree::C
             end
             if q == 0
                 k = cornerkey(nc, b)
-                q = add ? position!(t, k, v) % Int32 : findslot(t, k)[2] % Int32
+                if new === nothing
+                    q = position!(t, k, v) % Int32
+                else
+                    q = findslot(t, k)[2] % Int32
+                    q == 0 && (q = -(position!(new, k, nothing) % Int32))
+                end
             end
-            pos[o+b+1] = q
+            pos[((i-1)<<N)+b+1] = q
         end
     end
     return pos
 end
 
-"The same for all n-cubes; the corners that are not in the table are added with the value `v`, after the entries that are there."
+"The same for all n-cubes. The new points follow in the table in the order in which they are found, for any number of threads."
 function cornerpositions(t::GridTable{PointKey{N}}, tree::CubeTree{N}, cubes::Vector{NCube{N}}, nodes::Vector{Int32}, v) where {N}
     pos = Vector{Int32}(undef, length(cubes) << N)
-    length(blocks(length(cubes))) == 1 && return cornerpositions!(pos, t, tree, cubes, nodes, v, true, 1:length(cubes))
-    overblocks(block -> cornerpositions!(pos, t, tree, cubes, nodes, v, false, block), length(cubes))      # search on several threads
-    @inbounds for j in eachindex(pos)                                                                  # add on one
-        pos[j] == 0 && (pos[j] = position!(t, cornerkey(cubes[((j-1)>>N)+1], (j - 1) & ((1 << N) - 1)), v))
+    bs = blocks(length(cubes))
+    length(bs) == 1 && return cornerpositions!(pos, t, nothing, tree, cubes, nodes, v, bs[1])
+    # each block collects its new points, then they are added to the table, then the positions are known
+    found::Vector{Vector{PointKey{N}}} = overblocks(length(cubes)) do block
+        new = GridTable{PointKey{N},Nothing}()
+        cornerpositions!(pos, t, new, tree, cubes, nodes, v, block)
+        new.keys
+    end
+    places = positions!(t, found, v)
+    @sync for (block, place) in zip(bs, places)
+        Threads.@spawn for j in ((first(block)-1)<<N)+1:last(block)<<N
+            @inbounds pos[j] < 0 && (pos[j] = place[-pos[j]])
+        end
     end
     return pos
 end
@@ -258,7 +271,7 @@ function evaluatenew!(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}, new::UnitRange{Int}) wh
         f = m.f
         core = m.core
         n0 = first(new) - 1
-        failures = evaluateall(f, (i, y) -> (@inbounds vals[n0+i] = tosv(Val(Nf), FT, y)), i -> coordinates(core, @inbounds keys[n0+i]), length(new))
+        failures = evaluateall(core.callcost, 1, f, (i, y) -> (@inbounds vals[n0+i] = tosv(Val(Nf), FT, y)), i -> coordinates(core, @inbounds keys[n0+i]), length(new))
         recordfailures!(core, :f, i -> keys[n0+i], failures)
     else                                                  # one call with the points in the order of the grid
         order = sort(new; by=i -> @inbounds(keys[i]))
@@ -290,7 +303,7 @@ function evaluate_c!(core::MDBMCore, c::C, rng::UnitRange{Int}, pos::Vector{Int3
     append!(need, n+1:length(vals))
     isempty(need) && return 0
     filltable(core.ccache, n) do
-        failures = evaluateall(c, (q, y) -> (vals[need[q]] = setcomponents(vals[need[q]], rng, y)), q -> coordinates(core, points[need[q]]), length(need))
+        failures = evaluateall(core.callcost, 1 + first(rng), c, (q, y) -> (vals[need[q]] = setcomponents(vals[need[q]], rng, y)), q -> coordinates(core, points[need[q]]), length(need))
         recordfailures!(core, :c, q -> points[need[q]], failures)
     end
     return length(need)
@@ -845,42 +858,58 @@ end
 function fitstage!(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, c::Candidates{N,Nfc,FT,NL}, pos::CornerPositions, opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
     (opt.errormetric isa AbstractMatrix && size(opt.errorfactor) != (N, N)) &&
         throw(ArgumentError("errormetric: the matrix must be $N×$N, one row and column per parameter"))
-    if length(blocks(length(c))) == 1
-        fitcubes!(core.ncubes, core.data, core, c, pos, opt, 1:length(c))
-    else
-        parts = overblocks(b -> fitcubes!(NCube{N}[], CubeData{N,Nfc,FT,NL}[], core, c, pos, opt, b), length(c))
-        for (cubes, data) in parts
-            append!(core.ncubes, cubes)
-            append!(core.data, data)
+    n = length(core.ncubes)
+    total = n
+    try
+        # room for all of them; every block writes from its own place on, then the gaps are closed
+        resize!(core.ncubes, n + length(c))
+        resize!(core.data, n + length(c))
+        accepted::Vector{Int} = overblocks(b -> fitcubes!(core, n + first(b) - 1, c, pos, opt, b), length(c))
+        for (b, k) in zip(blocks(length(c)), accepted)
+            from = n + first(b)
+            if from != total + 1
+                copyto!(core.ncubes, total + 1, core.ncubes, from, k)
+                copyto!(core.data, total + 1, core.data, from, k)
+            end
+            total += k
         end
+    finally                                               # also after an error of the user's `errormetric`
+        resize!(core.ncubes, total)
+        resize!(core.data, total)
+        resize!(core.fitted, total)
+        fill!(@view(core.fitted[n+1:end]), true)
     end
-    n = length(core.fitted)
-    resize!(core.fitted, length(core.ncubes))
-    fill!(@view(core.fitted[n+1:end]), true)
     return core
 end
-function fitcubes!(outc, outd, core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, c::Candidates{N,Nfc,FT,NL}, pos::CornerPositions, opt::FitOptions, block) where {N,Nf,Nc,Nfc,NL,FT}
+"Fit the candidates `block`; the accepted ones are written after the first `n` n-cubes of `core`. Returns their number."
+function fitcubes!(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, n::Int, c::Candidates{N,Nfc,FT,NL}, pos::CornerPositions, opt::FitOptions, block) where {N,Nf,Nc,Nfc,NL,FT}
     nodes = c.nodes
     inside = AcceptanceTest(opt, Val(N))
+    k = n
     for i in block
-        nc = c.cubes[i]
-        seed = seedof(core.tree, c, i)
-        # value on the far side of the sibling along axis d, for the second differences
-        far = (d, b) -> begin
-            lower = nc.corner[d] & (UNIT >> nc.level[d]) == 0
-            off = 1 << count_ones(seed.origin >> d)
-            k = lower ? i + off : i - off
-            (1 <= k <= length(nodes) && @inbounds(nodes[k]) == nodes[i] + (k - i)) || return nothing
-            return cornervalue(core, pos, ((k - 1) << N) + (lower ? b | (1 << (d - 1)) : b) + 1)
-        end
-        dt = fitcube(core, nc, seed, opt, inside, cornervalues(core, pos, i), far)
+        dt = fitcandidate(core, c, i, pos, opt, inside)
         if dt !== nothing
-            push!(outc, nc)
-            push!(outd, dt)
+            k += 1
+            @inbounds core.ncubes[k] = c.cubes[i]
+            @inbounds core.data[k] = dt
         end
     end
-    return outc, outd
+    return k - n
 end
+@inline function fitcandidate(core::MDBMCore{N}, c::Candidates{N}, i::Int, pos::CornerPositions, opt::FitOptions, inside::AcceptanceTest) where {N}
+    nc, nodes = c.cubes[i], c.nodes
+    seed = seedof(core.tree, c, i)
+    # value on the far side of the sibling along axis d, for the second differences
+    far = (d, b) -> begin
+        lower = nc.corner[d] & (UNIT >> nc.level[d]) == 0
+        off = 1 << count_ones(seed.origin >> d)
+        k = lower ? i + off : i - off
+        (1 <= k <= length(nodes) && @inbounds(nodes[k]) == nodes[i] + (k - i)) || return nothing
+        return cornervalue(core, pos, ((k - 1) << N) + (lower ? b | (1 << (d - 1)) : b) + 1)
+    end
+    return fitcube(core, nc, seed, opt, inside, cornervalues(core, pos, i), far)
+end
+
 """
     interpolate!(mdbm; refit = false, kwargs...)
 

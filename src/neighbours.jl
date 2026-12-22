@@ -178,10 +178,16 @@ function neighbourcandidates(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, front::Vector{In
             consider(i, off)
         end
     else
-        # bit 2(d-1) + upper: the neighbour on that side is examined
-        for i in front, d in 1:N, upper in (false, true)
-            mode === :facing || (core.data[i].sides >> (2 * (d - 1) + upper)) & 0x1 == 0x1 || continue
-            considerface(i, d, upper)
+        # bit 2(d-1) + upper: the neighbour on that side is examined. Most of them were examined before: with several threads
+        # these are sorted out first
+        faces(i) = mode === :facing ? ~UInt32(0) : core.data[i].sides
+        several = length(blocks(length(front))) > 1
+        open::Vector{UInt32} = several ? reduce(vcat, overblocks(b -> UInt32[openfaces(core, front[k], faces(front[k])) for k in b], length(front))) : UInt32[]
+        for (k, i) in enumerate(front)
+            mask = several ? open[k] : faces(i)
+            for d in 1:N, upper in (false, true)
+                (mask >> (2 * (d - 1) + upper)) & 0x1 == 0x1 && considerface(i, d, upper)
+            end
         end
     end
     return c
@@ -193,4 +199,20 @@ function activate!(active::BitVector, tree::CubeTree, data)
     active[n+1:end] .= false
     foreach(d -> active[d.node] = true, data)
     return active
+end
+
+"The faces of `mask` behind which the n-cube of the same size and shape as the `i`-th one was not examined yet."
+function openfaces(core::MDBMCore{N}, i::Int, mask::UInt32) where {N}
+    nc, n = core.ncubes[i], Int(core.data[i].node)
+    for d in 1:N, upper in (false, true)
+        bit = UInt32(1) << (2 * (d - 1) + upper)
+        mask & bit == 0 && continue
+        nb = shifted(core, nc, ntuple(k -> k == d ? (upper ? 1 : -1) : 0, Val(N)))
+        if nb !== nothing
+            q, a = locateface(core.tree, nb, n, nc, d, upper)
+            (a == nb && core.tree.nodes[q].state != 0) || continue
+        end
+        mask &= ~bit
+    end
+    return mask
 end

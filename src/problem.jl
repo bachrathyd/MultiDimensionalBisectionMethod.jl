@@ -128,6 +128,8 @@ struct MDBMCore{N,Nf,Nc,Nfc,NL,FT,AX}
     "evaluations of `f` or `c` that threw an error (stored as NaN): count, and the first (function, point, exception)"
     failures::Base.RefValue{Int}
     firstfailure::Vector{Any}
+    "seconds per call of `f` and of the constraint functions in the last step (`evaluateall`)"
+    callcost::Vector{Float64}
 end
 
 blankdata(::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, node::Integer) where {N,Nf,Nc,Nfc,NL,FT} = blankdata(Val(N), Val(Nfc), FT, node)
@@ -264,7 +266,7 @@ function MDBMCore(::Val{N}, ::Val{nf}, ::Val{nc}, ::Type{FT}, ax, level_f, level
     MDBMCore{N,nf,nc,nfc,N * nfc,FT,typeof(ax)}(ax,
         GridTable{PointKey{N},SVector{nf,FT}}(), GridTable{PointKey{N},SVector{nc,FT}}(),
         initial, [blankdata(Val(N), Val(nfc), FT, i) for i in eachindex(initial)], fill(false, length(initial)),
-        CubeTree{N,nfc,FT,N * nfc}(ntuple(d -> ncells(ax[d]), N)), fl, cl, StepLog[], StepSummary[], Ref(0), Any[])
+        CubeTree{N,nfc,FT,N * nfc}(ntuple(d -> ncells(ax[d]), N)), fl, cl, StepLog[], StepSummary[], Ref(0), Any[], fill(Inf, 1 + nc))
 end
 
 """
@@ -282,7 +284,7 @@ p1 = solve!(recreate(p4; contour_level_f = 1.0), 4)     # the stored values are 
 function recreate(m::MDBMProblem{N,Nf,Nc,Nfc,NL,FT}; contour_level_f=nothing, contour_level_c=nothing) where {N,Nf,Nc,Nfc,NL,FT}
     fresh = MDBMCore(Val(N), Val(Nf), Val(Nc), FT, m.axes, contour_level_f, contour_level_c)
     core = typeof(m.core)(m.axes, m.fcache, m.ccache, fresh.ncubes, fresh.data, fresh.fitted,
-        fresh.tree, fresh.flevel, fresh.clevel, StepLog[], StepSummary[], m.core.failures, m.core.firstfailure)
+        fresh.tree, fresh.flevel, fresh.clevel, StepLog[], StepSummary[], m.core.failures, m.core.firstfailure, m.core.callcost)
     return MDBMProblem(m.f, m.c, m.fvec, m.cgroups, m.sidedata, m.sidecache, core)
 end
 

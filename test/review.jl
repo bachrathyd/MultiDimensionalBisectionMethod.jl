@@ -256,7 +256,8 @@ end
     for order in (eachindex(cubes), sortperm(cubes; by=hash))
         t = MDBM.GridTable{MDBM.PointKey{3},Int}()
         pos = MDBM.cornerpositions(t, m.core.tree, cubes[order], nodes[order], 0)
-        @test length(t) == length(Set(MDBM.cornerkey(nc, b) for nc in cubes for b in 0:7)) && all(isassigned(t.keys, p) for p in pos)
+        # the order of the points does not depend on the number of threads: that of their first occurrence
+        @test length(cubes) > MDBM.PARALLELCUBES && t.keys == unique(MDBM.cornerkey(nc, b) for nc in cubes[order] for b in 0:7)
         @test all(t.keys[pos[j]] == MDBM.cornerkey(cubes[order[((j-1)>>3)+1]], (j - 1) & 7) for j in eachindex(pos))
     end
     # an error of the user's metric arrives as it is, also from a task

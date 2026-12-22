@@ -1136,6 +1136,16 @@ end
     @test Set(a.ncubes) == Set(b.ncubes) && getcubeerror(a) == getcubeerror(b)
 end
 
+@testset "tolerance of another number type" begin
+    f(x, y) = x^2 + y^2 - 1
+    n = length(solve!(MDBMProblem(f, (-1.5:0.5:1.5, -1.5:0.5:1.5)); abstol=2.0^-10, verbosity=0).ncubes)
+    for tol in (2.0f0^-10, big(2.0)^-10, 1 // 2^10)
+        @test length(solve!(MDBMProblem(f, (-1.5:0.5:1.5, -1.5:0.5:1.5)); abstol=tol, verbosity=0).ncubes) == n
+    end
+    box = (-1.5f0:0.5f0:1.5f0, -1.5f0:0.5f0:1.5f0)
+    @test length(solve!(MDBMProblem(f, box); abstol=2.0f0^-10, verbosity=0).ncubes) == n
+end
+
 @testset "errors of the user's function" begin
     # the values before and after the failing points are stored, the first failure in the order of the points is reported
     f(x, y) = x > 0.9 ? throw(DomainError(x)) : x^2 + y^2 - 1
@@ -1153,6 +1163,23 @@ end
             test(ξ) == (norm(ξ, normp) < r)
         end
         @test !test(SVector{N}(fill(NaN, N)))
+    end
+end
+
+@testset "points added to the table on several threads" begin
+    K = NTuple{2,Int64}
+    for r in (30, 300, 3000), before in (0, 10, 5000), _ in 1:5
+        point() = (Int64(rand(0:r)) << 30, Int64(rand(0:r)) << 30)
+        a, b = MDBM.GridTable{K,Float64}(), MDBM.GridTable{K,Float64}()
+        for k in (point() for _ in 1:before)
+            a[k] = b[k] = 1.0
+        end
+        for _ in 1:3                                                      # the lists have common points
+            lists = [filter(k -> !haskey(a, k), unique([point() for _ in 1:rand(0:3000)])) for _ in 1:5]
+            @test MDBM.positions!(a, lists, 2.0) == [Int32[MDBM.position!(b, k, 2.0) for k in l] for l in lists]
+            @test a.keys == b.keys && a.vals == b.vals && all(k -> MDBM.findslot(a, k)[2] == MDBM.findslot(b, k)[2], b.keys)
+            @test count(!=(0), a.slots) == length(a) && 2 * length(a) <= length(a.slots)
+        end
     end
 end
 

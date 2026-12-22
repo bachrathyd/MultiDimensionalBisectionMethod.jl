@@ -32,6 +32,17 @@ precompiled for the common sizes with `Float64`. The driver `solve!` works with 
 in which the types of the functions are hidden (`erased`), so that it is precompiled as well; only the loop over
 the points of a step (`evaluateall`) is compiled for every new function.
 
+## Check of the run time
+
+The test suite ends with a check of the bookkeeping itself (`test/speed.jl`): run time and memory of six problems
+with cheap functions, and the memory of the compiler during the first call, against limits. The time is measured
+relative to a fixed piece of work on the same computer. About twice the run time or 1.3 times the memory of v1.3.3
+makes the tests fail. After an intended change, set the limits in that file again. To run it alone:
+
+```
+julia --project -t 1 test/speed.jl
+```
+
 ## Docstrings
 
 ```@autodocs

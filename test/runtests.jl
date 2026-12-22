@@ -5,6 +5,11 @@ using MultiDimensionalBisectionMethod: MDBMProblem, GridAxis, solve!, interpolat
 using Test, LinearAlgebra, StaticArrays
 import Aqua
 
+# speed.jl (last test) runs without the bounds checks and the coverage of Pkg.test; the package is
+# compiled for that in the background, while the other tests run
+plainjulia(args...) = `$(first(Base.julia_cmd())) --project=$(Base.active_project()) --startup-file=no --check-bounds=auto --code-coverage=none -t 1 $args`
+const COMPILING = run(plainjulia("-e", "import MultiDimensionalBisectionMethod"); wait=false)
+
 nsphere(x...) = norm(x) - 1.0
 radius_err(m) = (s = getinterpolatedsolution(m); maximum(abs.(sqrt.(sum(c -> c .^ 2, s)) .- 1.0)))
 ax2 = [-2.0:1.0:2.0, -2.0:1.0:2.0]
@@ -1601,3 +1606,9 @@ end
 end
 include("case_studies.jl")
 include("review.jl")
+
+@testset "run time and memory of the bookkeeping" begin
+    wait(COMPILING)
+    ok = success(pipeline(plainjulia(joinpath(@__DIR__, "speed.jl")); stdout, stderr))
+    @test ok || !isempty(VERSION.prerelease)             # only shown for a Julia that is not released yet
+end

@@ -74,7 +74,7 @@ No characteristic function in closed form exists.
 The stable region is computed from the single constraint $1-\abs{\mu_1}\ge0$, where $\mu_1$ is the critical eigenvalue of the monodromy matrix over the period $2\pi$.
 The matrix is obtained by a semi-discretization with $r=80$ steps per period, linear interpolation of the delayed term and the exact exponential in every step; it has $82\times82$ elements, and one evaluation takes about 2\,ms.}
 
-\rev{With the mesh 0.125 on $\delta\in[-1,5]$, $b\in[-1.5,1.5]$ and the tolerance $5\cdot10^{-3}$ the result (Fig.~\ref{fig:engineering}b) has 757 n-cubes and takes 2\,281 eigenvalue problems, 1.9\,s on four threads; the tolerances $10^{-2}$ and $2\cdot10^{-3}$ need 2\,015 and 3\,451.
+\rev{With the mesh 0.125 on $\delta\in[-1,5]$, $b\in[-1.5,1.5]$ and the tolerance $5\cdot10^{-3}$ the result (Fig.~\ref{fig:engineering}b) has 757 n-cubes and takes 2\,281 eigenvalue problems, \red{1.4}\,s on four threads; the tolerances $10^{-2}$ and $2\cdot10^{-3}$ need 2\,015 and 3\,451.
 The region has three parts, and the smallest one, at $\delta\approx-0.38$, is only 0.03 wide.
 It is missed with the mesh 0.25 at every tolerance: the rule of Section~\ref{sec:problem_limits} that the mesh has to resolve the smallest feature is not a formality.}
 
@@ -107,7 +107,7 @@ The published function has a pole on the line $L=1+\Sigma$, where a sign change 
 The line $L=1+\Sigma$ with $\omega=1/V$ is an exact solution and is found to $1.4\cdot10^{-3}$ in $L$ and $1.8\cdot10^{-4}$ in $\omega$ (for $V>0.45$).
 The other curves cross this line in points with four segments; at three of the crossings, where the two equations become dependent, the reconstruction has open ends, six in total.}
 
-\rev{If $\zeta$ is released as well, the same function gives a surface in four parameters (Fig.~\ref{fig:shimmy}b): 7\,340 n-cubes, 72\,643 evaluations and 32\,146 triangles for the tolerances $5\cdot10^{-3}$, $5\cdot10^{-2}$, $5\cdot10^{-2}$ and $5\cdot10^{-4}$, with the largest error 0.46 times the tolerance, in 0.2\,s on four threads.
+\rev{If $\zeta$ is released as well, the same function gives a surface in four parameters (Fig.~\ref{fig:shimmy}b): 7\,340 n-cubes, 72\,643 evaluations and 32\,146 triangles for the tolerances $5\cdot10^{-3}$, $5\cdot10^{-2}$, $5\cdot10^{-2}$ and $5\cdot10^{-4}$, with the largest error 0.46 times the tolerance, in \red{0.04}\,s on four threads.
 With twice the tolerances the run takes 45\,802 evaluations.
 The regions of instability at low speed appear as folds of the surface: their tops give the damping at which the region vanishes, which is the question of the designer and is not seen in a chart for a fixed $\zeta$.
 The brute-force grid with the step of the smallest n-cubes has $9.4\cdot10^{7}$ points.}

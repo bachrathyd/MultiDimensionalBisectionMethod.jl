@@ -9,7 +9,7 @@ c2in(x, y) = 0.8 + 0.4 * cos(3 * atan(y, x)) - hypot(x, y)           # expensive
 c2cross(x, y) = 1.2 + 0.6 * cos(3 * atan(y, x)) - hypot(x, y)        # expensive: lobes reach beyond A
 function needed(m)                                                    # points of c2 needed with staging
     pts = Set{NTuple{2,Int64}}()
-    for nc in m.visited
+    for nc in MDBM.examinedcubes(m.core.tree)
         keys = [MDBM.cornerkey(nc, b) for b in 0:3]
         any(k -> m.ccache[k][1] >= 0, keys) && union!(pts, keys)
     end

@@ -124,3 +124,10 @@ Manuscript: `manuscript/main.tex`, 56 pages in the review layout (1.5 line spaci
 - All results recomputed with the working copy of the package (called 1.3.1 in the text; to be repeated with the final version before submission); halving along the chosen axes is the method, along every axis the comparison.
 - New: paragraph on the two closest methods (Breda et al. 2009, Min 2003), Algorithms 1-2, problems turned against the axes, Fig. 9 (distribution of the error), brute force at equal error, threads, gap study, Appendix B with four engineering examples.
 - Removed from the paper, kept in the supplement: old Appendix B (D-curves), Fig. of the three indicators and of the safeguards. `main.pdf` 22 pages in the two-column layout, `main_extra.pdf` 34 pages.
+
+**2026-12-22 — package 1.3.3, figures and the author's comments before Section 3 applied to the rest** (note: `notes/speedup_2026-12-22.md`)
+- All run times measured again with version 1.3.3; the numbers of n-cubes and evaluations did not change. Changed text and numbers are red through `\red{...}` (paper and supplement); for the final version redefine it as `\newcommand{\red}[1]{#1}`.
+- New numbers: overhead 0.28-0.72 µs per evaluation (1.0-3.0 with v1.3.2), 12-147 times faster than the legacy code, brute force equally fast at 0.1-23 ns per call, 5.1 times on six threads for the sphere at 85 µs.
+- New in the supplement: table of the package against the legacy code (`benchmarks/legacy.jl`). New script `benchmarks/equalerror.jl` (D-curves at equal error).
+- Supplement, Julia set: the predicted run time of the next step is now too high by 4-11 % (it was too low by 5-12 %).
+- Not repeated: the timings on the 72-thread computer in the documentation of the package. `main_3p.pdf` is still the version of the first rewrite.

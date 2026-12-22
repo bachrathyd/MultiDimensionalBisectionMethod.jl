@@ -40,7 +40,7 @@ end
 function fig_bisection()
     fig = Figure(size=(1100, 400))
     # (a) one root, interval halving
-    f(x) = 0.25 * (x - 0.3)^3 + 0.6 * (x - 0.3) + 0.15
+    f(x) = 0.08 * (x - 0.3)^3 + 0.6 * (x - 0.3) + 0.15
     ax = Axis(fig[1, 1]; title="(a) bisection
 ", xlabel="x [–]", ylabel="f(x) [–]")
     xs = range(-2, 2; length=200)
@@ -48,14 +48,14 @@ function fig_bisection()
     hlines!(ax, [0]; color=:gray)
     a, b = -2.0, 2.0
     for k in 0:3
-        y = -2.6 - 0.35k
+        y = -2.75 - 0.45k
         lines!(ax, [a, b], [y, y]; color=:black, linewidth=3)
         scatter!(ax, [a, b], [y, y]; color=[f(a) > 0 ? POS : NEG, f(b) > 0 ? POS : NEG], markersize=11)
         c = (a + b) / 2
         f(c) * f(a) > 0 ? (a = c) : (b = c)
     end
-    text!(ax, -1.9, -2.2; text="bracketing interval, halved", fontsize=18)
-    ylims!(ax, -4.1, 3.2)
+    text!(ax, -1.95, -3.0; text="bracketing\ninterval,\nhalved", align=(:left, :top), fontsize=18)
+    ylims!(ax, -4.7, 2.2)
     # (b) several roots on an initial mesh
     xd, dd = 0.75, 0.1                              # two close roots between two ticks: no sign change at the ticks
     g(x) = (1.15sin(2.2x + 0.35) + 0.25x) * ((x - xd)^2 - dd^2) / ((x - xd)^2 + 0.05)
@@ -107,14 +107,15 @@ function fig_fit()
     seg, p = fitline(fb, g)
     lines!(ax, seg; color=:crimson, linewidth=2.5)
     scatter!(ax, [Point2f(c) for c in corners]; color=[x > 0 ? POS : NEG for x in v], markersize=15)
-    for (c, x) in zip(corners, v)
-        text!(ax, c[1] + 0.07sign(c[1]), c[2] + 0.07sign(c[2]); text=@sprintf("%+.2f", x), align=(c[1] > 0 ? :left : :right, c[2] > 0 ? :bottom : :top), fontsize=19)
+    for (c, x) in zip(corners, v)                       # the fitted line leaves the square at the upper right corner: that label stands to the left of it
+        right = c[1] > 0 && c[2] < 0
+        text!(ax, c[1] + (c == (1.0, 1.0) ? 0.0 : 0.07sign(c[1])), c[2] + 0.09sign(c[2]); text=@sprintf("%+.2f", x), align=(right ? :left : :right, c[2] > 0 ? :bottom : :top), fontsize=19)
     end
     scatter!(ax, [Point2f(0, 0)]; color=:black, marker=:cross, markersize=14)
     lines!(ax, [Point2f(0, 0), p]; color=:black, linestyle=:dash)
     scatter!(ax, [p]; color=:crimson, markersize=16)
     arrows2d!(ax, [p], [Vec2f(0.55 .* g ./ norm(g))]; color=:forestgreen, shaftwidth=3, tipwidth=12, tiplength=14)
-    text!(ax, p[1] + 0.62 * g[1] / norm(g), p[2] + 0.62 * g[2] / norm(g); text="gradient", color=:forestgreen, fontsize=19, align=(:left, :bottom), offset=(7, 2))
+    text!(ax, p[1] + 0.62 * g[1] / norm(g), p[2] + 0.62 * g[2] / norm(g); text="gradient", color=:forestgreen, fontsize=19, align=(:left, :top), offset=(16, 6))
     limits!(ax, -1.75, 1.75, -1.75, 1.75)
     # (b) two equations in a square
     f2(x, y) = x + 0.3 * y^2 + 0.35 * y - 0.25
@@ -352,11 +353,14 @@ function wirecube!(ax3; kw...)
 end
 const LEVELCOLOR = Dict(0 => :black, 1 => :dodgerblue, 2 => :forestgreen, 3 => :crimson)
 function fig_chains()
-    fig = Figure(size=(1100, 820))
+    fig = Figure(size=(1500, 450))
+    for (k, t) in enumerate(("(a) curve in a square", "(b) ambiguous square:\nfour edges with a sign change", "(c) surface in a cube", "(d) curve in a cube\n(two equations)"))
+        Label(fig[1, k], t; font=:bold, tellwidth=false, valign=:bottom)
+    end
     # (a) line through a square
     f(x, y) = y - 0.4x - 0.25 - 0.1 * x * y
     m, R = onecube(f, 2)
-    ax = Axis(fig[1, 1]; title="(a) curve in a square", aspect=DataAspect()); bare!(ax); square!(ax)
+    ax = Axis(fig[2, 1]; aspect=DataAspect()); bare!(ax); square!(ax)
     scatter!(ax, [Point2f(x, y) for x in (-1, 1), y in (-1, 1)][:]; color=[f(x, y) > 0 ? POS : NEG for x in (-1, 1), y in (-1, 1)][:], markersize=13)
     MDBM.mdbmplot!(ax, R; color=:black, linewidth=2.5)
     for k in (1, 2)
@@ -367,7 +371,7 @@ function fig_chains()
     # (b) ambiguous case: the two diagonals have opposite signs
     fs(x, y) = x * y + 0.12
     m, R = onecube(fs, 2; order=0)                     # the linear fit has no gradient here: the n-cube is kept by order 0 only
-    ax = Axis(fig[1, 2]; title="(b) ambiguous: four edges with a sign change", aspect=DataAspect()); bare!(ax); square!(ax)
+    ax = Axis(fig[2, 2]; aspect=DataAspect()); bare!(ax); square!(ax)
     zerocurve!(ax, fs; xr=range(-1, 1; length=201), color=(:black, 0.4), linewidth=1.5)
     scatter!(ax, [Point2f(x, y) for x in (-1, 1), y in (-1, 1)][:]; color=[fs(x, y) > 0 ? POS : NEG for x in (-1, 1), y in (-1, 1)][:], markersize=13)
     MDBM.mdbmplot!(ax, R; color=:black, linewidth=2.5)
@@ -378,28 +382,27 @@ function fig_chains()
     # (c) surface through a cube
     g(x, y, z) = 0.9z + x + 0.8y - 0.35 + 0.1 * x * y
     m, R = onecube(g, 3)
-    ax3 = Axis3(fig[2, 1]; title="(c) surface in a cube:
-edge, face and cube points", aspect=:data, azimuth=0.35, elevation=0.3); hidedecorations!(ax3)
+    ax3 = Axis3(fig[2, 3]; aspect=:data, azimuth=0.35, elevation=0.3, protrusions=0); hidedecorations!(ax3)
     wirecube!(ax3; color=:black, linewidth=1)
     MDBM.mdbmplot!(ax3, R; color=(:gray, 0.35), wireframe=true, transparency=true, shading=NoShading)
     s = R.simplices[1]
     mesh!(ax3, [Point3f(R.points[i]) for i in s], [1 2 3]; color=(:orange, 0.9), shading=NoShading)
     for k in (1, 2, 3)
-        scatter!(ax3, Point3f[Point3f(R.points[i]) for i in eachindex(R.points) if R.facedim[i] == k]; color=LEVELCOLOR[k], markersize=16 + 2k,
-            label=("edge points", "face points", "cube point")[k])
+        scatter!(ax3, Point3f[Point3f(R.points[i]) for i in eachindex(R.points) if R.facedim[i] == k]; color=LEVELCOLOR[k], markersize=16 + 2k)
     end
-    axislegend(ax3; position=:rb, framevisible=false, labelsize=18)
+    Legend(fig[3, 1:4], [MarkerElement(marker=:circle, color=LEVELCOLOR[k], markersize=16 + 2k) for k in (1, 2, 3)],
+        ["point on an edge", "point on a face of the cube", "point of the n-cube"]; orientation=:horizontal, framevisible=false, tellwidth=false)
     # (d) two equations in a cube: curve
     h1(x, y, z) = z - 0.35x - 0.2y - 0.15 + 0.1 * x * y
     h2(x, y, z) = y + 0.5x - 0.3z + 0.2 - 0.1 * z^2
     m, R = onecube((x, y, z) -> (h1(x, y, z), h2(x, y, z)), 3)
-    ax3 = Axis3(fig[2, 2]; title="(d) curve in a cube (two equations):
-face points and cube point", aspect=:data, azimuth=1.2, elevation=0.4); hidedecorations!(ax3)
+    ax3 = Axis3(fig[2, 4]; aspect=:data, azimuth=1.2, elevation=0.4, protrusions=0); hidedecorations!(ax3)
     wirecube!(ax3; color=:black, linewidth=1)
     MDBM.mdbmplot!(ax3, R; color=:black, linewidth=3)
     for k in (2, 3)
         scatter!(ax3, Point3f[Point3f(R.points[i]) for i in eachindex(R.points) if R.facedim[i] == k]; color=LEVELCOLOR[k], markersize=16 + 2k)
     end
+    rowgap!(fig.layout, 4)
     savefig("fig_chains", fig)
 end
 
@@ -515,10 +518,10 @@ function fig_pinning()
     R = MDBM.reconstruct(m)
     Ru = MDBM.reconstruct(m; constraints=:none)
     xo, yo = MDBM.cubeoutlines(m)
-    fig = Figure(size=(1100, 520))
+    fig = Figure(size=(1100, 560))
     for (k, lim) in enumerate(((-2.6, 2.6, -2.6, 2.6), (1.0, 1.8, 1.0, 1.8)))
         ax = Axis(fig[1, k]; xlabel="x [–]", ylabel="y [–]", aspect=DataAspect(),
-            title=k == 1 ? "(a) x² + y² = 4 with the constraint x − y ≥ 0" : "(b) zoom at the upper end")
+            title=k == 1 ? "(a) circle cut by the constraint" : "(b) zoom at the upper end")
         lines!(ax, xo, yo; color=(:gray, 0.7), linewidth=0.5)
         lines!(ax, [-3, 3], [-3, 3]; color=:forestgreen, linestyle=:dash, label="x − y = 0")
         MDBM.mdbmplot!(ax, Ru; color=(:orange, 0.9), linewidth=4, label="segments of the n-cubes, not cut")
@@ -526,7 +529,7 @@ function fig_pinning()
         xs, ys = MDBM.getinterpolatedsolution(m)
         scatter!(ax, xs, ys; color=:crimson, markersize=9, label="points of the n-cubes")
         limits!(ax, lim...)
-        k == 1 && axislegend(ax; position=:lt, framevisible=false, labelsize=18)
+        k == 1 && Legend(fig[2, 1:2], ax; orientation=:horizontal, framevisible=false, labelsize=19, tellwidth=false)
     end
     println("pinning: smallest constraint value at the n-cube points ", minimum(c.(MDBM.getinterpolatedsolution(m)...)))
     savefig("fig_pinning", fig)

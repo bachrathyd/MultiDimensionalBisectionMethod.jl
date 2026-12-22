@@ -1,3 +1,3 @@
-Float64: first call 3.27 s, 70823 evaluations, 1.72 us per evaluation, stored problem 20.0 MB, allocated 92.9 MB, largest point error 2.50e-04
-Float32: first call 8.89 s, 70823 evaluations, 1.60 us per evaluation, stored problem 15.1 MB, allocated 67.1 MB, largest point error 2.50e-04
-BigFloat: first call 11.57 s, 70823 evaluations, 54.83 us per evaluation, stored problem 50.8 MB, allocated 1728.0 MB, largest point error 2.50e-04
+Float64: first call 0.50 s, 70823 evaluations, 0.40 us per evaluation, stored problem 14.6 MB, allocated 27.2 MB, largest point error 2.50e-04
+Float32: first call 8.90 s, 70823 evaluations, 0.39 us per evaluation, stored problem 11.2 MB, allocated 22.5 MB, largest point error 2.50e-04
+BigFloat: first call 13.15 s, 70823 evaluations, 40.88 us per evaluation, stored problem 41.6 MB, allocated 1576.5 MB, largest point error 2.50e-04

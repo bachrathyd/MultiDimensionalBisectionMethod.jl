@@ -4,5 +4,5 @@ It uses only function values on the corners of recursively \rev{divided} $\npar$
 The main new part is an adaptive refinement \rev{to a tolerance: an error indicator, computed from the stored values, selects the $\npar$-cubes to refine and the axes along which each of them is halved.}
 \rev{At equal accuracy the uniform refinement of the earlier versions needs about 3 to more than 200 times more evaluations if the solution bends along a parameter axis, 2--6 times more for oblique features, and equally many for uniform curvature; halving every $\npar$-cube along all axes needs up to 19 times more.}
 A reconstruction inside the $\npar$-cubes gives line segments or triangles, cut at the constraints.
-\rev{The new code is about 50 times faster than the legacy Julia code, with an overhead of 1--3\,$\mu$s per evaluation.
+\rev{The new code is \red{12--147} times faster than the legacy Julia code, with an overhead of \red{0.3--0.7}\,$\mu$s per evaluation.
 The engineering examples are the stability lobes of turning, a delayed Mathieu equation, the shimmy of a wheel and a linkage.}

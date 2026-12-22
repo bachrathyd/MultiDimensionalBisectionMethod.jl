@@ -1,0 +1,8 @@
+case;ncubes_legacy;ncubes_new;evaluations_legacy;evaluations_new;seconds_legacy;seconds_new;ratio;us_per_evaluation_legacy;us_per_evaluation_new
+circle, 6 steps;700;700;2581;2581;0.01733;0.00073;23.6;6.72;0.28
+circle, 9 steps;5448;5448;20565;20565;0.24230;0.00543;44.6;11.78;0.26
+circle with a constraint, 6 steps;310;314;1177;1198;0.00749;0.00060;12.5;6.36;0.50
+sphere, 3 steps;1352;1352;3787;3787;0.04819;0.00153;31.4;12.72;0.41
+sphere, 5 steps;23048;23048;70823;70823;4.12917;0.02803;147.3;58.30;0.40
+ring (two equations), 6 steps;992;992;12279;12279;0.05907;0.00312;18.9;4.81;0.25
+3-sphere (four parameters), 3 steps;19776;19776;56729;56729;3.53115;0.03141;112.4;62.25;0.55

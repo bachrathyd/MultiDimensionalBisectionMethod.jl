@@ -458,7 +458,7 @@ The additional cost is one sweep per refinement in which no new n-cube is found.
 \paragraph{Duplicate detection}
 Each candidate has to be compared with the n-cubes examined so far, both the accepted and the rejected ones, otherwise the front would re-test the same n-cubes in every sweep.
 If this comparison is a scan over the list of examined n-cubes, the check costs a number of operations proportional to the square of the number of n-cubes.
-With the integer description an n-cube is identified by the pair $(\bm{i},\bm{s})$, and the comparison becomes a look-up in a hash set.
+With the integer description an n-cube is identified by the pair $(\bm{i},\bm{s})$, and the comparison becomes a look-up in a hash set\red{; the package looks the n-cube up in the tree of the halvings, at a cost that is independent of the number of n-cubes as well}.
 
 \paragraph{Relation to box continuation}
 If the algorithm is started from a single bracketing n-cube instead of the complete initial grid, without refinement, with the order-0 selection and with the sign-change-face neighbourhood, then it is a zeroth-order continuation on boxes: the solution is followed from n-cube to n-cube through the faces on which the sign changes.
@@ -544,7 +544,7 @@ Only edges and triangles are implemented in the package.
 \paragraph{Neighbour graph on n-cubes of mixed size}
 On the adaptive mesh of the curve with a peak of Section~\ref{P-sec:adaptive_results} of the paper, $y=0.3\sin3x+0.8\,\mathrm{e}^{-40(x-0.31)^2}$ on $[-2,2]^2$ with the initial step 0.5 (542 n-cubes for $\eta_{\mathrm{abs}}=10^{-4}$), the three ways of drawing lines compare as in Table~\ref{tab:graphstats} and Fig.~\ref{fig:neighbourgraph}.
 The neighbour graph across sign-change faces gives one polyline through 352 n-cubes and leaves the 190 n-cubes without a sign-change face (kept by the acceptance tolerance only) unconnected; across all touching faces it connects every n-cube, but 388 points get more than two edges; the reconstruction inside the n-cubes has 704 segments, two ends and no point with more than two segments.
-For the sphere after 5 uniform steps (23\,048 n-cubes) the reconstruction takes 0.14\,s and the edges and triangles of the neighbour graph 0.031\,s (single runs, one thread).
+For the sphere after 5 uniform steps (23\,048 n-cubes) the reconstruction takes \red{0.12}\,s and the edges and triangles of the neighbour graph \red{0.024}\,s (one thread).
 
 \begin{table}[!htbp]
   \centering
@@ -834,10 +834,10 @@ For the sphere the fixed factor $2^{\npar-\neqn}$ is 6--17\,\% low in the first 
 \extends{Section~9, paragraph on storage; moved here from the paper in the first revision}
 
 The hash map was compared with two alternatives, a sorted vector with binary search and a $2^{\npar}$-tree (quadtree, octree), on the point sets and the meshes of the test problems.
-A look-up takes 18--24\,ns in the hash map, 55--68\,ns in the sorted vector and 30--56\,ns in the tree.
-The neighbour query on a mesh of mixed sizes takes 37 and 77\,ns (peak, $10^{-6}$; needle, $10^{-3}$) with the hash map and the walk over the ancestors, and 52 and 62\,ns by descending the tree.
-The two are thus equally fast, but on n-cubes of different shapes the walk over the ancestors, which knows equal halvings of all axes only, finds up to 0.9\,\% fewer neighbours.
-The package therefore keeps the values in hash maps and finds the neighbours by descending the tree of the halvings (Section~9 of the paper); all these times are negligible against a function evaluation.
+A look-up takes 18--24\,ns in the hash map, \red{55--62}\,ns in the sorted vector and \red{30--57}\,ns in the tree.
+The neighbour query on a mesh of mixed sizes takes \red{28 and 63}\,ns (peak, $10^{-6}$; needle, $10^{-3}$) with the hash map and the walk over the ancestors, and \red{52 and 60}\,ns by descending the tree \red{from its root}.
+The two are \red{of similar speed}, but on n-cubes of different shapes the walk over the ancestors, which knows equal halvings of all axes only, finds up to 0.9\,\% fewer neighbours.
+The package therefore keeps the values in hash maps and finds the neighbours \red{in the tree of the halvings, from the n-cube through the closest common ancestor} (Section~9 of the paper); all these times are negligible against a function evaluation.
 
 \subsection{Box-counting dimension of a Julia set and the prediction of the next step}
 \extends{Section~9, paragraph on the prediction; moved here from the paper in the first revision}
@@ -853,10 +853,10 @@ The running estimate of the box-counting dimension and the prediction of the nex
 the number of new evaluations of the next step is predicted in the same way.
 A step is announced if it is predicted to take more than 5\,s.
 
-The accuracy of the estimate was tested on the Julia set of $z\mapsto z^2-1$ with the reference value 1.2683 of the dimension, as quoted in \cite{Bachrathy2012}: order~0, 14 uniform steps from the mesh size 0.5 to $h=3.1\cdot10^{-5}$, 3.2 million n-cubes and 9.2 million evaluations of up to 1000 iterations each (7.5\,s on 8 threads).
+The accuracy of the estimate was tested on the Julia set of $z\mapsto z^2-1$ with the reference value 1.2683 of the dimension, as quoted in \cite{Bachrathy2012}: order~0, 14 uniform steps from the mesh size 0.5 to $h=3.1\cdot10^{-5}$, 3.2 million n-cubes and 9.2 million evaluations of up to 1000 iterations each (\red{4.2}\,s on 8 threads).
 The dimension fitted over the last six steps is 1.2681, and the single-step values of the last three steps are 1.2697, 1.2676 and 1.2670.
 The neighbour check after every step is essential for this result: without it the estimate settles at 1.168, because a part of the set that gives no sign change on a coarse level is dropped with all its finer structure.
-In these runs and in a similar one for the boundary of the Mandelbrot set, for steps that take 4--7\,s, the number of evaluations of the next step is predicted within 1\,\%, and its run time is underestimated by 5--12\,\%.
+In these runs and in a similar one for the boundary of the Mandelbrot set, for \red{the last steps, which take 2.4 and 4.1}\,s, the number of evaluations of the next step is predicted within 1\,\%, and its run time is \red{overestimated by 4 and 11}\,\%.
 
 A complete call of the package (from the README of the repository):
 {\small
@@ -1097,15 +1097,15 @@ Moving leaves the number of points unchanged and distorts the triangles along th
 \end{table}
 
 \paragraph{Number types}
-{\raggedright On the sphere with five uniform steps (70\,823 evaluations) the run takes 1.7\,$\mu$s per evaluation in double and 1.6\,$\mu$s in single precision, with 25\,\% less memory and the same point error ($2.5\cdot10^{-4}$); single precision is limited to about 15--18 halvings.
-The price of another type is the compilation at the first call: 3.3\,s for double precision, for which the package is precompiled, 8.9\,s for single, 12\,s for an extended-precision type (BigFloat, 55\,$\mu$s per evaluation).
+{\raggedright On the sphere with five uniform steps (70\,823 evaluations) the run takes \red{0.40}\,$\mu$s per evaluation in double and \red{0.39}\,$\mu$s in single precision, with \red{23}\,\% less memory and the same point error ($2.5\cdot10^{-4}$); single precision is limited to about 15--18 halvings.
+The price of another type is the compilation at the first call: \red{0.5}\,s for double precision, for which the package is precompiled, 8.9\,s for single, \red{13}\,s for an extended-precision type (BigFloat, \red{41}\,$\mu$s per evaluation).
 
 The options of \texttt{solve!} with their defaults: \texttt{interpolationorder=1} (0, 1, 2; default 0 for as many equations as parameters, from two), \texttt{neighbourcheck=:end} (\texttt{:every}, \texttt{:never}; default \texttt{:every} in the same case), \texttt{directions=:auto} (\texttt{:all}), \texttt{neighbourmode=:signchange} (\texttt{:facing}, \texttt{:all}), \texttt{selection=:minmax} (\texttt{:count}, \texttt{:meanmax}), \texttt{refinementratio=1.0}, \texttt{maxleveldiff=1}, \texttt{inheritederror=0.25}, \texttt{predictive=false}, \texttt{timelimit=Inf}, \texttt{evaluationlimit=Inf}, \texttt{memorylimit}: half of the memory.\par}
 
 \subsection{Further listings}
 \extends{Appendix~A; moved here from the paper in the second revision}
 
-The listing continues the session of Appendix~A of the paper (after the line \texttt{import} \dots); it runs as printed with version 1.3.2 of the package.
+The listing continues the session of Appendix~A of the paper (after the line \texttt{import} \dots); it runs as printed with version \red{1.3.3} of the package.
 The number of equations and constraints is taken from what the functions return, and nothing else changes with the number of parameters.
 
 {\linespread{1}\footnotesize
@@ -1155,14 +1155,14 @@ MDBM.solve!(lobes, 40; abstol=(10, 0.01))       # 10 in n, 0.01 in w
     Problem & $h$ & \multicolumn{2}{c}{MDBM} & \multicolumn{2}{c}{brute force} & equal \\
             &     & evaluations & ms & evaluations & ms & time, ns \\
     \midrule
-    circle, uniform, 6 steps         & $1.6\cdot10^{-2}$ & 2\,581 & 3.0 & 66\,049 & $1.2+0.4$ & 46 \\
-    circle, uniform, 9 steps         & $2.0\cdot10^{-3}$ & 20\,565 & 21 & 4\,198\,401 & $76+32$ & 5.0 \\
-    peak, $10^{-4}$                  & $2.0\cdot10^{-3}$ & 1\,025 & 2.2 & 4\,198\,401 & $68+33$ & 0.5 \\
-    peak, $10^{-5}$                  & $9.8\cdot10^{-4}$ & 3\,415 & 7.5 & 16\,785\,409 & $269+144$ & 0.4 \\
-    ellipse, $30^\circ$, $10^{-4}$   & $4.9\cdot10^{-4}$ & 8\,752 & 12 & 37\,761\,025 & $1092+316$ & 0.3 \\
-    sphere, uniform, 4 steps         & $6.3\cdot10^{-2}$ & 16\,581 & 23 & 274\,625 & 1.1 & 90 \\
-    sphere, uniform, 6 steps         & $1.6\cdot10^{-2}$ & 289\,633 & 491 & 16\,974\,593 & 63 & 29 \\
-    ring, uniform, 6 steps           & $1.6\cdot10^{-2}$ & 12\,279 & 14 & 16\,974\,593 & 63 & 0.8 \\
+    circle, uniform, 6 steps         & $1.6\cdot10^{-2}$ & 2\,581 & \red{0.8} & 66\,049 & \red{$1.1+0.4$} & \red{12} \\
+    circle, uniform, 9 steps         & $2.0\cdot10^{-3}$ & 20\,565 & \red{5.6} & 4\,198\,401 & \red{$75+31$} & \red{1.3} \\
+    peak, $10^{-4}$                  & $2.0\cdot10^{-3}$ & 1\,025 & \red{0.7} & 4\,198\,401 & \red{$69+33$} & \red{0.2} \\
+    peak, $10^{-5}$                  & $9.8\cdot10^{-4}$ & 3\,415 & \red{1.9} & 16\,785\,409 & \red{$270+137$} & \red{0.1} \\
+    ellipse, $30^\circ$, $10^{-4}$   & $4.9\cdot10^{-4}$ & 8\,752 & \red{3.7} & 37\,761\,025 & \red{$1091+311$} & \red{0.1} \\
+    sphere, uniform, 4 steps         & $6.3\cdot10^{-2}$ & 16\,581 & \red{5.9} & 274\,625 & \red{1.0} & \red{23} \\
+    sphere, uniform, 6 steps         & $1.6\cdot10^{-2}$ & 289\,633 & \red{116} & 16\,974\,593 & \red{61} & \red{6.9} \\
+    ring, uniform, 6 steps           & $1.6\cdot10^{-2}$ & 12\,279 & \red{3.0} & 16\,974\,593 & \red{62} & \red{0.2} \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -1176,12 +1176,12 @@ MDBM.solve!(lobes, 40; abstol=(10, 0.01))       # 10 in n, 0.01 in w
     \toprule
     Problem & chosen axes & every axis & uniform \\
     \midrule
-    peak ($10^{-5}$; 8 steps)                & 2.29 & 1.61 & 0.96 \\
-    $y=\sin(1/x)$ ($10^{-5}$; 8 steps)       & 1.63 & 2.41 & 1.24 \\
-    ellipse, $30^\circ$ ($10^{-5}$; 8 steps) & 1.46 & 1.54 & 1.00 \\
-    D-curves ($10^{-4}$; 4 steps)            & 2.97 & 1.42 & 1.16 \\
-    needle ($10^{-3}$; 4 steps)              & 1.75 & 1.42 & 1.28 \\
-    sphere ($10^{-3}$; 5 steps)              & 2.42 & 2.06 & 1.53 \\
+    peak ($10^{-5}$; 8 steps)                & \red{0.64} & \red{0.44} & \red{0.28} \\
+    $y=\sin(1/x)$ ($10^{-5}$; 8 steps)       & \red{0.65} & \red{0.72} & \red{0.34} \\
+    ellipse, $30^\circ$ ($10^{-5}$; 8 steps) & \red{0.42} & \red{0.45} & \red{0.30} \\
+    D-curves ($10^{-4}$; 4 steps)            & \red{0.45} & \red{0.33} & \red{0.28} \\
+    needle ($10^{-3}$; 4 steps)              & \red{0.43} & \red{0.37} & \red{0.35} \\
+    sphere ($10^{-3}$; 5 steps)              & \red{0.57} & \red{0.51} & \red{0.38} \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -1189,21 +1189,48 @@ MDBM.solve!(lobes, 40; abstol=(10, 0.01))       # 10 in n, 0.01 in w
 \begin{table}[!htbp]
   \centering
   \linespread{1}\footnotesize
-  \caption{Speed-up with the number of threads against one thread for functions of different cost per call: the method / the evaluation of a regular grid with the same threaded loop. The cost is artificial: a loop of sine evaluations is added to the test function. Processor with 6 cores and 12 hardware threads. Sphere: 4 uniform steps, 16\,536 evaluations against 274\,625 on the grid; peak: adaptive, $10^{-4}$, 1\,025 evaluations against 4\,198\,401. --: grid not run on one thread.}
+  \color{red}
+  \caption{The package against the legacy code MDBM.jl v0.2.2: uniform steps, order 1, neighbour check at the end, the acceptance limit of the legacy code (one thread, functions of a few nanoseconds). The code is compared, not the adaptive refinement, which the legacy code does not have.}
+  \label{tab:legacy}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}lrrrrrrr@{}}
+    \toprule
+    Problem & \multicolumn{2}{c}{evaluations} & \multicolumn{2}{c}{n-cubes} & \multicolumn{2}{c}{run time, ms} & ratio \\
+            & legacy & new & legacy & new & legacy & new & \\
+    \midrule
+    circle, 6 steps & 2\,581 & 2\,581 & 700 & 700 & 17 & 0.73 & 24 \\
+    circle, 9 steps & 20\,565 & 20\,565 & 5\,448 & 5\,448 & 242 & 5.4 & 45 \\
+    circle with a constraint, 6 steps & 1\,177 & 1\,198 & 310 & 314 & 7.5 & 0.60 & 12 \\
+    sphere, 3 steps & 3\,787 & 3\,787 & 1\,352 & 1\,352 & 48 & 1.5 & 31 \\
+    sphere, 5 steps & 70\,823 & 70\,823 & 23\,048 & 23\,048 & 4129 & 28 & 147 \\
+    ring (two equations), 6 steps & 12\,279 & 12\,279 & 992 & 992 & 59 & 3.1 & 19 \\
+    3-sphere (four parameters), 3 steps & 56\,729 & 56\,729 & 19\,776 & 19\,776 & 3531 & 31 & 112 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[!htbp]
+  \centering
+  \linespread{1}\footnotesize
+  \caption{Speed-up with the number of threads against one thread for functions of different cost per call: the method / the evaluation of a regular grid with the same threaded loop. The cost is artificial: a loop of sine evaluations is added to the test function. Processor with 6 cores and 12 hardware threads. Sphere: 4 uniform steps, 16\,536 evaluations against 274\,625 on the grid\red{, and 6 steps, 289\,633 against 16\,974\,593}; peak: adaptive, $10^{-4}$, 1\,025 evaluations against 4\,198\,401. --: grid not run on one thread.}
   \label{tab:threads}
   \setlength{\tabcolsep}{4pt}
   \begin{tabular}{@{}llrrrr@{}}
     \toprule
     Cost of a call & Problem & 2 threads & 4 threads & 6 threads & 12 threads \\
     \midrule
-    0.85\,$\mu$s & sphere & 1.5 / 2.0 & 2.0 / 3.8 & 2.2 / 5.4 & 2.1 / 7.1 \\
-    8.5\,$\mu$s & sphere & 1.8 / 2.0 & 3.1 / 3.7 & 3.6 / 4.9 & 4.7 / 7.1 \\
-    85\,$\mu$s & sphere & 2.0 / 2.0 & 3.7 / 3.7 & 4.8 / 4.7 & 6.9 / 7.2 \\
-    0.85\,ms & sphere & 1.9 / -- & 3.7 / -- & 5.1 / -- & 7.9 / -- \\
-    0.85\,$\mu$s & peak & 1.1 / 1.9 & 1.1 / 3.8 & 1.3 / 5.2 & 1.1 / 7.2 \\
-    8.5\,$\mu$s & peak & 1.4 / 1.7 & 2.1 / 3.2 & 2.2 / 4.3 & 2.2 / 7.1 \\
-    85\,$\mu$s & peak & 1.9 / -- & 2.8 / -- & 4.3 / -- & 5.1 / -- \\
-    0.85\,ms & peak & 1.9 / -- & 3.6 / -- & 5.0 / -- & 6.7 / -- \\
+    none & sphere, 4 steps & \red{1.2 / 1.8} & \red{1.6 / 3.6} & \red{1.9 / 5.2} & \red{1.6 / 6.2} \\
+    0.85\,$\mu$s & sphere, 4 steps & \red{1.6 / 2.0} & \red{2.7 / 3.9} & \red{3.3 / 5.3} & \red{3.2 / 7.1} \\
+    8.5\,$\mu$s & sphere, 4 steps & \red{1.9 / 2.0} & \red{3.6 / 3.9} & \red{5.1 / 5.3} & \red{6.0 / 7.1} \\
+    85\,$\mu$s & sphere, 4 steps & \red{2.0 / 2.0} & \red{3.9 / 3.9} & \red{5.1 / 5.4} & \red{6.9 / 7.1} \\
+    0.85\,ms & sphere, 4 steps & \red{2.0 / --} & \red{3.9 / --} & \red{5.4 / --} & \red{7.8 / --} \\
+    none & sphere, 6 steps & \red{1.6 / 2.0} & \red{2.3 / 3.9} & \red{2.5 / 5.3} & \red{3.0 / 8.3} \\
+    0.85\,$\mu$s & sphere, 6 steps & \red{1.8 / 2.0} & \red{3.2 / 3.6} & \red{3.3 / 4.8} & \red{4.7 / 7.1} \\
+    none & peak & \red{0.9 / 2.0} & \red{0.9 / 3.9} & \red{0.8 / 5.5} & \red{0.8 / 7.9} \\
+    0.85\,$\mu$s & peak & \red{1.0 / 2.0} & \red{1.2 / 3.9} & \red{1.0 / 5.3} & \red{1.1 / 7.1} \\
+    8.5\,$\mu$s & peak & \red{1.5 / 1.9} & \red{2.6 / 3.4} & \red{2.7 / 4.4} & \red{2.7 / 7.1} \\
+    85\,$\mu$s & peak & \red{1.9 / --} & \red{3.4 / --} & \red{4.4 / --} & \red{5.2 / --} \\
+    0.85\,ms & peak & \red{1.9 / --} & \red{3.7 / --} & \red{4.9 / --} & \red{6.8 / --} \\
     \bottomrule
   \end{tabular}
 \end{table}

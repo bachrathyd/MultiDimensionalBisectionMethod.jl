@@ -6,7 +6,7 @@ It is a new implementation for any number of parameters, equations and constrain
 
 \paragraph{Computational setup}
 \label{sec:impl_setup}
-\rev{All results were computed with version 1.3.2 of the package} and Julia 1.12.6 on a desktop computer with an Intel Core i5-10400 processor (6 cores, 12 hardware threads) under Windows~11, in double precision.
+\rev{All results were computed with version \red{1.3.3} of the package} and Julia 1.12.6 on a desktop computer with an Intel Core i5-10400 processor (6 cores, 12 hardware threads) under Windows~11, in double precision.
 The numbers of n-cubes and of function evaluations are deterministic and do not depend on the computer or on the number of threads.
 A run time is the smallest of several repeated runs after compilation, on one thread unless the number of threads is given.
 
@@ -14,21 +14,23 @@ A run time is the smallest of several repeated runs after compilation, on one th
 \label{sec:impl_storage}
 Every grid point and every n-cube is identified by integers on a fixed virtual grid, on which an initial cell can be halved 40 times; halving changes neither the other n-cubes nor any stored value.
 A grid point is a corner of up to $2^{\npar}$ n-cubes, so the values of $\vf$, of $\vc$ and of the side data are stored in hash maps keyed by the integer coordinates, and each is computed once (alternatives are measured in the supplement).
-\rev{The halvings are stored in a table as well, with the axes of each, and the neighbour behind a face is found by descending from the initial cell (Section~\ref{sec:neighbours}).}
+\red{The n-cubes form a tree: its roots are the initial cells, and an n-cube that was halved has one branch for each of its parts.
+The neighbour behind a face (Section~\ref{sec:neighbours}) is reached through the closest common ancestor, without a search in a table, and what the parts take over from the halved n-cube is stored only once.}
 In every step the constraints are evaluated first, in the given order, the infeasible n-cubes are dropped, and $\vf$ is evaluated at the missing corners of the rest, as one batch: in a threaded loop over the user function or by one call of a user-supplied vectorized function.
 With more than one thread the user function is called concurrently and must be thread-safe: no shared work arrays, and no call of a library or an external program that keeps a state. A function that is not thread-safe is run on one thread or through the vectorized call, in which the user organizes the batch.
 
 \paragraph{\rev{Overhead}}
 \label{sec:impl_cost}
-\rev{The bookkeeping -- storage, fits, error indicators and selection together -- takes 1.0--1.5\,$\mu$s per function evaluation with uniform refinement, 1.4--2.4\,$\mu$s with adaptive refinement along every axis and 1.5--3.0\,$\mu$s with the chosen axes (one thread, six problems, table in the supplement).
-It is negligible for most functions of practical interest: 0.3\,\% for a function that costs 1\,ms.
-The choice of the axes pays if the saved evaluations cost more than the additional microsecond; on the D-curves at equal error the run with the chosen axes is about as fast as the uniform one even for the cheap test function.}
-The legacy code needs 5.7\,s for five uniform steps on the sphere; the present one needs \rev{0.11\,s} for the same result.
+\rev{The bookkeeping -- storage, fits, error indicators and selection together -- takes \red{0.28--0.38}\,$\mu$s per function evaluation with uniform refinement, \red{0.33--0.72}\,$\mu$s with adaptive refinement along every axis and \red{0.42--0.65}\,$\mu$s with the chosen axes (one thread, six problems, table in the supplement).
+It is negligible for most functions of practical interest: \red{less than 0.1\,\%} for a function that costs 1\,ms.}
+\red{The choice of the axes pays even for a cheap function: on the D-curves at equal error the run with the chosen axes takes 7.0\,ms and the uniform one 15.4\,ms (error $1.1\cdot10^{-4}$), and 10.7 against 30.9\,ms at the error $3\cdot10^{-5}$.}
+\red{With the same settings the present code is 12--147 times faster than the legacy one (uniform steps, seven problems in two to four parameters, table in the supplement): five steps on the sphere take 4.1\,s with the legacy code and 0.028\,s with the present one.
+The resulting n-cubes are the same; only with a constraint the numbers differ, by 1\,\%.}
 
 \paragraph{\rev{Comparison with brute force}}
 \rev{Table~\ref{tab:bruteforce} compares the method with the evaluation on a regular grid followed by the marching-squares routine of the package Contour.jl, at equal error of the resulting curves.
 Brute force needs 11--50 times more evaluations on the circle, where nothing is gained by the adaptivity, 200--3\,500 times more on the peak, and 170--3\,600 times more on the thin ellipse turned by $30^\circ$; the factor grows as the error decreases, because the two costs grow with different powers of the resolution.
-In run time the brute force wins only for very cheap functions: compared on a grid with the same finest step, the two are equally fast if the function costs 0.3--90\,ns per call (largest for the sphere on a coarse grid), while the functions of the engineering examples cost up to milliseconds.}
+In run time the brute force wins only for very cheap functions: compared on a grid with the same finest step, the two are equally fast if the function costs \red{0.1--23}\,ns per call (largest for the sphere on a coarse grid), while the functions of the engineering examples cost up to milliseconds.}
 
 \begin{table}[t]
   \centering
@@ -55,9 +57,9 @@ In run time the brute force wins only for very cheap functions: compared on a gr
 
 \paragraph{\rev{Parallel computation}}
 \rev{The function values of a step are computed in parallel, and so are the fits, the error indicators and the search of missing points as soon as a step has more than about a thousand n-cubes; for fewer the start of the threads costs more than it saves, and the switch is automatic.
-The insertion into the hash maps and the splitting remain serial.
-For 85\,$\mu$s per evaluation the sphere (four steps, 16\,536 evaluations) and the peak ($10^{-4}$, 1\,025 evaluations) run 4.8 and 4.3 times faster on six threads and 6.9 and 5.1 times on twelve; for 0.9\,$\mu$s the factors on six threads are 2.2 and 1.3.
-The evaluation of a regular grid, which has no bookkeeping, reaches 4.3--5.4 on six threads of the same computer.}
+\red{The insertion into the hash maps and the splitting run in parallel as well, with the same result for every number of threads.}
+For 85\,$\mu$s per evaluation the sphere (four steps, 16\,536 evaluations) and the peak ($10^{-4}$, 1\,025 evaluations) run \red{5.1 and 4.4} times faster on six threads and \red{7.0 and 5.2} times on twelve; for 0.9\,$\mu$s the factors on six threads are \red{3.3 and 1.0}.
+The evaluation of a regular grid, which has no bookkeeping, reaches \red{4.4--5.5} on six threads of the same computer.}
 
 \paragraph{Prediction of the next step}
 \label{sec:impl_prediction}

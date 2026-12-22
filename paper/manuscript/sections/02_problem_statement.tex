@@ -10,12 +10,13 @@ If the function has several roots, the examined range is first divided by an ini
 Note that even in this simple case a solution can be lost: the two close roots in Fig.~\ref{fig:bisection}b lie in one cell, whose ends have the same sign, so they cause no sign change on the mesh; a double root is lost in the same way.
 For one equation in two parameters the roots form a curve, the cells are squares, and a square is kept if the function has both signs on its four corners (Fig.~\ref{fig:bisection}c).
 The same is done with cubes in three parameters, where one equation gives a surface and two equations give a curve.
+\red{Complications occur if more than one equation must be satisfied: every equation can change its sign in a cell in which they have no common solution (Section~\ref{sec:interp_order0}).}
 In $\npar$ parameters the cell is the product of $\npar$ intervals; it is called an \emph{n-cube} in this paper for any number of parameters.
 The function is evaluated only at the corners of the cells that are kept, so the work follows the solution and not the volume of the parameter space; a value at a corner is shared by all the cells that meet there and is computed once.
 
 \begin{figure*}[t]
   \centering
-  \includegraphics[width=0.7\linewidth]{../figures/out/fig_bisection.pdf}
+  \includegraphics[width=0.8\linewidth]{../figures/out/fig_bisection.pdf}
   \caption{The idea of the method (red points: $f>0$, blue points: $f<0$). (a) Bisection of an interval with a sign change. (b) Several roots: every cell of an initial mesh with a sign change is bisected; the two close roots (open circles) lie in one cell without a sign change and are missed. (c) One equation in two parameters: the squares with both signs on their corners are divided further.}
   \label{fig:bisection}
 \end{figure*}
@@ -80,7 +81,7 @@ Fig.~\ref{fig:flow} shows the result of two \rev{uniform} refinements.
 
 \begin{figure*}[t]
   \centering
-  \includegraphics[width=0.62\linewidth]{../figures/out/fig_method_circle.png}
+  \includegraphics[width=0.68\linewidth]{../figures/out/fig_method_circle.png}
   \caption{Unit circle, initial mesh size 1, two \rev{uniform} refinement steps ($h=0.25$), 48 bracketing n-cubes. (a) Evaluated points (blue circles: the initial grid), n-cubes and their interpolated points; 20 of the 48 points lie outside their own n-cube (Section~\ref{sec:interp_accept}). (b) Reconstruction of Section~\ref{sec:reconstruction}: points on the edges with a sign change, one point in every n-cube that has such an edge, and the segments between them.}
   \label{fig:flow}
 \end{figure*}
@@ -92,10 +93,10 @@ MDBM is a sampling method, and no statement of the paper is a guarantee in the s
 \rev{The numbers below are produced by the script \texttt{paper/benchmarks/review1.jl} of the repository.}
 \begin{itemize}
   \item \emph{The initial mesh must resolve the solution.} A component is found only if one of its n-cubes is selected at some level, directly or through the neighbour check. A closed component inside one initial n-cube whose corners show no sign change is not detected, and two branches that are closer than the initial cell may be lost together. \rev{In the stability chart of \ref{sec:eng_mathieu} a mesh of 0.25 misses a stable strip 0.03 wide, which a mesh of 0.125 finds.} A refinement of the initial mesh that changes the number of branches is the practical test.
-  \item \emph{Order 1 is not a sign-change test.} It selects by the position of the fitted point (Section~\ref{sec:interp_accept}), so it can drop an n-cube that has a sign change and keep one without. \rev{Example: for $xy-0.05=0$ on the single initial cell $[-1,1]^2$ the fitted gradient is zero and nothing is found; with an initial mesh of $0.5$ both branches are.} The neighbour check repairs holes in a branch of which a piece has been found; it cannot find a component of which no n-cube was ever kept.
-  \item \rev{\emph{Jumps and poles} change the sign as well and are kept like roots ($1/(x-0.3)=0$ gives the line $x=0.3$). The package recognizes most of them by the range of the corner values, which does not decrease when the n-cube is halved, and does not refine them; this test is switched off in the benchmarks, whose functions are continuous.}
+  \item \emph{Order 1 is not a sign-change test.} It selects by the position of the fitted point (Section~\ref{sec:interp_accept}), so it can drop an n-cube that has a sign change and keep one without. \rev{Example: for $xy-0.05=0$ on the single initial cell $[-1,1]^2$ the fitted gradient is zero and nothing is found; with an initial mesh of $0.5$ both branches are.} The neighbour check repairs holes in a branch of which a piece has been found; it cannot find a component of which no n-cube was ever kept. \red{Thus for $\ddim=0$ a lost solution point cannot be recovered.}
+  \item \rev{\emph{Jumps and poles} change the sign as well and are kept like roots ($1/(x-0.3)=0$ gives the line $x=0.3$)\red{; order~0 checks only the sign change, so for non-smooth functions they are always detected}. The package recognizes most of them by the range of the corner values, which does not decrease when the n-cube is halved, and does not refine them; this test is switched off in the benchmarks, whose functions are continuous.}
   \item \emph{Roots of even multiplicity} produce no sign change. For $(x^2+y^2-1)^2=0$ \rev{an incomplete set is found}; such a problem has to be reformulated (here: $x^2+y^2-1=0$).
-  \item \emph{Noise.} If the function values carry an error of amplitude $a$ (e.g.\ the numerical tolerance of an inner solver, or measurement noise), the zero set is known only within a band of half width of about $a/\norm{\nabla f}$, and refinement below this size is useless. For the unit circle with uniform random noise of amplitude $10^{-3}$ the point error stays at $1.5\cdot10^{-3}$ however far the n-cubes are halved, and the adaptive refinement with a tolerance of $10^{-4}$ does not stop (\rev{5\,547 n-cubes after 14 steps; 1\,396 without noise}). The tolerance, or the number of steps, must be chosen above the noise band.
+  \item \emph{Noise.} If the function values carry an error of amplitude $a$ (e.g.\ \red{noise of the function itself,} the numerical tolerance of an inner solver, or measurement noise), the zero set is known only within a band of half width of about $a/\norm{\nabla f}$, and refinement below this size is useless. For the unit circle with uniform random noise of amplitude $10^{-3}$ the point error stays at $1.5\cdot10^{-3}$ however far the n-cubes are halved, and the adaptive refinement \red{(Section~\ref{sec:adaptive})} with a tolerance of $10^{-4}$ does not stop (\rev{5\,547 n-cubes after 14 steps; 1\,396 without noise}). The tolerance, or the number of steps, must be chosen above the noise band.
 \end{itemize}
 The error indicator, the stopping rule and the safeguards of Section~\ref{sec:adaptive} are heuristics that are tested on examples; no convergence proof is given.
 

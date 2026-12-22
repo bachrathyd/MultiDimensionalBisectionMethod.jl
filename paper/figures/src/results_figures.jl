@@ -316,8 +316,17 @@ function fig_directional()
         ax = Axis(fig[1, k]; limits=(0.05, 0.12, -1.15, 1.15), xlabel="x [–]", ylabel=k == 1 ? "y [–]" : "",
             title="$name: $(length(m.fcache)) evaluations", titlesize=19)
         xo, yo = MDBM.cubeoutlines(m)
-        lines!(ax, xo, yo; color=:gray40, linewidth=0.5)
-        MDBM.mdbmplot!(ax, MDBM.reconstruct(m); color=:crimson, linewidth=2.5)
+        R = MDBM.reconstruct(m)
+        lines!(ax, xo, yo; color=:gray40, linewidth=d === :all ? 0.15 : 0.5)      # thinner lines: the small n-cubes would merge into a grey area
+        MDBM.mdbmplot!(ax, R; color=:crimson, linewidth=2.5)
+        # inset: the same window of both meshes at the bend
+        wx, wy = (0.0880, 0.0940), (-1.03, -0.87)
+        lines!(ax, [wx[1], wx[2], wx[2], wx[1], wx[1]], [wy[1], wy[1], wy[2], wy[2], wy[1]]; color=:royalblue, linewidth=1.5)
+        in = Axis(fig[1, k]; width=Relative(0.27), height=Relative(0.40), halign=0.985, valign=0.04, limits=(wx..., wy...), backgroundcolor=:white,
+            leftspinecolor=:royalblue, rightspinecolor=:royalblue, topspinecolor=:royalblue, bottomspinecolor=:royalblue)
+        hidedecorations!(in)
+        lines!(in, xo, yo; color=:gray40, linewidth=0.6)
+        MDBM.mdbmplot!(in, R; color=:crimson, linewidth=2)
         println("directional $d: ", length(m.fcache), " evaluations, ", length(m.ncubes), " n-cubes")
     end
     savefig("fig_directional", fig)
@@ -328,12 +337,12 @@ end
 include(joinpath(@__DIR__, "..", "..", "benchmarks", "engineering.jl"))
 function fig_engineering()
     kw = (refinementratio=0.5, selection=:count, verbosity=0, jumpcheck=0)
-    fig = Figure(size=(1250, 560))
+    fig = Figure(size=(1250, 480))
     # (a) turning
     m = MDBM.solve!(MDBM.MDBMProblem(turning, TURNBOX); abstol=TURNTOL, kw...)
     R = MDBM.reconstruct(m)
     P = [(p[1] / 1000, p[2], p[3]) for p in R.points]
-    ax = Axis(fig[2, 1]; xlabel="spindle speed Ω [10³ rpm]", ylabel="depth of cut w [mm]", title="(a) turning", limits=(1.8, 18, 0, 10))
+    ax = Axis(fig[1, 1]; xlabel="spindle speed Ω [10³ rpm]", ylabel="depth of cut w [mm]", title="(a) turning", limits=(1.8, 18, 0, 10))
     # stable region: below the lowest lobe at every spindle speed
     ns = range(1.8, 18; length=1500)
     low = fill(10.0, length(ns))
@@ -346,7 +355,7 @@ function fig_engineering()
     end
     band!(ax, ns, zero(low), low; color=(:steelblue, 0.22))
     plt = linesegments!(ax, [Point2f(P[i][1], P[i][2]) for s in R.simplices for i in s]; color=[P[i][3] for s in R.simplices for i in s], colormap=:viridis, colorrange=(150, 262.5), linewidth=3)
-    text!(ax, 5.3, 0.12; text="stable", fontsize=20)
+    text!(ax, 7.6, 0.9; text="stable", fontsize=20)
     # arrows: stored gradients; combination of the two equations without a component along f, normal to the projected lobe
     x = MDBM.getinterpolatedsolution(m)
     g = MDBM.getinterpolatedgradient(m)
@@ -364,14 +373,14 @@ function fig_engineering()
         lines!(ax, [a, b]; color=:gray20, linewidth=1.4)
         scatter!(ax, [b]; marker=:utriangle, rotation=atan(d[2] * 1.0, d[1] * 1.15) - π / 2, color=:gray20, markersize=10)
     end
-    Colorbar(fig[2, 2], plt; label="chatter frequency f [Hz]")
-    Legend(fig[1, 1], [LineElement(color=cgrad(:viridis)[0.5], linewidth=3),
+    Colorbar(fig[1, 2], plt; label="chatter frequency f [Hz]")
+    Legend(fig[2, 1], [LineElement(color=cgrad(:viridis)[0.5], linewidth=3),
             [LineElement(color=:gray20, linewidth=1.4, points=Point2f[(0.5, 0), (0.5, 0.7)]), MarkerElement(marker=:utriangle, color=:gray20, markersize=10, points=Point2f[(0.5, 0.85)])]],
         ["stability boundary", "one more unstable root pair"]; orientation=:horizontal, framevisible=false, labelsize=18)
     # (b) delayed Mathieu equation
     BLAS.set_num_threads(1)
     c = MDBM.solve!(MDBM.MDBMProblem(nothing, MATHIEUBOX; constraint=margin); abstol=5e-3, kw...)
-    ax = Axis(fig[2, 3]; xlabel="δ [–]", ylabel="b [–]", title="(b) delayed Mathieu equation", limits=(-1, 5, -1.5, 1.5))
+    ax = Axis(fig[1, 3]; xlabel="δ [–]", ylabel="b [–]", title="(b) delayed Mathieu equation", limits=(-1, 5, -1.5, 1.5))
     Rc = MDBM.reconstruct(c)
     MDBM.mdbmplot!(ax, Rc; color=(:steelblue, 0.35))
     xo, yo = MDBM.cubeoutlines(c)
@@ -381,7 +390,7 @@ function fig_engineering()
     h(q, s, l) = [ablines!(ax, s * -p, s; color=l, linestyle=:dash, linewidth=1.3) for p in q if p < 7]
     h(plus, 1, :crimson)
     h(minus, -1, :darkorange)
-    Legend(fig[1, 3], [PolyElement(color=(:steelblue, 0.35), strokecolor=:black, strokewidth=1.5), LineElement(color=:crimson, linestyle=:dash), LineElement(color=:darkorange, linestyle=:dash)],
+    Legend(fig[2, 3], [PolyElement(color=(:steelblue, 0.35), strokecolor=:black, strokewidth=1.5), LineElement(color=:crimson, linestyle=:dash), LineElement(color=:darkorange, linestyle=:dash)],
         ["stable region, n-cubes", "Hill, +1", "Hill, −1"]; orientation=:horizontal, framevisible=false, labelsize=18)
     println("engineering: turning ", length(m.fcache), " evaluations, Mathieu ", length(c.ccache), " eigenvalue problems, ", length(c.ncubes), " n-cubes")
     savefig("fig_engineering", fig)

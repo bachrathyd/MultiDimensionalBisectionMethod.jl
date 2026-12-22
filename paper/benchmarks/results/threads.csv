@@ -1,61 +1,61 @@
 threads,case,k,cost_us,evaluations,t_mdbm_s,grid_points,t_grid_s,stages
-1,sphere 3D 4 steps,0,NaN,16581,0.02540,274625,0.00532,interpolate=8.72e-5;neighbour=4.72e-5;refine=0.0143
-1,peak curve 2D adaptive 1e-4,0,NaN,1025,0.00253,4198401,0.10680,interpolate=7.44e-5;neighbour=7.63e-5;refine=0.00109
-1,sphere 3D 4 steps,100,0.853,16572,0.03894,274625,0.23829,interpolate=0.000197;neighbour=8.78e-5;refine=0.0286
-1,peak curve 2D adaptive 1e-4,100,0.853,1025,0.00345,4198401,3.66490,interpolate=0.000143;neighbour=9.55e-5;refine=0.00194
-1,sphere 3D 4 steps,1000,8.534,16536,0.16311,274625,2.36302,interpolate=0.00115;neighbour=0.000104;refine=0.153
-1,peak curve 2D adaptive 1e-4,1000,8.534,1025,0.01137,4198401,36.24540,interpolate=0.000827;neighbour=0.000288;refine=0.00938
-1,sphere 3D 4 steps,10000,85.341,16536,1.47965,274625,24.33179,interpolate=0.0112;neighbour=0.000799;refine=1.46
-1,peak curve 2D adaptive 1e-4,10000,85.341,1025,0.09289,4198401,NaN,interpolate=0.00724;neighbour=0.00188;refine=0.085
-1,sphere 3D 4 steps,100000,853.409,16527,18.43598,274625,NaN,interpolate=0.141;refine=18.3
-1,peak curve 2D adaptive 1e-4,100000,853.409,1025,1.13040,4198401,NaN,interpolate=0.0897;neighbour=0.0222;refine=1.03
-1,sphere 3D 6 steps,0,NaN,289633,0.53525,16974593,0.32602,interpolate=9.9e-5;neighbour=9.77e-5;refine=0.434
-1,sphere 3D 6 steps,100,0.853,289624,0.73679,16974593,14.96441,interpolate=0.000201;neighbour=0.00013;refine=0.563
-2,sphere 3D 4 steps,0,NaN,16581,0.01887,274625,0.00273,interpolate=0.00012;neighbour=7.41e-5;refine=0.00908
-2,peak curve 2D adaptive 1e-4,0,NaN,1025,0.00301,4198401,0.05427,interpolate=0.000123;neighbour=0.000132;refine=0.0014
-2,sphere 3D 4 steps,100,0.853,16572,0.02612,274625,0.11989,interpolate=0.000183;neighbour=0.000112;refine=0.0163
-2,peak curve 2D adaptive 1e-4,100,0.853,1025,0.00302,4198401,1.88096,interpolate=0.000163;neighbour=0.000142;refine=0.00158
-2,sphere 3D 4 steps,1000,8.533,16536,0.09152,274625,1.18279,interpolate=0.000804;neighbour=0.000118;refine=0.0821
-2,peak curve 2D adaptive 1e-4,1000,8.533,1025,0.00803,4198401,20.98907,interpolate=0.000513;neighbour=0.000228;refine=0.00669
-2,sphere 3D 4 steps,10000,85.326,16536,0.75364,274625,12.28182,interpolate=0.0057;neighbour=0.000527;refine=0.737
-2,peak curve 2D adaptive 1e-4,10000,85.326,1025,0.04984,4198401,NaN,interpolate=0.00377;neighbour=0.00113;refine=0.0442
-2,sphere 3D 4 steps,100000,853.262,16527,9.47540,274625,NaN,interpolate=0.0701;refine=9.39
-2,peak curve 2D adaptive 1e-4,100000,853.262,1025,0.59228,4198401,NaN,interpolate=0.0472;neighbour=0.0119;refine=0.535
-2,sphere 3D 6 steps,0,NaN,289633,0.34665,16974593,0.16415,interpolate=0.000131;neighbour=0.000127;refine=0.288
-2,sphere 3D 6 steps,100,0.853,289624,0.46702,16974593,7.59359,interpolate=0.000195;neighbour=0.000146;refine=0.292
-4,sphere 3D 4 steps,0,NaN,16581,0.01581,274625,0.00152,interpolate=9.89e-5;neighbour=7.03e-5;refine=0.00639
-4,peak curve 2D adaptive 1e-4,0,NaN,1025,0.00273,4198401,0.02759,interpolate=0.000125;neighbour=0.000186;refine=0.00141
-4,sphere 3D 4 steps,100,0.851,16572,0.01975,274625,0.06229,interpolate=0.000178;neighbour=0.000106;refine=0.0105
-4,peak curve 2D adaptive 1e-4,100,0.851,1025,0.00301,4198401,0.97697,interpolate=0.000177;neighbour=0.000234;refine=0.00217
-4,sphere 3D 4 steps,1000,8.505,16536,0.05309,274625,0.63377,interpolate=0.000612;neighbour=0.000108;refine=0.0549
-4,peak curve 2D adaptive 1e-4,1000,8.505,1025,0.00546,4198401,11.38948,interpolate=0.000358;neighbour=0.000254;refine=0.00398
-4,sphere 3D 4 steps,10000,85.050,16536,0.39916,274625,6.53314,interpolate=0.00301;neighbour=0.000385;refine=0.387
-4,peak curve 2D adaptive 1e-4,10000,85.050,1025,0.03264,4198401,NaN,interpolate=0.00313;neighbour=0.00108;refine=0.0269
-4,sphere 3D 4 steps,100000,850.503,16527,4.93530,274625,81.17062,interpolate=0.0376;refine=4.89
-4,peak curve 2D adaptive 1e-4,100000,850.503,1025,0.31258,4198401,NaN,interpolate=0.0308;neighbour=0.0152;refine=0.324
-4,sphere 3D 6 steps,0,NaN,289633,0.30192,16974593,0.08305,interpolate=0.00014;neighbour=0.00013;refine=0.159
-4,sphere 3D 6 steps,100,0.851,289624,0.36471,16974593,4.42329,interpolate=0.000175;neighbour=0.000154;refine=0.27
-6,sphere 3D 4 steps,0,NaN,16581,0.01540,274625,0.00102,interpolate=0.000142;neighbour=6.64e-5;refine=0.00608
-6,peak curve 2D adaptive 1e-4,0,NaN,1025,0.00357,4198401,0.02667,interpolate=0.000365;neighbour=0.000181;refine=0.00242
-6,sphere 3D 4 steps,100,0.849,16572,0.01733,274625,0.04408,interpolate=0.000168;neighbour=0.000169;refine=0.0108
-6,peak curve 2D adaptive 1e-4,100,0.849,1025,0.00275,4198401,0.71155,interpolate=0.000122;neighbour=0.000158;refine=0.0015
-6,sphere 3D 4 steps,1000,8.486,16536,0.04575,274625,0.48024,interpolate=0.000422;neighbour=9.41e-5;refine=0.0403
-6,peak curve 2D adaptive 1e-4,1000,8.486,1025,0.00510,4198401,8.37453,interpolate=0.000299;neighbour=0.000214;refine=0.00348
-6,sphere 3D 4 steps,10000,84.856,16536,0.30595,274625,5.15822,interpolate=0.00203;neighbour=0.000261;refine=0.323
-6,peak curve 2D adaptive 1e-4,10000,84.856,1025,0.02177,4198401,82.78762,interpolate=0.00223;neighbour=0.00162;refine=0.0203
-6,sphere 3D 4 steps,100000,848.562,16527,3.59995,274625,57.99849,interpolate=0.0318;refine=3.56
-6,peak curve 2D adaptive 1e-4,100000,848.562,1025,0.22455,4198401,NaN,interpolate=0.0162;neighbour=0.0113;refine=0.2
-6,sphere 3D 6 steps,0,NaN,289633,0.28975,16974593,0.05653,interpolate=0.000201;neighbour=0.000151;refine=0.116
-6,sphere 3D 6 steps,100,0.849,289624,0.32163,16974593,3.41037,interpolate=0.000201;neighbour=0.000163;refine=0.224
-12,sphere 3D 4 steps,0,NaN,16581,0.01459,274625,0.00082,interpolate=0.000139;neighbour=9.49e-5;refine=0.00594
-12,peak curve 2D adaptive 1e-4,0,NaN,1025,0.00335,4198401,0.01672,interpolate=0.000555;neighbour=0.000213;refine=0.0115
-12,sphere 3D 4 steps,100,0.840,16572,0.01888,274625,0.03355,interpolate=0.000568;neighbour=8.65e-5;refine=0.0104
-12,peak curve 2D adaptive 1e-4,100,0.840,1025,0.00327,4198401,0.51147,interpolate=0.000136;neighbour=0.000187;refine=0.00161
-12,sphere 3D 4 steps,1000,8.404,16536,0.03498,274625,0.33139,interpolate=0.00046;neighbour=8.42e-5;refine=0.0256
-12,peak curve 2D adaptive 1e-4,1000,8.404,1025,0.00510,4198401,5.11915,interpolate=0.00033;neighbour=0.000273;refine=0.00333
-12,sphere 3D 4 steps,10000,84.036,16536,0.21542,274625,3.39389,interpolate=0.00169;neighbour=0.000204;refine=0.205
-12,peak curve 2D adaptive 1e-4,10000,84.036,1025,0.01825,4198401,52.79385,interpolate=0.00129;neighbour=0.00152;refine=0.0141
-12,sphere 3D 4 steps,100000,840.357,16527,2.34017,274625,39.05024,interpolate=0.0285;refine=2.34
-12,peak curve 2D adaptive 1e-4,100000,840.357,1025,0.16804,4198401,NaN,interpolate=0.012;neighbour=0.0114;refine=0.147
-12,sphere 3D 6 steps,0,NaN,289633,0.28032,16974593,0.03939,interpolate=0.000166;neighbour=0.000364;refine=0.135
-12,sphere 3D 6 steps,100,0.840,289624,0.31185,16974593,2.07667,interpolate=0.000197;neighbour=0.000174;refine=0.187
+1,sphere 3D 4 steps,0,NaN,16581,0.00664,274625,0.00522,interpolate=3.95e-5;neighbour=1.41e-5;refine=0.00431
+1,peak curve 2D adaptive 1e-4,0,NaN,1025,0.00073,4198401,0.10562,interpolate=3.43e-5;neighbour=1.47e-5;refine=0.000452
+1,sphere 3D 4 steps,100,0.850,16572,0.02052,274625,0.23794,interpolate=0.000145;neighbour=6.23e-5;refine=0.0184
+1,peak curve 2D adaptive 1e-4,100,0.850,1025,0.00160,4198401,3.63684,interpolate=0.000103;neighbour=3.25e-5;refine=0.00125
+1,sphere 3D 4 steps,1000,8.497,16536,0.14814,274625,2.34036,interpolate=0.00111;neighbour=0.000103;refine=0.145
+1,peak curve 2D adaptive 1e-4,1000,8.497,1025,0.00929,4198401,35.92178,interpolate=0.000722;neighbour=0.000186;refine=0.00819
+1,sphere 3D 4 steps,10000,84.968,16536,1.45226,274625,24.10239,interpolate=0.011;neighbour=0.000888;refine=1.44
+1,peak curve 2D adaptive 1e-4,10000,84.968,1025,0.08968,4198401,NaN,interpolate=0.007;neighbour=0.00178;refine=0.0804
+1,sphere 3D 4 steps,100000,849.680,16527,18.23518,274625,NaN,interpolate=0.138;refine=18.1
+1,peak curve 2D adaptive 1e-4,100000,849.680,1025,1.13043,4198401,NaN,interpolate=0.0899;neighbour=0.0221;refine=1.02
+1,sphere 3D 6 steps,0,NaN,289633,0.12401,16974593,0.32478,interpolate=6.54e-5;neighbour=7.34e-5;refine=0.0872
+1,sphere 3D 6 steps,100,0.850,289624,0.36551,16974593,14.76988,interpolate=0.000144;neighbour=0.000114;refine=0.333
+2,sphere 3D 4 steps,0,NaN,16581,0.00562,274625,0.00284,interpolate=0.000108;neighbour=1.58e-5;refine=0.00419
+2,peak curve 2D adaptive 1e-4,0,NaN,1025,0.00079,4198401,0.05246,interpolate=8.07e-5;neighbour=1.48e-5;refine=0.000303
+2,sphere 3D 4 steps,100,0.845,16572,0.01284,274625,0.12042,interpolate=0.000151;neighbour=5.49e-5;refine=0.0113
+2,peak curve 2D adaptive 1e-4,100,0.845,1025,0.00155,4198401,1.84530,interpolate=0.000137;neighbour=3.35e-5;refine=0.000971
+2,sphere 3D 4 steps,1000,8.448,16536,0.07711,274625,1.18497,interpolate=0.000664;neighbour=9.16e-5;refine=0.075
+2,peak curve 2D adaptive 1e-4,1000,8.448,1025,0.00611,4198401,19.10394,interpolate=0.000445;neighbour=0.000187;refine=0.00504
+2,sphere 3D 4 steps,10000,84.481,16536,0.74001,274625,12.16845,interpolate=0.00565;neighbour=0.000504;refine=0.738
+2,peak curve 2D adaptive 1e-4,10000,84.481,1025,0.04700,4198401,NaN,interpolate=0.00368;neighbour=0.00096;refine=0.0418
+2,sphere 3D 4 steps,100000,844.815,16527,9.24045,274625,NaN,interpolate=0.07;refine=9.17
+2,peak curve 2D adaptive 1e-4,100000,844.815,1025,0.58021,4198401,NaN,interpolate=0.05;neighbour=0.0117;refine=0.52
+2,sphere 3D 6 steps,0,NaN,289633,0.07801,16974593,0.16528,interpolate=0.000107;neighbour=6.39e-5;refine=0.0621
+2,sphere 3D 6 steps,100,0.845,289624,0.20183,16974593,7.49711,interpolate=0.000146;neighbour=0.00017;refine=0.184
+4,sphere 3D 4 steps,0,NaN,16581,0.00416,274625,0.00147,interpolate=9.86e-5;neighbour=1.65e-5;refine=0.0035
+4,peak curve 2D adaptive 1e-4,0,NaN,1025,0.00083,4198401,0.02716,interpolate=9.1e-5;neighbour=1.55e-5;refine=0.000311
+4,sphere 3D 4 steps,100,0.846,16572,0.00771,274625,0.06039,interpolate=0.000139;neighbour=5.39e-5;refine=0.0089
+4,peak curve 2D adaptive 1e-4,100,0.846,1025,0.00132,4198401,0.93566,interpolate=0.000125;neighbour=3.32e-5;refine=0.000759
+4,sphere 3D 4 steps,1000,8.457,16536,0.04087,274625,0.60219,interpolate=0.000436;neighbour=0.000113;refine=0.0389
+4,peak curve 2D adaptive 1e-4,1000,8.457,1025,0.00352,4198401,10.68978,interpolate=0.000285;neighbour=0.000201;refine=0.00259
+4,sphere 3D 4 steps,10000,84.575,16536,0.37645,274625,6.22655,interpolate=0.00299;neighbour=0.000343;refine=0.372
+4,peak curve 2D adaptive 1e-4,10000,84.575,1025,0.02622,4198401,NaN,interpolate=0.002;neighbour=0.00112;refine=0.0225
+4,sphere 3D 4 steps,100000,845.745,16527,4.71107,274625,78.20900,interpolate=0.0356;refine=4.67
+4,peak curve 2D adaptive 1e-4,100000,845.745,1025,0.30563,4198401,NaN,interpolate=0.0234;neighbour=0.0107;refine=0.28
+4,sphere 3D 6 steps,0,NaN,289633,0.05366,16974593,0.08312,interpolate=0.000102;neighbour=0.000119;refine=0.0475
+4,sphere 3D 6 steps,100,0.846,289624,0.11541,16974593,4.14582,interpolate=0.000151;neighbour=0.000101;refine=0.106
+6,sphere 3D 4 steps,0,NaN,16581,0.00357,274625,0.00100,interpolate=8.44e-5;neighbour=2.16e-5;refine=0.00274
+6,peak curve 2D adaptive 1e-4,0,NaN,1025,0.00086,4198401,0.01914,interpolate=9.94e-5;neighbour=1.48e-5;refine=0.000333
+6,sphere 3D 4 steps,100,0.840,16572,0.00627,274625,0.04525,interpolate=0.000146;neighbour=9.73e-5;refine=0.00595
+6,peak curve 2D adaptive 1e-4,100,0.840,1025,0.00158,4198401,0.67979,interpolate=0.000126;neighbour=4.75e-5;refine=0.000949
+6,sphere 3D 4 steps,1000,8.396,16536,0.02893,274625,0.43990,interpolate=0.000393;neighbour=9.45e-5;refine=0.0273
+6,peak curve 2D adaptive 1e-4,1000,8.396,1025,0.00349,4198401,8.12812,interpolate=0.000257;neighbour=0.000226;refine=0.0027
+6,sphere 3D 4 steps,10000,83.961,16536,0.28589,274625,4.48209,interpolate=0.00227;neighbour=0.00032;refine=0.3
+6,peak curve 2D adaptive 1e-4,10000,83.961,1025,0.02044,4198401,78.31386,interpolate=0.00138;neighbour=0.00138;refine=0.0219
+6,sphere 3D 4 steps,100000,839.607,16527,3.36614,274625,55.05467,interpolate=0.0312;refine=3.33
+6,peak curve 2D adaptive 1e-4,100000,839.607,1025,0.23226,4198401,NaN,interpolate=0.0197;neighbour=0.0105;refine=0.2
+6,sphere 3D 6 steps,0,NaN,289633,0.04957,16974593,0.06097,interpolate=9.04e-5;neighbour=6.13e-5;refine=0.0402
+6,sphere 3D 6 steps,100,0.840,289624,0.11116,16974593,3.08190,interpolate=0.00014;neighbour=0.00012;refine=0.106
+12,sphere 3D 4 steps,0,NaN,16581,0.00424,274625,0.00084,interpolate=0.000105;neighbour=1.71e-5;refine=0.00311
+12,peak curve 2D adaptive 1e-4,0,NaN,1025,0.00089,4198401,0.01345,interpolate=0.000366;neighbour=1.6e-5;refine=0.000372
+12,sphere 3D 4 steps,100,0.835,16572,0.00647,274625,0.03361,interpolate=0.000108;neighbour=6.66e-5;refine=0.00538
+12,peak curve 2D adaptive 1e-4,100,0.835,1025,0.00151,4198401,0.51289,interpolate=0.000158;neighbour=3.51e-5;refine=0.000961
+12,sphere 3D 4 steps,1000,8.352,16536,0.02469,274625,0.33091,interpolate=0.000346;neighbour=5.96e-5;refine=0.0233
+12,peak curve 2D adaptive 1e-4,1000,8.352,1025,0.00345,4198401,5.08880,interpolate=0.000249;neighbour=0.000248;refine=0.00281
+12,sphere 3D 4 steps,10000,83.517,16536,0.20901,274625,3.38017,interpolate=0.00236;neighbour=0.0002;refine=0.207
+12,peak curve 2D adaptive 1e-4,10000,83.517,1025,0.01739,4198401,51.76707,interpolate=0.00121;neighbour=0.00149;refine=0.0141
+12,sphere 3D 4 steps,100000,835.169,16527,2.33496,274625,38.37197,interpolate=0.0263;refine=2.31
+12,peak curve 2D adaptive 1e-4,100000,835.169,1025,0.16674,4198401,NaN,interpolate=0.0123;neighbour=0.0114;refine=0.152
+12,sphere 3D 6 steps,0,NaN,289633,0.04191,16974593,0.03928,interpolate=0.000106;neighbour=6.07e-5;refine=0.0341
+12,sphere 3D 6 steps,100,0.835,289624,0.07699,16974593,2.07158,interpolate=0.000239;neighbour=0.000123;refine=0.0839

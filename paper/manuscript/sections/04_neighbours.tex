@@ -7,7 +7,7 @@ A component of which no n-cube was kept has nothing to continue from (Section~\r
 
 \begin{figure*}[t]
   \centering
-  \includegraphics[width=0.7\linewidth]{../figures/out/fig_neighbourhoods.pdf}
+  \includegraphics[width=0.8\linewidth]{../figures/out/fig_neighbourhoods.pdf}
   \caption{Candidate neighbours (orange) of a bracketing n-cube (grey). (a) All n-cubes that touch it. (b) Those that share a face with it. (c) Those behind a face with a sign change. (d) A curve given by two equations in three parameters leaves a cube through two of its six faces; on each of them both equations change sign.}
   \label{fig:neighbourhoods}
 \end{figure*}
@@ -29,5 +29,5 @@ A leaf that is a current n-cube or was rejected before is skipped, and of a larg
 
 The check can be omitted, run once after the last refinement as in \cite{Bachrathy2012} (the default), or run after every refinement.
 Run once at the end, it recovers a lost piece of length $\ell$ in about $\ell/h$ sweeps of a few n-cubes each, a serial march that cannot use the available threads.
-Run after every refinement, the piece is recovered on the coarse level, where it is only a few n-cubes long, at the price of one sweep per refinement in which nothing new is found (\rev{example in the supplement: 25\,\% and 44\,\% more evaluations than without a check that loses most of the curve}).
+Run after every refinement, the piece is recovered on the coarse level, where it is only a few n-cubes long, at the price of one sweep per refinement in which nothing new is found \red{(in the example of the supplement, a disc with a thin arm, 3\,026 evaluations instead of 2\,622 with one check at the end; without a check 2\,098 evaluations give the disc but lose most of the arm)}.
 In an adaptive run the n-cubes that the last check finds are refined like the others before the run stops.

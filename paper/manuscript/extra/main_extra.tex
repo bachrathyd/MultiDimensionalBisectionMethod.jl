@@ -10,6 +10,7 @@
 \usepackage{booktabs}
 \usepackage{array}
 \usepackage{graphicx}
+\usepackage{xcolor}
 \usepackage[numbers,sort&compress]{natbib}
 \usepackage{xr-hyper}
 \usepackage[hidelinks]{hyperref}
@@ -17,6 +18,7 @@
 \input{../macros}
 % the labels of the paper carry its colour macros
 \newcommand{\rev}[1]{#1}
+\newcommand{\red}[1]{\leavevmode{\color{red}#1}}      % changes of 22 December 2026; final version: {#1}
 \newcommand{\revblock}{}
 % labels of the paper (needs ../main.aux: compile the paper first)
 \externaldocument[P-]{../main}

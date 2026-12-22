@@ -4,9 +4,10 @@ import MultiDimensionalBisectionMethod as MDBM
 using LinearAlgebra, Printf
 nsphere(x...) = norm(x) - 1.0
 function stats(name, m; closed=true)
-    t = @elapsed R = MDBM.reconstruct(m)
-    t = @elapsed R = MDBM.reconstruct(m)
-    tc = @elapsed MDBM.triangulation(MDBM.connect(m))
+    R = MDBM.reconstruct(m)
+    t = minimum(_ -> (GC.gc(); @elapsed MDBM.reconstruct(m)), 1:7)      # smallest of several runs
+    MDBM.triangulation(MDBM.connect(m))
+    tc = minimum(_ -> (GC.gc(); @elapsed MDBM.triangulation(MDBM.connect(m))), 1:7)
     bf = MDBM.boundaryfacets(R)
     used = unique(reduce(vcat, [collect(s) for s in R.simplices]; init=Int[]))
     D1 = length(first(R.simplices))

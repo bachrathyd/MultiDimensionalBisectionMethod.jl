@@ -678,6 +678,9 @@ function fitcube(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::Seed{N,Nfc,
     return CubeData{N,Nfc,FT,NL}(p, fbar, G, mask, err, rng, trng, dd, best[2], sidemask(m, vals), seed.node, seed.inherits)
 end
 
+# a copy with elements that can be set; an `MMatrix` allows that for plain numbers only, not for `BigFloat`
+@inline workmatrix(M::SMatrix{N,K,T}) where {N,K,T} = isbitstype(T) ? MMatrix(M) : SizedMatrix{N,K}(Matrix{T}(M))
+
 """
 Expected |second difference| `|f(-1) + f(1) - 2f(0)|` of the equations and constraints along each axis
 of the n-cube. Along an axis that was just halved it is measured over the parent (this n-cube and
@@ -686,7 +689,7 @@ that of the parent is kept. `keep` is the part of the parent's value below which
 """
 @inline function seconddifferences(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::Seed{N,Nfc,FT,NL}, keep::FT, vals, farvalue::F) where {N,Nf,Nc,Nfc,NL,FT,F}
     (seed.origin == 0 || isnan(seed.pfbar[1])) && return griddifferences(m, nc, seed, vals)
-    dd = MMatrix{N,Nfc,FT,NL}(seed.dd)
+    dd = workmatrix(seed.dd)
     for d in 1:N
         hasaxis(seed.origin, d) || continue
         s = UNIT >> nc.level[d]
@@ -715,7 +718,7 @@ end
 # The same for an n-cube without a fitted parent, over the n-cube and the next one on either side, as far as
 # they were evaluated. An n-cube found by the neighbour check starts with the values of the n-cube next to it.
 function griddifferences(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, seed::Seed{N,Nfc,FT,NL}, vals) where {N,Nf,Nc,Nfc,NL,FT}
-    dd = MMatrix{N,Nfc,FT,NL}(seed.dd)
+    dd = workmatrix(seed.dd)
     for d in 1:N
         s = UNIT >> nc.level[d]
         q = SVector{Nfc,FT}(ntuple(_ -> FT(-1), Val(Nfc)))
@@ -757,14 +760,14 @@ end
 # f = f̄ + Σ g_d ξ_d + Σ ½ δ_d ξ_d² + Σ_{i<j} t_ij ξ_i ξ_j a halving along d leaves ¼ of δ_d and ½ of t_dj.
 # With order 0 the point is the centre, and its error is also the size of the n-cube across the set.
 @inline function axisparts(m::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, vals, G::SMatrix{N,Nfc,FT,NL}, dd::SMatrix{N,Nfc,FT,NL}, opt::FitOptions) where {N,Nf,Nc,Nfc,NL,FT}
-    t = zeros(MMatrix{N,N,SVector{Nfc,FT}})
+    t = workmatrix(zero(SMatrix{N,N,SVector{Nfc,FT}}))
     for b in 0:(1<<N)-1
         @inbounds v = vals[b+1] / (1 << N)
         for i in 1:N, j in i+1:N
             t[i, j] += ((b >> (i - 1)) & 1) == ((b >> (j - 1)) & 1) ? v : -v
         end
     end
-    mix = zeros(MMatrix{N,Nfc,FT})                      # Σ_j |t_dj|
+    mix = workmatrix(zero(SMatrix{N,Nfc,FT,NL}))        # Σ_j |t_dj|
     for i in 1:N, j in i+1:N, e in 1:Nfc
         a = abs(t[i, j][e])
         mix[i, e] += a
@@ -956,7 +959,7 @@ interpolate!(problem; refit = true, interpolationorder = 0)   # the same n-cubes
 ```
 """
 function interpolate!(m::MDBMProblem; refit::Bool=false, kwargs...)
-    interpolate!(erased(m), fitoptions(; also=(:refit,), interpolationorder=defaultorder(m), kwargs...); refit=refit)
+    hidden(interpolate!)(erased(m), fitoptions(; also=(:refit,), interpolationorder=defaultorder(m), kwargs...); refit=refit)
     return m
 end
 interpolate!(m::MDBMProblem, opt::FitOptions; refit::Bool=false, kind::Symbol=:interpolate) =

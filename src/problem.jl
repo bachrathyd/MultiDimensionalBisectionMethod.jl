@@ -229,6 +229,14 @@ end
 end
 Base.propertynames(m::MDBMProblem) = (fieldnames(MDBMProblem)..., fieldnames(MDBMCore)...)
 
+# In a function of the user the compiler does not know the type of a problem that was made there: the number of equations
+# and constraints follows from the values. It would then infer the whole package for abstract types, about three seconds
+# at the first call. The two functions below stop it at the entry points.
+"`f`, called without looking into it from the outside."
+@inline hidden(f) = Base.inferencebarrier(f)
+"`f(m, args...)`; the type of the result is known if that of `m` is (the body of a generated function is made for concrete types only)."
+@generated ifconcrete(f, m, args...) = (m; :(f(m, args...)))
+
 """
 The same problem without the types of the user's functions. The steps of the solution work with this one: they are compiled
 once per size of the problem (the usual ones when the package is installed) and not again for every new function. Only the

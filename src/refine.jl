@@ -49,7 +49,7 @@ end
 
 See also [`solve!`](@ref), [`interpolate!`](@ref), [`checkneighbour!`](@ref).
 """
-refine!(m::MDBMProblem; kwargs...) = refine!(m.core; kwargs...)
+refine!(m::MDBMProblem; kwargs...) = hidden(refine!)(m.core; kwargs...)::Int
 function refine!(m::MDBMCore; kwargs...)
     n, children = split!(m; kwargs...)
     appendunfitted!(m, children)
@@ -250,7 +250,7 @@ call [`interpolate!`](@ref) afterwards, and repeat until it returns 0 (a pass re
 level difference by one). Used by `solve!` with `balancecheck = :end`. For n-cubes that were
 always halved along every axis.
 """
-balancestep!(m::MDBMProblem; kwargs...) = balancestep!(m.core; kwargs...)
+balancestep!(m::MDBMProblem; kwargs...) = hidden(balancestep!)(m.core; kwargs...)::Int
 function balancestep!(m::MDBMCore{N}; maxleveldiff::Integer=1) where {N}
     maxleveldiff > 0 || return 0
     sel = fill(false, length(m.ncubes))

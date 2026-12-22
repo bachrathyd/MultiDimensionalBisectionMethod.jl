@@ -106,6 +106,7 @@ function positions!(t::GridTable{K}, found::Vector{Vector{K}}, v) where {K}
     if (m < PARALLELCUBES && WORKERS[] == 0) || workers() == 1
         return [Int32[position!(t, k, v) for k in points] for points in found]
     end
+    n0 + m <= typemax(Int32) || error("too many points for the table (2^31)")
     first = n0 .+ cumsum([0; length.(found)])              # points before every list
     2 * (n0 + m) > length(t.slots) && reslotparallel!(t, nextpow(2, 2 * (n0 + m)))
     resize!(t.keys, n0 + m)
@@ -115,10 +116,10 @@ function positions!(t::GridTable{K}, found::Vector{Vector{K}}, v) where {K}
         copyto!(tkeys, first[b] + 1, found[b])
         fill!(view(tvals, first[b]+1:first[b+1]), v)
     end
-    slotof = [Vector{Int32}(undef, length(points)) for points in found]
+    slotof = [Vector{UInt32}(undef, length(points)) for points in found]      # from 0: up to 2^32 slots
     kept = zeros(Int, length(found))
     forlists(b -> claimslots!(slotof[b], slots, tkeys, found[b], first[b]), found)
-    forlists(b -> kept[b] = count(j -> @inbounds(slots[slotof[b][j]] == first[b] + j), eachindex(slotof[b])), found)
+    forlists(b -> kept[b] = count(j -> @inbounds(slots[slotof[b][j]+1] == first[b] + j), eachindex(slotof[b])), found)
     places = [Vector{Int32}(undef, length(points)) for points in found]
     if sum(kept) == m
         forlists(b -> places[b] .= first[b] .+ (1:length(places[b])), found)
@@ -130,10 +131,10 @@ function positions!(t::GridTable{K}, found::Vector{Vector{K}}, v) where {K}
     forlists(b -> keptplaces!(places[b], again[b], slots, slotof[b], first[b], from[b]), found)
     forlists(found) do b
         @inbounds for j in eachindex(places[b])
-            places[b][j] == 0 || (slots[slotof[b][j]] = places[b][j])
+            places[b][j] == 0 || (slots[slotof[b][j]+1] = places[b][j])
         end
     end
-    forlists(b -> foreach(j -> places[b][j] = slots[slotof[b][j]], again[b]), found)
+    forlists(b -> foreach(j -> places[b][j] = slots[slotof[b][j]+1], again[b]), found)
     n = n0
     for b in eachindex(found)
         done = 0
@@ -152,7 +153,7 @@ forlists(f::F, lists) where {F} = (@sync for b in eachindex(lists); Threads.@spa
 # New positions of the points of one list that kept their slot; the others (0) go to `again`.
 function keptplaces!(places, again, slots, slotof, n0::Int, n::Int)
     @inbounds for j in eachindex(places)
-        if slots[slotof[j]] == n0 + j
+        if slots[slotof[j]+1] == n0 + j
             places[j] = (n += 1)
         else
             places[j] = 0
@@ -162,7 +163,7 @@ function keptplaces!(places, again, slots, slotof, n0::Int, n::Int)
     return
 end
 # A slot for every point of one list, `n0` points are before it. Of the same point in several lists the first one keeps the slot.
-function claimslots!(slotof::Vector{Int32}, slots::Vector{Int32}, tkeys::Vector{K}, points::Vector{K}, n0::Int) where {K}
+function claimslots!(slotof::Vector{UInt32}, slots::Vector{Int32}, tkeys::Vector{K}, points::Vector{K}, n0::Int) where {K}
     mask = length(slots) - 1
     GC.@preserve slots @inbounds for (j, k) in enumerate(points)
         i = (n0 + j) % Int32
@@ -177,7 +178,7 @@ function claimslots!(slotof::Vector{Int32}, slots::Vector{Int32}, tkeys::Vector{
                 s = (s + 1) & mask
             end
         end
-        slotof[j] = s + 1
+        slotof[j] = s % UInt32
     end
     return
 end

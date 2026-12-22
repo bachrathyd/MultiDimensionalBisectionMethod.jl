@@ -132,7 +132,7 @@ See also [`MDBMProblem`](@ref), [`getinterpolatedsolution`](@ref), [`reconstruct
 [`solvelevels`](@ref).
 """
 function solve!(m::MDBMProblem, iteration::Integer; kwargs...)
-    solvesteps!(erased(m), Int(iteration), keywords(values(kwargs)))
+    hidden(solvesteps!)(erased(m), Int(iteration), keywords(values(kwargs)))
     return m
 end
 # without a number of steps: until the tolerance or a limit is reached (MAXLEVEL halvings of every axis at most)
@@ -140,7 +140,7 @@ function solve!(m::MDBMProblem; kwargs...)
     given = keywords(values(kwargs))
     (any(>(0), get(given, :abstol, 0.0)) || isfinite(get(given, :timelimit, Inf)) || isfinite(get(given, :evaluationlimit, Inf))) ||
         throw(ArgumentError("give the number of refinement steps, `solve!(problem, 5)`, or a tolerance, `solve!(problem; abstol = 1e-3)`"))
-    solvesteps!(erased(m), length(m.axes) * MAXLEVEL, given)
+    hidden(solvesteps!)(erased(m), length(m.axes) * MAXLEVEL, given)
     return m
 end
 

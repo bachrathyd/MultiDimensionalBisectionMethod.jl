@@ -11,7 +11,9 @@ using PrecompileTools: @setup_workload, @compile_workload
             (2, nothing, (x, y) -> -r(x, y)),
             (3, r, nothing), (3, r, (x, y, z) -> x - y), (3, (x, y, z) -> (r(x, y, z), z - 0.3x), nothing),
             (3, (x, y, z) -> (r(x, y, z), z - 0.3x), (x, y, z) -> x + 0.5),
-            (4, (x, y, z, w) -> (r(x, y, z, w), w - 0.3x), nothing))
+            (3, (x, y, z) -> (r(x, y, z), z - 0.3x, y - 0.1), nothing),
+            (4, r, nothing), (4, (x, y, z, w) -> (r(x, y, z, w), w - 0.3x), nothing),
+            (4, (x, y, z, w) -> (r(x, y, z, w), w - 0.3x, z - 0.1), nothing))
             for workers in (0, 2)                       # also the parts for several threads
                 WORKERS[] = workers
                 solve!(MDBMProblem(f, ax(n); constraint=c), 1; verbosity=0)

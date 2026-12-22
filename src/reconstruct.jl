@@ -53,6 +53,9 @@ mutable struct ReconstructionBuilder{N,D1,Nf,Nc,FT}
 end
 const UNKNOWN, WHOLE, DIVIDED = -3, -1, -2              # `WHOLE`: not divided, the vertex is not computed yet
 
+"Number of the n-cube itself as a face; 0, i.e. nothing is stored per n-cube, where the table of its 3^N faces would be too large."
+@inline cubecode(::Val{N}) where {N} = N <= 6 ? 3^N : 0
+
 "Number of a facet of the face with the number `code`: digits in base 3, one per axis (0: lower side, 1: upper side, 2: free), plus 1. 0: no face of the n-cube in work."
 @inline facetcode(code::Int, d::Int, upper::Bool) = code == 0 ? 0 : code - (upper ? 1 : 2) * 3^(d - 1)
 
@@ -61,7 +64,7 @@ function startcube!(B::ReconstructionBuilder{N,D1,Nf}, core::MDBMCore{N}, i::Int
     B.mixed = mixed && hasfinerneighbour(core, B.nc, B.node)
     fill!(B.state, UNKNOWN)
     F = cubeface(B.nc)
-    Nf > 0 && for b in 0:(1<<N)-1
+    Nf > 0 && cubecode(Val(N)) > 0 && for b in 0:(1<<N)-1
         B.vals[b+1] = fval(B, core, facecorner(F, b))
     end
     return F
@@ -500,7 +503,8 @@ lines = polylines(R)         # ordered branches
 See also [`Reconstruction`](@ref), [`smooth`](@ref), [`polylines`](@ref),
 [`boundaryfacets`](@ref), [`interpolatesidedata`](@ref).
 """
-reconstruct(m::MDBMProblem; kwargs...) = reconstruct(m.core; kwargs...)
+reconstruct(m::MDBMProblem; kwargs...) = ifconcrete(reconstruct, m.core, values(kwargs))::Reconstruction
+reconstruct(core::MDBMCore, options::NamedTuple) = reconstruct(core; options...)
 function reconstruct(core::MDBMCore{N,Nf}; constraints::Symbol=:cut, clip::Union{Nothing,Bool}=nothing) where {N,Nf}
     clip === false && (constraints = :none)
     constraints in (:cut, :snap, :none) || throw(ArgumentError("constraints must be :cut, :snap or :none"))
@@ -535,12 +539,12 @@ function _reconstruct(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, ::Val{D1}, constraints:
     B = ReconstructionBuilder{N,D1,Nf,Nc,FT}(tiny, false, Face{N}[], GridTable{Face{N},Int32}(), SVector{N,Float64}[], Int8[],
         NTuple{D1,Int}[], Int[], Dict{PointKey{N},SVector{Nf,FT}}(), Dict{PointKey{N},SVector{Nc,FT}}(),
         NCube{N}(ntuple(_ -> Int64(0), Val(N)), ntuple(_ -> Int8(0), Val(N))), 0, Vector{SVector{Nf,FT}}(undef, 1 << N),
-        fill(UNKNOWN, 3^N), zeros(Int, 3^N), [Face{N}[] for _ in 1:3^N])
+        fill(UNKNOWN, cubecode(Val(N))), zeros(Int, cubecode(Val(N))), [Face{N}[] for _ in 1:cubecode(Val(N))])
     # room for the usual numbers of points and simplices: a larger array, copied when it is full, costs more than it saves
     n = length(core.ncubes)
     sizehint!(B.cache, 4n)
     foreach(v -> sizehint!(v, (D1 + 1) * n), (B.u, B.vface, B.vdim))
-    foreach(v -> sizehint!(v, 2 * factorial(D1) * n), (B.simplices, B.cube))
+    foreach(v -> sizehint!(v, (D1 <= 3 ? 2 * factorial(D1) : 24) * n), (B.simplices, B.cube))
     buf = zero(MVector{D1,Int})
     tmp = Int[]
     tmp2 = Int[]
@@ -548,7 +552,7 @@ function _reconstruct(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, ::Val{D1}, constraints:
     order = mixed ? sortperm(core.ncubes; by=nc -> -sum(Int, nc.level)) : collect(eachindex(core.ncubes))
     for i in order
         core.fitted[i] || continue
-        chains!(B, core, startcube!(B, core, i, mixed), 3^N, buf, 1, i, tmp, tmp2)
+        chains!(B, core, startcube!(B, core, i, mixed), cubecode(Val(N)), buf, 1, i, tmp, tmp2)
     end
     u, vdim, simplices, cube = B.u, B.vdim, B.simplices, B.cube
     Nf == 1 && D1 == N && N >= 2 && orient!(simplices, cube, u, core)
@@ -1025,7 +1029,7 @@ P = smooth(R, problem; subdivisions = 1)             # the corrected points only
 
 See also [`reconstruct`](@ref).
 """
-smooth(R::Reconstruction, m::MDBMProblem; kwargs...) = smooth(R, m.core; kwargs...)
+smooth(R::Reconstruction, m::MDBMProblem; kwargs...) = hidden(smooth)(R, m.core; kwargs...)::typeof(R)
 function smooth(R::Reconstruction{D1,PT,GT}, core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}; subdivisions::Integer=4, correct::Bool=true) where {D1,PT,GT,N,Nf,Nc,Nfc,NL,FT}
     subdivisions >= 1 || throw(ArgumentError("subdivisions must be at least 1"))
     (Nf == 0 || D1 < 2 || D1 > 3) && return R

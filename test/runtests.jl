@@ -1161,12 +1161,65 @@ end
     @test MDBM.withkeywords(MDBM.SolveOptions(), MDBM.keywords((; abstol=1f-3, timelimit=3))).timelimit === 3.0
 end
 
+@testset "one to eight parameters, any number of equations" begin
+    eqs(N, Nf) = (x...) -> ntuple(j -> j == 1 ? sum(abs2, x) - 1 : x[j-1] - 0.3 * sin(2x[mod1(j, N)]) - 0.05j, Nf)
+    ticks(d, h) = -1.5+0.01d:h:1.6
+    function solved(N, Nf, workers; kwargs...)
+        MDBM.WORKERS[] = workers
+        p = MDBMProblem(eqs(N, Nf), ntuple(d -> ticks(d, N <= 3 ? 0.5 : 1.0), N); kwargs...)
+        solve!(p, N <= 2 ? 5 : N == 3 ? 3 : N <= 5 ? 1 : 0; verbosity=0, warnings=false)
+        MDBM.WORKERS[] = 0
+        return p
+    end
+    for (N, Nf) in ((1, 1), (2, 1), (2, 2), (3, 1), (3, 2), (3, 3), (4, 1), (4, 2), (4, 3), (4, 4), (5, 1), (5, 3), (6, 2), (6, 5))
+        p, q = solved(N, Nf, 0), solved(N, Nf, 3)
+        @test !isempty(p.ncubes) && p.ncubes == q.ncubes && p.fcache.keys == q.fcache.keys && p.fcache.vals == q.fcache.vals
+        @test isequal([d.p for d in p.data], [d.p for d in q.data])
+        c = solved(N, Nf, 3; constraint=(x...) -> x[1] + 0.3x[end] + 0.05)
+        @test all(x -> x[1] + 0.3x[end] + 0.05 > -1e-9, zip(getinterpolatedsolution(c)...))
+        # (as many equations as parameters: the point is the centre of the n-cube by default)
+        N <= 3 && (N == 1 || Nf < N) && @test maximum(x -> maximum(abs, eqs(N, Nf)(x...)), zip(getinterpolatedsolution(p)...)) < 0.01
+        N - Nf <= 2 && N > Nf && N <= 5 && @test length(reconstruct(p).points) > 0
+    end
+    # a closed curve in six parameters: its error is about a quarter after one more halving
+    e = map((1, 2)) do steps
+        R = reconstruct(solve!(MDBMProblem(eqs(6, 5), ntuple(d -> ticks(d, 1.0), 6)), steps; verbosity=0, warnings=false))
+        @test length(R.points) == length(R.simplices) > 20 && isempty(boundaryfacets(R))
+        maximum(x -> maximum(abs, eqs(6, 5)(x...)), R.points)
+    end
+    @test e[2] < 0.3 * e[1]
+    # a curve in eight parameters; a hypersurface in six: no memory is reserved for all simplices that are possible
+    p = MDBMProblem((x...) -> ntuple(j -> x[j] - 0.05j * x[8] - 0.5, 7), ntuple(d -> -1.0:1.0:1.0, 8))
+    solve!(p, 0; verbosity=0, warnings=false)
+    R = reconstruct(p)
+    @test length(R.points) == 5 && length(R.simplices) == 4 && all(x -> all(j -> abs(x[j] - 0.05j * x[8] - 0.5) < 1e-9, 1:7), R.points)
+    p = MDBMProblem((x...) -> sum(x) - 0.1, ntuple(d -> 0.0:1.0:1.0, 6))
+    solve!(p, 0; verbosity=0, warnings=false)
+    reconstruct(p)                                   # (the first call also allocates for the compiler)
+    @test length(p.ncubes) == 1 && (@allocated reconstruct(p)) < 5_000_000
+end
+
+@testset "type of the problem unknown to the compiler" begin
+    # inside a function of the user: the compiler must not infer the package for abstract types (seconds at the first call)
+    P = MDBMProblem{2,1,0}
+    @test only(Base.return_types(p -> solve!(p, 2; verbosity=0), (P,))) <: MDBMProblem
+    @test only(Base.return_types(p -> reconstruct(p), (P,))) == MDBM.Reconstruction
+    @test only(Base.return_types(p -> getinterpolatedsolution(p), (P,))) == Any
+    p = MDBMProblem((x, y) -> x^2 + y^2 - 1, (-1.5:0.5:1.5, -1.5:0.5:1.5))
+    @test isconcretetype(only(Base.return_types(p -> solve!(p, 2; verbosity=0), (typeof(p),))))
+    @test isconcretetype(only(Base.return_types(p -> reconstruct(p), (typeof(p),))))
+    @test isconcretetype(only(Base.return_types(p -> getinterpolatedsolution(p), (typeof(p),))))
+end
+
 @testset "tolerance of another number type" begin
     f(x, y) = x^2 + y^2 - 1
     n = length(solve!(MDBMProblem(f, (-1.5:0.5:1.5, -1.5:0.5:1.5)); abstol=2.0^-10, verbosity=0).ncubes)
     for tol in (2.0f0^-10, big(2.0)^-10, 1 // 2^10)
         @test length(solve!(MDBMProblem(f, (-1.5:0.5:1.5, -1.5:0.5:1.5)); abstol=tol, verbosity=0).ncubes) == n
     end
+    # BigFloat: also with a tolerance (failed up to v1.3.2)
+    m = solve!(MDBMProblem(f, (big(-1.5):big(0.5):big(1.5), big(-1.5):big(0.5):big(1.5))); abstol=1e-2, verbosity=0)
+    @test m.ncubes == solve!(MDBMProblem(f, (-1.5:0.5:1.5, -1.5:0.5:1.5)); abstol=1e-2, verbosity=0).ncubes
     box = (-1.5f0:0.5f0:1.5f0, -1.5f0:0.5f0:1.5f0)
     @test length(solve!(MDBMProblem(f, box); abstol=2.0f0^-10, verbosity=0).ncubes) == n
 end

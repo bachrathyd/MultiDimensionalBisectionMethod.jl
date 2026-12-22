@@ -134,7 +134,7 @@ getcubelevel(m::MDBMCore) = [Int(maximum(nc.level)) for nc in m.ncubes]
 
 for fn in (:getinterpolatedsolution, :getinterpolatedgradient, :getevaluatedpoints, :getevaluatedfunctionvalues,
     :getevaluatedconstraintvalues, :getcubeerror, :getcubelevel)
-    @eval $fn(m::MDBMProblem, args...) = $fn(m.core, args...)
+    @eval $fn(m::MDBMProblem, args...) = ifconcrete($fn, m.core, args...)
 end
 
 """

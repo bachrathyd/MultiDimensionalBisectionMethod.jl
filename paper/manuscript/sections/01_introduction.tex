@@ -55,7 +55,7 @@ Like MDBM it is automatic, needs values only and can miss a closed curve smaller
 It is limited to one equation in two variables, and the size of the triangles follows from the tolerance, not from a local error.
 We ran this code on five functions with the tolerances $10^{-1}$ to $10^{-5}$ (supplement): at equal tolerance it needs at least 1.5 times more evaluations than MDBM, but its points are usually far more accurate than asked; at equal error it needs between 0.5 and 4 times the evaluations of MDBM, so neither is generally cheaper.
 It has no neighbour check, and it lost the tip of one curve at every tolerance.
-\red{Two equations, for example the real and the imaginary part of a characteristic function, and more than two parameters are outside of its scope, and it stops at undefined function values.
+\red{Two equations, for example the real and the imaginary part of a characteristic function, and more than two parameters are outside of its scope; it is single-threaded, and it stops at undefined function values.
 For one equation in two variables LEVEL is an available alternative to MDBM in MATLAB.
 Mathematica has tools of the same kind for one equation in two variables (\texttt{ContourPlot} \cite{WolframContourPlot}) and in three (\texttt{ContourPlot3D} \cite{WolframContourPlot3D}): they subdivide an initial grid adaptively, but have no documented tolerance, and several equations are drawn together, not solved together.}
 Min \cite{Min2003} treats any number of equations and variables: the box is halved recursively along every axis, a cube is discarded if a corner value is larger than a Lipschitz constant allows, and the cubes of the finest level are split into simplices, in which the linear interpolant has an unambiguous solution set.

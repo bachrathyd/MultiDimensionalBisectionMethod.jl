@@ -214,6 +214,8 @@ The scripts are \texttt{level\_time.m}, \texttt{level\_time.jl} and \texttt{leve
 LEVEL is a program for $\npar=2$ and $\neqn=1$, not a general solver; for this case it is an available alternative to MDBM in MATLAB.
 The two equations $\mathrm{Re}\,D=0$, $\mathrm{Im}\,D=0$ of a characteristic function in three unknowns (two parameters and the frequency) cannot be given to it; its authors compute the rightmost characteristic root at every point of the parameter plane instead, which gives one equation in two variables.
 It has no constraints, no regions, no surfaces, and it returns a drawing instead of the points and their connection.
+It is single-threaded: the squares are processed one after the other, each with the values of its left and upper neighbour, and the function is called for one point at a time.
+MDBM evaluates all new points of a step on the available threads, which shortens the run for expensive functions (Section~9 of the paper).
 We also ran both programs on functions outside of the smooth case (tolerance $10^{-3}$, for the fractal sets $10^{-2}$; first grid $10\times10$; \texttt{level\_special.m}, \texttt{level\_special.jl}):
 \begin{itemize}
   \item \emph{Undefined values.} If the function of the shifted circle returns NaN for $x+y>0.5$, LEVEL stops with an error message. MDBM drops the n-cubes with such a corner, and the arc ends up to 0.035 before the border; with the border given as a constraint the largest gap is $4\cdot10^{-4}$.

@@ -1,0 +1,2 @@
+- `hello_3d.m`: 3 parameters, 2 equations, uniform halving.
+- `hello_3d_adaptive.m`: the same with an error tolerance; the cubes become small only where it is needed.

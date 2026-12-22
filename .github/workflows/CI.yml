@@ -81,7 +81,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, release: 'R2021b' }
+          - { os: ubuntu-22.04, release: 'R2021b' }
+          - { os: ubuntu-latest, release: 'latest' }
           - { os: windows-latest, release: 'latest' }
     steps:
       - uses: actions/checkout@v4

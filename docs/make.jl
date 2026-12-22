@@ -36,6 +36,7 @@ pages = [
         "Accuracy: order 2 and the smooth form" => "advanced/accuracy.md",
         "Number types, units and user-defined parameters" => "advanced/types.md",
     ],
+    "Python and MATLAB" => "languages.md",
     "Examples" => [
         "Stability chart of a delayed oscillator" => "examples/delayed_oscillator.md",
     ],

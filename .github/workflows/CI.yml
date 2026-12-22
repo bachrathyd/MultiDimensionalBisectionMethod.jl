@@ -47,6 +47,53 @@ jobs:
           files: lcov.info
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
+  python:
+    name: Python ${{ matrix.python }} - ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: '3.10' }
+          - { os: ubuntu-latest, python: '3.13' }
+          - { os: windows-latest, python: '3.12' }
+          - { os: macos-latest, python: '3.12' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install "./python[test]"
+      # the Julia package of this commit instead of the released one
+      - run: python -c "import juliapkg, os; juliapkg.add('MultiDimensionalBisectionMethod', '97c03b9e-ae33-4d5f-8ece-bcfaf14c1907', dev=True, path=os.getcwd())"
+      - run: python -m pytest python/tests
+        env:
+          MPLBACKEND: Agg
+  matlab:
+    name: MATLAB ${{ matrix.release }} - ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, release: 'R2021b' }
+          - { os: windows-latest, release: 'latest' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1'
+      - uses: matlab-actions/setup-matlab@v2
+        with:
+          release: ${{ matrix.release }}
+      - uses: matlab-actions/run-command@v2
+        with:
+          command: addpath('matlab'); mdbm.setup(path=pwd); r = runtests('matlab/tests'); disp(table(r)); assertSuccess(r)
   docs:
     name: Documentation
     runs-on: ubuntu-latest

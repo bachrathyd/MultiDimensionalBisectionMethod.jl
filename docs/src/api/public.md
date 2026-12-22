@@ -18,6 +18,7 @@ MultiDimensionalBisectionMethod
 
 ```@docs
 MDBMProblem
+Batched
 GridAxis
 recreate
 axesextend!

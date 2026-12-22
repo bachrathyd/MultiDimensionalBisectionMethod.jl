@@ -56,6 +56,32 @@ For curves and surfaces (up to 3 parameters) `mdbmplot(problem)` and `plot(probl
 
 ![method](assets/fig_method_circle.png)
 
+## Python and MATLAB
+
+The package can be used from both; your functions stay in your language, and the names are the same without `!`.
+
+```python
+# pip install "mdbm[plot] @ git+https://github.com/bachrathyd/MultiDimensionalBisectionMethod.jl#subdirectory=python"
+import numpy as np, mdbm
+ticks = np.linspace(-1.5, 1.5, 7)
+problem = mdbm.MDBMProblem(lambda x, y, z: (x**2 + y**2 + z**2 - 1, z - x*y), {"x": ticks, "y": ticks, "z": ticks})
+mdbm.solve(problem, abstol=1e-3)
+mdbm.mdbmplot(mdbm.reconstruct(problem))
+```
+
+```matlab
+% folder "matlab" on the path, Julia installed, mdbm.setup run once
+ticks = -1.5:0.5:1.5;
+problem = mdbm.MDBMProblem(@(x, y, z) [x^2 + y^2 + z^2 - 1; z - x*y], struct(x=ticks, y=ticks, z=ticks));
+solve(problem, abstol=1e-3);
+mdbmplot(reconstruct(problem))
+```
+
+Python (3.10 or newer) downloads Julia itself; MATLAB must be R2021b or newer on Windows or Linux. The overhead is 0.2–1 µs per evaluation in Python and
+about 1 µs plus 15 ms per `solve` in MATLAB, and Julia starts in 6–7 s once per session. `mdbm.NativeProblem` is a reduced MATLAB version (uniform refinement, up to
+four parameters) that needs no Julia. Installation, differences and measurements: [Python and MATLAB](https://bachrathyd.github.io/MultiDimensionalBisectionMethod.jl/dev/languages/);
+folders [python/](python) and [matlab/](matlab).
+
 ## What it does
 
 | | |

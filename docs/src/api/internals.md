@@ -24,6 +24,7 @@ contributors.
 | `connect.jl` | the classic connection of n-cube points (`connect`, `triangulation`) |
 | `reconstruct.jl` | simplicial reconstruction, constraint cutting, `smooth` |
 | `output.jl`, `plotdata.jl` | result accessors, plot data and Plots.jl recipes |
+| `interop.jl` | the interface for the wrappers in other languages (`python/`, `matlab/`) |
 | `ext/…MakieExt.jl` | `mdbmplot` for Makie |
 
 All numerical work is done on `MDBMCore`, which does not depend on the type of the user's
@@ -49,4 +50,10 @@ julia --project -t 1 test/speed.jl
 Modules = [MultiDimensionalBisectionMethod]
 Public = false
 Filter = t -> t !== MultiDimensionalBisectionMethod.FitOptions
+```
+
+## Interface for other languages
+
+```@docs
+MultiDimensionalBisectionMethod.Interop
 ```

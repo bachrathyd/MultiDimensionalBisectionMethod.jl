@@ -70,8 +70,17 @@ MDBM.solve!(problem, 6; verbosity = 0)
 ```
 
 `f` is still given for single-point use and must agree with the batched function; `Nf = 1`
-avoids the one call that would otherwise determine the number of equations. Constraints are
-evaluated point by point.
+avoids the one call that would otherwise determine the number of equations.
+
+The same can be written with [`MDBM.Batched`](@ref MultiDimensionalBisectionMethod.Batched), which also works for the constraints and the side data. Each
+function gets one call per step:
+
+```@example ex
+c_batch(points) = [x - y for (x, y) in points]
+problem = MDBM.MDBMProblem(MDBM.Batched(f_batch), (:x => -3:3, :y => -3:3); constraint = MDBM.Batched(c_batch))
+MDBM.solve!(problem, 6; verbosity = 0)
+(evaluations = length(problem.fcache), constraint = length(problem.ccache))
+```
 
 ### On a GPU
 

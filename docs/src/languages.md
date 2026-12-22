@@ -151,7 +151,7 @@ operations, one thread, Intel i5-10400:
 | `abstol = 1e-3` | 6,233 | 2.1 | 4.6 | 8.3 | 22 | – |
 | `abstol = 1e-5` | 49,507 | 16 | 34 | 63 | 57 | – |
 
-- **Per evaluation** the interfaces add 0.2–0.5 µs (Python, vectorized), 0.9–1 µs (Python, point by point) or about 1 µs plus some 15 ms per
+- **Per evaluation** the interfaces add 0.2–0.5 µs (Python, vectorized), 0.9–1 µs (Python, point by point) or 0.5–0.9 µs plus some 15 ms per
   `solve` (MATLAB, about 1.6 ms for every exchange with the Julia process). For a function that takes 1 ms this is below 1 %.
 - **Once per session** Julia has to start: 7 s in Python, 6 s in MATLAB.
 - **Once per computer** the installation takes two to three minutes, most of it for compiling this package.

@@ -5,7 +5,7 @@ Python and MATLAB; nothing changes for existing Julia code.
 ## New
 
 - Interfaces for Python (folder `python`) and MATLAB (folder `matlab`), with the names of this package. The functions of the user stay in
-  their language and get all new points of a step in one call. The overhead is 0.2–1 µs per evaluation in Python, about 1 µs plus
+  their language and get all new points of a step in one call. The overhead is 0.2–1 µs per evaluation in Python, 0.5–0.9 µs plus
   15 ms per `solve` in MATLAB. See the page *Python and MATLAB* of the documentation.
 - `mdbm.NativeProblem`: a reduced version in MATLAB alone, for one to four parameters and uniform refinement. It gives the same n-cubes and points,
   8–22 times faster than the earlier MATLAB version.

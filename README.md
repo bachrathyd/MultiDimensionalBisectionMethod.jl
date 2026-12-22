@@ -78,7 +78,7 @@ mdbmplot(reconstruct(problem))
 ```
 
 Python (3.10 or newer) downloads Julia itself; MATLAB must be R2021b or newer on Windows or Linux. The overhead is 0.2–1 µs per evaluation in Python and
-about 1 µs plus 15 ms per `solve` in MATLAB, and Julia starts in 6–7 s once per session. `mdbm.NativeProblem` is a reduced MATLAB version (uniform refinement, up to
+0.5–0.9 µs plus 15 ms per `solve` in MATLAB, and Julia starts in 6–7 s once per session. `mdbm.NativeProblem` is a reduced MATLAB version (uniform refinement, up to
 four parameters) that needs no Julia. Installation, differences and measurements: [Python and MATLAB](https://bachrathyd.github.io/MultiDimensionalBisectionMethod.jl/dev/languages/);
 folders [python/](python) and [matlab/](matlab).
 

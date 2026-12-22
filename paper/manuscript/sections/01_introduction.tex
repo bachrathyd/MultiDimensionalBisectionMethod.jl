@@ -55,6 +55,7 @@ Like MDBM it is automatic, needs values only and can miss a closed curve smaller
 It is limited to one equation in two variables, and the size of the triangles follows from the tolerance, not from a local error.
 We ran this code on five functions with the tolerances $10^{-1}$ to $10^{-5}$ (supplement): at equal tolerance it needs at least 1.5 times more evaluations than MDBM, but its points are usually far more accurate than asked; at equal error it needs between 0.5 and 4 times the evaluations of MDBM, so neither is generally cheaper.
 It has no neighbour check, and it lost the tip of one curve at every tolerance.
+\red{For a cheap function it takes 20--41\,$\mu$s per evaluation, about as much as the MATLAB version of MDBM; the compiled Julia package takes about 1\,$\mu$s.}
 Min \cite{Min2003} treats any number of equations and variables: the box is halved recursively along every axis, a cube is discarded if a corner value is larger than a Lipschitz constant allows, and the cubes of the finest level are split into simplices, in which the linear interpolant has an unambiguous solution set.
 With a valid constant no cube that contains a part of the solution is lost, a guarantee that MDBM does not give, and the cost is of the order $N^{\npar-\neqn}\log N$ for $N$ cells per axis.
 The constant has to be known, all final cubes have the same size, and there are no error estimate, no tolerance and no constraints; the code published by the author covers single cells in two and three dimensions for one function.
@@ -67,6 +68,7 @@ In the terms of adaptive finite-element computations \cite{Babuska1978}, the ref
 What is specific here is that the indicator is a distance in the parameter space and costs no function evaluation.
 
 \rev{The reference of the cost comparisons in this paper is the brute-force evaluation followed by a contour routine, because it is the only common method that, like MDBM, needs no help from the user.}
+\red{The supplement compares the requirements of all these families and the order of their evaluations.}
 
 \paragraph{Scope and limits}
 MDBM theoretically works for any $\npar$ and $\neqn$ ($\neqn\le\npar$), but it is intended for solution sets of dimension one or two, possibly three or four, in $\npar \lesssim 5$--$6$ parameters; beyond that the memory needed for the cells and the stored function values is the limit.

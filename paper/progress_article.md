@@ -131,3 +131,4 @@ Manuscript: `manuscript/main.tex`, 56 pages in the review layout (1.5 line spaci
 - New in the supplement: table of the package against the legacy code (`benchmarks/legacy.jl`). New script `benchmarks/equalerror.jl` (D-curves at equal error).
 - Supplement, Julia set: the predicted run time of the next step is now too high by 4-11 % (it was too low by 5-12 %).
 - Not repeated: the timings on the 72-thread computer in the documentation of the package. `main_3p.pdf` is still the version of the first rewrite.
+- Later the same day, supplement: Table 2 got the row "brute force" and the order of the evaluations of every family (checked by `benchmarks/orders.jl`); Table 3 got the run times of LEVEL and MDBM at equal error (`benchmarks/level_time.m`, `level_time.jl`; LEVEL itself is not in the repository). One sentence each in Section 1. `main_extra.pdf` 36 pages.

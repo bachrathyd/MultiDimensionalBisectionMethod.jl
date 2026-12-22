@@ -104,7 +104,18 @@ end
 
 "The leaf that contains the grid cell with the lower corner `x`: its node and the n-cube."
 @inline function leafat(t::CubeTree{N}, x::NTuple{N,Int64}) where {N}
-    n, nc = rootat(t, x)
+    return leafbelow(t, x, rootat(t, x)...)
+end
+"The same, for a cell near the n-cube `nc` with the node `n`."
+@inline function leafat(t::CubeTree{N}, x::NTuple{N,Int64}, n::Int, nc::NCube{N}) where {N}
+    samecell(nc, x) || return leafat(t, x)
+    @inbounds while truncated(x, nc.level).corner != nc.corner
+        n = Int(t.nodes[n].parent)
+        nc = parentof(nc, t.nodes[n].axes)
+    end
+    return leafbelow(t, x, n, nc)
+end
+@inline function leafbelow(t::CubeTree{N}, x::NTuple{N,Int64}, n::Int, nc::NCube{N}) where {N}
     @inbounds while t.nodes[n].child != 0
         v = t.nodes[n]
         n = v.child + childnumber(nc, v.axes, x)
@@ -114,7 +125,8 @@ end
 end
 
 # separate functions: a closure over `nc`, which changes in the loops below, would make it type-unstable
-@inline samecell(a::NCube{N}, b::NCube{N}) where {N} = all(ntuple(d -> a.corner[d] >> MAXLEVEL == b.corner[d] >> MAXLEVEL, Val(N)))
+@inline samecell(a::NCube, b::NCube) = samecell(a, b.corner)
+@inline samecell(a::NCube{N}, x::NTuple{N,Int64}) where {N} = all(ntuple(d -> a.corner[d] >> MAXLEVEL == x[d] >> MAXLEVEL, Val(N)))
 @inline coarser(a::NCube{N}, b::NCube{N}, mask::UInt16) where {N} = all(ntuple(d -> !hasaxis(mask, d) || a.level[d] < b.level[d], Val(N)))
 "The smallest n-cube of the tree that contains `target` (its node and the n-cube). The search starts at the node `n` of `nc`."
 @inline function locate(t::CubeTree{N}, target::NCube{N}, n::Int, nc::NCube{N}) where {N}

@@ -377,7 +377,8 @@ function feasible(m::MDBMCore{N,Nf,Nc}, pos::Vector{Int32}, i::Int, rng::UnitRan
     for q in ((i-1)<<N)+1:(i<<N)
         @inbounds anypos = anypos .| (m.ccache.vals[pos[q]] - m.clevel .>= 0)
     end
-    return all(j -> anypos[j], rng)
+    ok = anypos                                          # `anypos` changes above: a closure over it would be slow
+    return all(j -> ok[j], rng)
 end
 
 """

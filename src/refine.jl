@@ -215,10 +215,9 @@ function balance!(sel::Vector{Bool}, m::MDBMCore{N}, maxdiff::Integer) where {N}
     minlev = minimum(nc -> maximum(nc.level), m.ncubes)
     queue = [i for i in eachindex(m.ncubes) if maximum(m.ncubes[i].level) + sel[i] > minlev + maxdiff]
     isempty(queue) && return sel
-    index = Dict{NCube{N},Int}()
-    sizehint!(index, length(m.ncubes))
-    for (i, nc) in enumerate(m.ncubes)
-        index[nc] = i
+    index = zeros(Int32, length(m.tree.nodes))           # node -> n-cube of the list
+    for i in eachindex(m.ncubes)
+        index[m.data[i].node] = i
     end
     offsets = [Tuple(I) .- 2 for I in CartesianIndices(ntuple(_ -> 3, Val(N))) if any(!=(2), Tuple(I))]
     while !isempty(queue)
@@ -228,24 +227,19 @@ function balance!(sel::Vector{Bool}, m::MDBMCore{N}, maxdiff::Integer) where {N}
         for off in offsets
             nb = shifted(m, nc, off)
             nb === nothing && continue
-            k = 1
-            while true
-                a = ancestor(nb, k)
-                a === nothing && break
-                j = get(index, a, 0)
-                if j != 0
-                    if m.fitted[j] && !sel[j] && li - maximum(a.level) > maxdiff
-                        sel[j] = true
-                        push!(queue, j)
-                    end
-                    break
-                end
-                k += 1
+            n, a = locate(m.tree, nb, Int(m.data[i].node), nc)
+            j = Int(index[n])                            # a larger n-cube of the list that contains the shifted one
+            (j == 0 || a == nb || !m.fitted[j] || sel[j]) && continue
+            if li - maximum(a.level) > maxdiff && evenlycoarser(a, nb)
+                sel[j] = true
+                push!(queue, j)
             end
         end
     end
     return sel
 end
+"`b` is `a` after halving every axis equally often."
+@inline evenlycoarser(a::NCube{N}, b::NCube{N}) where {N} = all(ntuple(d -> b.level[d] - a.level[d] == b.level[1] - a.level[1], Val(N)))
 
 """
     balancestep!(mdbm; maxleveldiff = 1) -> number of n-cubes split

@@ -15,8 +15,9 @@ struct Face{N}
     "bit d-1 set: axis d is free"
     free::UInt16
 end
-# explicit hash: the default for a struct goes through `objectid`, which is slow
-Base.hash(F::Face, h::UInt) = hash(F.free, hash(F.level, hash(F.corner, h)))
+@inline gridhash(F::Face, h::UInt64=0x2545f4914f6cdd1d) =
+    mixbits(gridhash(F.corner, h), foldl((a, l) -> bitrotate(a, 6) ⊻ (l % UInt64), F.level; init=UInt64(F.free) << 48))
+Base.hash(F::Face, h::UInt) = gridhash(F, h % UInt64) % UInt
 Base.:(==)(a::Face{N}, b::Face{N}) where {N} = a.corner == b.corner && a.level == b.level && a.free == b.free
 @inline isfree(F::Face, d::Int) = (F.free >> (d - 1)) & 0x1 == 0x1
 @inline facedim(F::Face) = count_ones(F.free)
@@ -32,7 +33,7 @@ mutable struct ReconstructionBuilder{N,D1,Nf,Nc,FT}
     tiny::SVector{Nf,FT}
     mixed::Bool                               # the current n-cube has a finer neighbour: its faces may be divided
     vface::Vector{Face{N}}                    # face on which a vertex lies
-    cache::Dict{Face{N},Int}                  # face -> vertex index (0: no point)
+    cache::GridTable{Face{N},Int32}                  # face -> vertex index (0: no point)
     u::Vector{SVector{N,Float64}}             # vertices in grid coordinates
     vdim::Vector{Int8}                        # dimension of the face a vertex belongs to
     simplices::Vector{NTuple{D1,Int}}
@@ -40,6 +41,40 @@ mutable struct ReconstructionBuilder{N,D1,Nf,Nc,FT}
     # values at mid-points of coarse faces that no n-cube has evaluated, interpolated from the face
     vf::Dict{PointKey{N},SVector{Nf,FT}}
     vc::Dict{PointKey{N},SVector{Nc,FT}}
+    # the n-cube in work, its node and the function values at its corners
+    nc::NCube{N}
+    node::Int
+    vals::Vector{SVector{Nf,FT}}
+    # what is known of its 3^N faces (number of the face: see `facetcode`), so that each is looked up once in the cache:
+    # the vertex (0: no point) or `UNKNOWN`, `WHOLE`, `DIVIDED`; its place in the cache; the parts of a divided face
+    state::Vector{Int}
+    place::Vector{Int}
+    parts::Vector{Vector{Face{N}}}
+end
+const UNKNOWN, WHOLE, DIVIDED = -3, -1, -2              # `WHOLE`: not divided, the vertex is not computed yet
+
+"Number of a facet of the face with the number `code`: digits in base 3, one per axis (0: lower side, 1: upper side, 2: free), plus 1. 0: no face of the n-cube in work."
+@inline facetcode(code::Int, d::Int, upper::Bool) = code == 0 ? 0 : code - (upper ? 1 : 2) * 3^(d - 1)
+
+function startcube!(B::ReconstructionBuilder{N,D1,Nf}, core::MDBMCore{N}, i::Int, mixed::Bool) where {N,D1,Nf}
+    B.nc, B.node = core.ncubes[i], core.data[i].node
+    B.mixed = mixed && hasfinerneighbour(core, B.nc, B.node)
+    fill!(B.state, UNKNOWN)
+    F = cubeface(B.nc)
+    Nf > 0 && for b in 0:(1<<N)-1
+        B.vals[b+1] = fval(B, core, facecorner(F, b))
+    end
+    return F
+end
+
+"Function value at the corner `b` of the face `F`; `own`: a face of the n-cube in work."
+@inline function facevalue(B::ReconstructionBuilder{N}, core::MDBMCore, F::Face{N}, b::Int, own::Bool) where {N}
+    own || return fval(B, core, facecorner(F, b))
+    q = b
+    for d in 1:N
+        q |= (!isfree(F, d) && F.corner[d] != B.nc.corner[d]) << (d - 1)
+    end
+    return @inbounds B.vals[q+1]
 end
 
 # Function values for the reconstruction: the evaluated value, or the interpolated one at a
@@ -65,7 +100,8 @@ end
 # An exact zero at a grid node is replaced by a tiny positive value (the same for every face that
 # contains the node). The interpolants stay continuous, and a root that would lie exactly on the
 # common boundary of several faces moves into exactly one of them.
-@inline nodevalue(B::ReconstructionBuilder, core::MDBMCore, key) = (v = fval(B, core, key); ifelse.(abs.(v) .<= B.tiny, B.tiny, v))
+@inline nodevalue(B::ReconstructionBuilder, core::MDBMCore, F::Face, b::Int, own::Bool) =
+    (v = facevalue(B, core, F, b, own); ifelse.(abs.(v) .<= B.tiny, B.tiny, v))
 
 """
 Make sure that every corner of the part `c` of the face `G` has function and
@@ -105,7 +141,7 @@ function ensurechild!(B::ReconstructionBuilder{N,D1,Nf,Nc,FT}, core::MDBMCore{N}
 end
 
 "Linear fit of the equations on the corners of the face and its solution point closest to the face centre (ξ = 0 along the fixed axes)."
-function facefit(B::ReconstructionBuilder{N,D1,Nf,Nc,FT}, core::MDBMCore{N}, F::Face{N}) where {N,D1,Nf,Nc,FT}
+function facefit(B::ReconstructionBuilder{N,D1,Nf,Nc,FT}, core::MDBMCore{N}, F::Face{N}, own::Bool) where {N,D1,Nf,Nc,FT}
     Nf == 0 && return true, zero(SVector{N,FT})
     fbar = zero(SVector{Nf,FT})
     G = zero(SMatrix{N,Nf,FT})
@@ -113,7 +149,7 @@ function facefit(B::ReconstructionBuilder{N,D1,Nf,Nc,FT}, core::MDBMCore{N}, F::
     fixed = ~Int(F.free)
     for b in 0:(1<<N)-1
         (b & fixed) == 0 || continue
-        v = nodevalue(B, core, facecorner(F, b))
+        v = nodevalue(B, core, F, b, own)
         sgn = SVector{N,FT}(ntuple(d -> isfree(F, d) ? (((b >> (d - 1)) & 1) == 1 ? one(FT) : -one(FT)) : zero(FT), Val(N)))
         fbar += v
         G += sgn * v'
@@ -125,13 +161,13 @@ end
 @inline insideface(ξ) = all(x -> abs(x) <= 1 + roundoff(eltype(ξ), 1e-9), ξ)
 
 "Value and gradients (columns) of the multilinear interpolant of the corner values of the face at ξ."
-function multilinear(B::ReconstructionBuilder{N,D1,Nf,Nc,FT}, core::MDBMCore{N}, F::Face{N}, ξ::SVector{N,FT}) where {N,D1,Nf,Nc,FT}
+function multilinear(B::ReconstructionBuilder{N,D1,Nf,Nc,FT}, core::MDBMCore{N}, F::Face{N}, ξ::SVector{N,FT}, own::Bool) where {N,D1,Nf,Nc,FT}
     r = zero(SVector{Nf,FT})
     J = zero(SMatrix{N,Nf,FT})
     fixed = ~Int(F.free)
     for b in 0:(1<<N)-1
         (b & fixed) == 0 || continue
-        v = nodevalue(B, core, facecorner(F, b))
+        v = nodevalue(B, core, F, b, own)
         t = SVector{N,FT}(ntuple(d -> isfree(F, d) ? (1 + (((b >> (d - 1)) & 1) == 1 ? ξ[d] : -ξ[d])) / 2 : one(FT), Val(N)))
         g = SVector{N,FT}(ntuple(Val(N)) do j
             isfree(F, j) || return zero(FT)
@@ -157,20 +193,20 @@ The interpolant is continuous across neighbouring faces, so a root cannot be los
 faces as it can with independent linear fits. An exact zero at a node counts as positive
 (`nodevalue`), which gives a consistent topology when a grid node lies on the solution.
 """
-function leafpoint(B::ReconstructionBuilder{N,D1,Nf,Nc,FT}, core::MDBMCore{N}, F::Face{N}) where {N,D1,Nf,Nc,FT}
+function leafpoint(B::ReconstructionBuilder{N,D1,Nf,Nc,FT}, core::MDBMCore{N}, F::Face{N}, own::Bool) where {N,D1,Nf,Nc,FT}
     Nf == 0 && return true, zero(SVector{N,FT})
     if Nf == 1
         d = trailing_zeros(F.free) + 1
-        a = fval(B, core, F.corner)[1]
-        b = fval(B, core, facecorner(F, 1 << (d - 1)))[1]
+        a = facevalue(B, core, F, 0, own)[1]
+        b = facevalue(B, core, F, 1 << (d - 1), own)[1]
         (a < 0) == (b < 0) && return false, zero(SVector{N,FT})
         return true, setindex(zero(SVector{N,FT}), clamp(2 * a / (a - b) - 1, -one(FT), one(FT)), d)
     end
-    ok, ξ = facefit(B, core, F)
+    ok, ξ = facefit(B, core, F, own)
     ok || return false, ξ
     all1 = SVector{Nf,Bool}(ntuple(_ -> true, Val(Nf)))
     for _ in 1:12
-        r, J = multilinear(B, core, F, ξ)
+        r, J = multilinear(B, core, F, ξ, own)
         ok, step, _, _ = minnormpoint(J, r, all1)
         ok || return false, ξ
         ξ += step
@@ -195,59 +231,54 @@ end
 The part of the face `F` that contains its unit cell with the lower corner `x` and that no leaf of the
 split tree around `F` divides. Along every free axis it has the finest level of the leaves that
 touch the cell. The leaves fill the grid, so every n-cube that shares the cell finds the same part.
+The search starts at the node `n` of the n-cube `nc` near the face.
 """
-function facepart(core::MDBMCore{N}, F::Face{N}, x::NTuple{N,Int64}) where {N}
+function facepart(core::MDBMCore{N}, F::Face{N}, x::NTuple{N,Int64}, n::Int, nc::NCube{N}) where {N}
     lev = ntuple(_ -> Int8(0), Val(N))
+    span = ntuple(d -> Int64(ncells(core.axes[d])) << MAXLEVEL, Val(N))
+    periodic = ntuple(d -> core.axes[d].periodic, Val(N))
     fixed = ~Int(F.free)
     for b in 0:(1<<N)-1                                  # the cells on both sides along the fixed axes
         b & fixed == b || continue
-        y = x
-        inside = true
-        for d in 1:N
-            isfree(F, d) && continue
-            c = x[d] - ((b >> (d - 1)) & 1)
-            span = Int64(ncells(core.axes[d])) << MAXLEVEL
-            core.axes[d].periodic && (c = mod(c, span))
-            inside &= 0 <= c < span
-            y = Base.setindex(y, c, d)
-        end
-        inside && (lev = max.(lev, leafat(core.tree, y)[2].level))
+        y = cellbeside(F, x, b, span, periodic)
+        all(ntuple(d -> 0 <= y[d] < span[d], Val(N))) && (lev = finerlevel(F, lev, leafat(core.tree, y, n, nc)[2].level))
     end
-    lev = ntuple(d -> isfree(F, d) ? lev[d] : Int8(0), Val(N))
-    return Face{N}(ntuple(d -> isfree(F, d) ? (x[d] >> (MAXLEVEL - lev[d])) << (MAXLEVEL - lev[d]) : x[d], Val(N)), lev, F.free)
+    return facepart(F, x, lev)
+end
+
+# separate functions: a closure over a variable that changes in the loop above would make it type-unstable
+@inline facepart(F::Face{N}, x::NTuple{N,Int64}, lev::NTuple{N,Int8}) where {N} =
+    Face{N}(ntuple(d -> isfree(F, d) ? (x[d] >> (MAXLEVEL - lev[d])) << (MAXLEVEL - lev[d]) : x[d], Val(N)), lev, F.free)
+@inline finerlevel(F::Face{N}, a::NTuple{N,Int8}, b::NTuple{N,Int8}) where {N} = ntuple(d -> isfree(F, d) ? max(a[d], b[d]) : Int8(0), Val(N))
+@inline cellbeside(F::Face{N}, x::NTuple{N,Int64}, b::Int, span::NTuple{N,Int64}, periodic::NTuple{N,Bool}) where {N} = ntuple(Val(N)) do d
+    y = x[d] - (isfree(F, d) ? 0 : (b >> (d - 1)) & 1)
+    periodic[d] && !isfree(F, d) ? mod(y, span[d]) : y
 end
 
 "A leaf of the split tree that touches `nc` is finer along some axis."
-function hasfinerneighbour(core::MDBMCore{N}, nc::NCube{N}) where {N}
+function hasfinerneighbour(core::MDBMCore{N}, nc::NCube{N}, node::Int) where {N}
     for I in CartesianIndices(ntuple(_ -> -1:1, Val(N)))
         off = Tuple(I)
         all(==(0), off) && continue
         nb = shifted(core, nc, off)
         nb === nothing && continue
-        n, a = locate(core.tree, nb)
+        n, a = locate(core.tree, nb, node, nc)
         core.tree.nodes[n].child == 0 && continue            # inside a leaf of the same shape or a larger one
         a == nb && return true
         # any leaf inside `nb` that is finer, or one that contains it: the first one tells which
-        all(leafat(core.tree, nb.corner)[2].level .<= nc.level) || return true
+        all(leafat(core.tree, nb.corner, node, nc)[2].level .<= nc.level) || return true
     end
     return false
 end
 
-"N-cubes around the face divide it (then `faceparts` gives its parts)."
-function isrefined(B::ReconstructionBuilder{N}, core::MDBMCore{N}, F::Face{N}) where {N}
-    (B.mixed && F.free != 0 && facedim(F) < N) || return false
-    haskey(B.cache, F) && return false                   # has a point of its own: it was not divided
-    return facepart(core, F, F.corner) != F
-end
-
-"The parts of a face that `isrefined`; the values at their corners are made available."
-function faceparts(B::ReconstructionBuilder{N}, core::MDBMCore{N}, F::Face{N}) where {N}
-    parts = faceparts!(Face{N}[], core, F, F)
+"The parts of the face `F` that the n-cubes around it divide; the values at their corners are made available."
+function faceparts!(parts::Vector{Face{N}}, B::ReconstructionBuilder{N}, core::MDBMCore{N}, F::Face{N}) where {N}
+    faceparts!(empty!(parts), B, core, F, F)
     foreach(c -> ensurechild!(B, core, F, c), parts)
     return parts
 end
-function faceparts!(parts::Vector{Face{N}}, core::MDBMCore{N}, F::Face{N}, R::Face{N}) where {N}
-    c = facepart(core, F, R.corner)
+function faceparts!(parts::Vector{Face{N}}, B::ReconstructionBuilder{N}, core::MDBMCore{N}, F::Face{N}, R::Face{N}) where {N}
+    c = facepart(core, F, R.corner, B.node, B.nc)
     if all(d -> c.level[d] <= R.level[d], 1:N)
         c in parts || push!(parts, c)                    # a part may be larger than R along one axis
         return parts
@@ -256,27 +287,49 @@ function faceparts!(parts::Vector{Face{N}}, core::MDBMCore{N}, F::Face{N}, R::Fa
     for b in 0:(1<<N)-1
         all(d -> (b >> (d - 1)) & 1 == 0 || lev[d] > R.level[d], 1:N) || continue
         cor = ntuple(d -> R.corner[d] + ((b >> (d - 1)) & 1 == 1 ? UNIT >> lev[d] : Int64(0)), Val(N))
-        faceparts!(parts, core, F, Face{N}(cor, lev, F.free))
+        faceparts!(parts, B, core, F, Face{N}(cor, lev, F.free))
     end
     return parts
+end
+
+"The vertex of the face (0: no point), `WHOLE` or `DIVIDED`, and the place of the face in the cache (0: it has none)."
+function facestate!(B::ReconstructionBuilder{N}, core::MDBMCore{N}, F::Face{N}, code::Int) where {N}
+    code > 0 && B.state[code] != UNKNOWN && return B.state[code], B.place[code]
+    s, p = WHOLE, 0
+    if facedim(F) < N                                    # the n-cube itself is not shared
+        p = position!(B.cache, F, Int32(WHOLE))
+        s = Int(B.cache.vals[p])                         # with a point of its own it was not divided
+        if s == WHOLE && B.mixed && F.free != 0 && facepart(core, F, F.corner, B.node, B.nc) != F
+            s = DIVIDED
+            code > 0 && faceparts!(B.parts[code], B, core, F)
+        end
+    end
+    code > 0 && ((B.state[code], B.place[code]) = (s, p))
+    return s, p
+end
+partsof(B::ReconstructionBuilder{N}, core::MDBMCore{N}, F::Face{N}, code::Int) where {N} =
+    code > 0 ? B.parts[code] : faceparts!(Face{N}[], B, core, F)
+function setvertex!(B::ReconstructionBuilder, code::Int, place::Int, v::Int)
+    place > 0 && (B.cache.vals[place] = v)
+    code > 0 && (B.state[code] = v)
+    return v
 end
 
 """
 Points of a face of the lowest dimension (`Nf`). A face that the n-cubes around it divide is
 replaced by its parts, so that n-cubes of different size or shape end in the same points.
 """
-function leaf!(out::Vector{Int}, B::ReconstructionBuilder{N}, core::MDBMCore{N,Nf}, F::Face{N}) where {N,Nf}
-    if isrefined(B, core, F)
-        for c in faceparts(B, core, F)
-            leaf!(out, B, core, c)
+function leaf!(out::Vector{Int}, B::ReconstructionBuilder{N}, core::MDBMCore{N,Nf}, F::Face{N}, code::Int) where {N,Nf}
+    v, place = facestate!(B, core, F, code)
+    if v == DIVIDED
+        for c in partsof(B, core, F, code)
+            leaf!(out, B, core, c, 0)
         end
         return out
     end
-    v = get(B.cache, F, -1)
-    if v == -1
-        ok, ξ = leafpoint(B, core, F)
-        v = ok ? newvertex!(B, F, ξ) : 0
-        B.cache[F] = v
+    if v == WHOLE
+        ok, ξ = leafpoint(B, core, F, code > 0)
+        v = setvertex!(B, code, place, ok ? newvertex!(B, F, ξ) : 0)
     end
     v > 0 && push!(out, v)
     return out
@@ -286,24 +339,24 @@ end
 Sum and number of the points that represent the facet `G` of a face: its own point, or, if
 the n-cubes around it divide it, the points of its parts.
 """
-function facetpoints!(B::ReconstructionBuilder{N}, core::MDBMCore{N,Nf}, G::Face{N}, tmp::Vector{Int}) where {N,Nf}
+function facetpoints!(B::ReconstructionBuilder{N}, core::MDBMCore{N,Nf}, G::Face{N}, code::Int, tmp::Vector{Int}) where {N,Nf}
     acc = zero(SVector{N,Float64})
     n = 0
     if facedim(G) == Nf
         empty!(tmp)
-        leaf!(tmp, B, core, G)
+        leaf!(tmp, B, core, G, code)
         for w in tmp
             acc += B.u[w]
             n += 1
         end
-    elseif isrefined(B, core, G)
-        for c in faceparts(B, core, G)
-            a, m = facetpoints!(B, core, c, tmp)
+    elseif facestate!(B, core, G, code)[1] == DIVIDED
+        for c in partsof(B, core, G, code)
+            a, m = facetpoints!(B, core, c, 0, tmp)
             acc += a
             n += m
         end
     else
-        w = vertexof!(B, core, G, tmp)
+        w = vertexof!(B, core, G, code, tmp)
         if w > 0
             acc += B.u[w]
             n += 1
@@ -313,15 +366,15 @@ function facetpoints!(B::ReconstructionBuilder{N}, core::MDBMCore{N,Nf}, G::Face
 end
 
 "Representative point of a face of dimension > Nf: the fitted point if it lies in the face, else the mean of the points of its facets."
-function vertexof!(B::ReconstructionBuilder{N}, core::MDBMCore{N,Nf}, F::Face{N}, tmp::Vector{Int}) where {N,Nf}
-    v = get(B.cache, F, -1)
-    v != -1 && return v
+function vertexof!(B::ReconstructionBuilder{N}, core::MDBMCore{N,Nf}, F::Face{N}, code::Int, tmp::Vector{Int}) where {N,Nf}
+    v, place = facestate!(B, core, F, code)
+    v >= 0 && return v
     acc = zero(SVector{N,Float64})
     n = 0
     for d in 1:N
         isfree(F, d) || continue
         for upper in (false, true)
-            a, m = facetpoints!(B, core, facet(F, d, upper), tmp)
+            a, m = facetpoints!(B, core, facet(F, d, upper), facetcode(code, d, upper), tmp)
             acc += a
             n += m
         end
@@ -329,18 +382,17 @@ function vertexof!(B::ReconstructionBuilder{N}, core::MDBMCore{N,Nf}, F::Face{N}
     if n == 0
         v = 0
     else
-        ok, ξ = facefit(B, core, F)
+        ok, ξ = facefit(B, core, F, code > 0)
         v = ok && insideface(ξ) ? newvertex!(B, F, ξ) : newvertex!(B, F, acc / n, nothing)
     end
-    B.cache[F] = v
-    return v
+    return setvertex!(B, code, place, v)
 end
 
-function chains!(B::ReconstructionBuilder{N,D1}, core::MDBMCore{N,Nf}, F::Face{N}, buf::MVector{D1,Int}, depth::Int,
+function chains!(B::ReconstructionBuilder{N,D1}, core::MDBMCore{N,Nf}, F::Face{N}, code::Int, buf::MVector{D1,Int}, depth::Int,
     icube::Int, tmp::Vector{Int}, tmp2::Vector{Int}) where {N,Nf,D1}
     if facedim(F) == Nf
         empty!(tmp2)
-        leaf!(tmp2, B, core, F)
+        leaf!(tmp2, B, core, F, code)
         for w in tmp2
             buf[depth] = w
             push!(B.simplices, Tuple(buf))
@@ -348,27 +400,25 @@ function chains!(B::ReconstructionBuilder{N,D1}, core::MDBMCore{N,Nf}, F::Face{N
         end
         return
     end
-    v = vertexof!(B, core, F, tmp)
+    v = vertexof!(B, core, F, code, tmp)
     v == 0 && return
     buf[depth] = v
-    for d in 1:N
-        isfree(F, d) || continue
-        descend!(B, core, facet(F, d, false), buf, depth + 1, icube, tmp, tmp2)
-        descend!(B, core, facet(F, d, true), buf, depth + 1, icube, tmp, tmp2)
+    for d in 1:N, upper in (false, true)
+        isfree(F, d) && descend!(B, core, facet(F, d, upper), facetcode(code, d, upper), buf, depth + 1, icube, tmp, tmp2)
     end
     return
 end
 
 # A facet that the n-cubes around it divide is replaced by its parts, so that n-cubes of different
 # size or shape have the same simplices on their common part.
-function descend!(B::ReconstructionBuilder{N,D1}, core::MDBMCore{N,Nf}, G::Face{N}, buf::MVector{D1,Int}, depth::Int,
+function descend!(B::ReconstructionBuilder{N,D1}, core::MDBMCore{N,Nf}, G::Face{N}, code::Int, buf::MVector{D1,Int}, depth::Int,
     icube::Int, tmp::Vector{Int}, tmp2::Vector{Int}) where {N,Nf,D1}
-    if facedim(G) > Nf && isrefined(B, core, G)
-        for c in faceparts(B, core, G)
-            descend!(B, core, c, buf, depth, icube, tmp, tmp2)
+    if facedim(G) > Nf && facestate!(B, core, G, code)[1] == DIVIDED
+        for c in partsof(B, core, G, code)
+            descend!(B, core, c, 0, buf, depth, icube, tmp, tmp2)
         end
     else
-        chains!(B, core, G, buf, depth, icube, tmp, tmp2)
+        chains!(B, core, G, code, buf, depth, icube, tmp, tmp2)
     end
     return
 end
@@ -460,7 +510,10 @@ function _reconstruct(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, ::Val{D1}, constraints:
     checksolved(core)
     # Typical magnitude of every equation: the median of the stored values, which a pole does not spoil.
     scale = SVector{Nf,FT}(ntuple(Val(Nf)) do j
-        a = FT[abs(v[j] - core.flevel[j]) for v in values(core.fcache) if isfinite(v[j])]
+        a = sizehint!(FT[], length(core.fcache))
+        for v in values(core.fcache)
+            isfinite(v[j]) && push!(a, abs(v[j] - core.flevel[j]))
+        end
         isempty(a) && return zero(FT)
         md = partialsort!(a, (length(a) + 1) >> 1)
         md > 0 ? md : maximum(a)
@@ -479,9 +532,15 @@ function _reconstruct(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, ::Val{D1}, constraints:
         end
     end
     mixed = any(nc -> nc.level != core.ncubes[1].level, core.ncubes)
-    B = ReconstructionBuilder{N,D1,Nf,Nc,FT}(tiny, false, Face{N}[], Dict{Face{N},Int}(), SVector{N,Float64}[], Int8[],
-        NTuple{D1,Int}[], Int[], Dict{PointKey{N},SVector{Nf,FT}}(), Dict{PointKey{N},SVector{Nc,FT}}())
-    sizehint!(B.cache, 4 * length(core.ncubes))
+    B = ReconstructionBuilder{N,D1,Nf,Nc,FT}(tiny, false, Face{N}[], GridTable{Face{N},Int32}(), SVector{N,Float64}[], Int8[],
+        NTuple{D1,Int}[], Int[], Dict{PointKey{N},SVector{Nf,FT}}(), Dict{PointKey{N},SVector{Nc,FT}}(),
+        NCube{N}(ntuple(_ -> Int64(0), Val(N)), ntuple(_ -> Int8(0), Val(N))), 0, Vector{SVector{Nf,FT}}(undef, 1 << N),
+        fill(UNKNOWN, 3^N), zeros(Int, 3^N), [Face{N}[] for _ in 1:3^N])
+    # room for the usual numbers of points and simplices: a larger array, copied when it is full, costs more than it saves
+    n = length(core.ncubes)
+    sizehint!(B.cache, 4n)
+    foreach(v -> sizehint!(v, (D1 + 1) * n), (B.u, B.vface, B.vdim))
+    foreach(v -> sizehint!(v, 2 * factorial(D1) * n), (B.simplices, B.cube))
     buf = zero(MVector{D1,Int})
     tmp = Int[]
     tmp2 = Int[]
@@ -489,8 +548,7 @@ function _reconstruct(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, ::Val{D1}, constraints:
     order = mixed ? sortperm(core.ncubes; by=nc -> -sum(Int, nc.level)) : collect(eachindex(core.ncubes))
     for i in order
         core.fitted[i] || continue
-        B.mixed = mixed && hasfinerneighbour(core, core.ncubes[i])
-        chains!(B, core, cubeface(core.ncubes[i]), buf, 1, i, tmp, tmp2)
+        chains!(B, core, startcube!(B, core, i, mixed), 3^N, buf, 1, i, tmp, tmp2)
     end
     u, vdim, simplices, cube = B.u, B.vdim, B.simplices, B.cube
     Nf == 1 && D1 == N && N >= 2 && orient!(simplices, cube, u, core)
@@ -547,7 +605,7 @@ function weldpoints(u::Vector{SVector{N,Float64}}, vdim::Vector, simplices::Vect
     q = 4 * tolmax                                   # box size; grid planes fall on box centres
     parent = collect(1:n)
     root(i) = (while parent[i] != i; parent[i] = parent[parent[i]]; i = parent[i]; end; i)
-    head = Dict{NTuple{N,Int64},Int}()
+    head = GridTable{NTuple{N,Int64},Int32}()
     sizehint!(head, n)
     next = zeros(Int, n)
     merged = false
@@ -589,7 +647,7 @@ function weldpoints(u::Vector{SVector{N,Float64}}, vdim::Vector, simplices::Vect
     # number of simplices; if both leave the same number, one copy stays unless a facet would then
     # carry three or more simplices.
     sortedkey(t) = Tuple(sort(SVector{D1,Int}(t)))
-    times = Dict{NTuple{D1,Int},Int}()
+    times = GridTable{NTuple{D1,Int},Int}()
     for s in simplices
         t = map(i -> rep[i], s)
         allunique(t) || continue                     # collapsed to a lower dimension
@@ -621,9 +679,9 @@ end
 @inline dropindex(k::NTuple{D1,Int}, j::Int) where {D1} = ntuple(i -> k[i < j ? i : i + 1], Val(D1 - 1))
 
 # Number of different simplices at every facet (only if a simplex occurs more than once).
-function facetcounts(times::Dict{NTuple{D1,Int},Int}, ::Val{D0}) where {D1,D0}
-    n = Dict{NTuple{D0,Int},Int}()
-    any(>(1), values(times)) || return n
+function facetcounts(times::GridTable{NTuple{D1,Int},Int}, ::Val{D0}) where {D1,D0}
+    n = GridTable{NTuple{D0,Int},Int}()
+    any(>(1), times.vals) || return n
     for k in keys(times), j in 1:D1
         F = dropindex(k, j)
         n[F] = get(n, F, 0) + 1
@@ -714,14 +772,16 @@ function clipconstraints!(u::Vector{SVector{N,Float64}}, vdim::Vector{Int8}, twi
                     best, jp, jq = key, a, b
                 end
             end
-            m = get!(cuts, best[2]) do
+            m = get(cuts, best[2], 0)
+            if m == 0
                 p, q = s[jp], s[jq]
                 t = cv[p][l] / (cv[p][l] - cv[q][l])
                 push!(u, u[p] + t * (u[q] - u[p]))
                 push!(cv, setindex(cv[p] + t * (cv[q] - cv[p]), zero(FT), l))
                 push!(vdim, Int8(-1))
-                push!(twin, length(u))
-                length(u)
+                m = length(u)
+                push!(twin, m)
+                cuts[best[2]] = m
             end
             push!(stack, (Base.setindex(s, m, jq), ic))
             push!(stack, (Base.setindex(s, m, jp), ic))

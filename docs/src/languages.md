@@ -12,7 +12,8 @@ package without `!` (`solve!` is `solve`), so the other pages of this documentat
 | refinement | uniform or to a tolerance, along selected axes | the same | uniform |
 | side data, regions without an equation, periodic parameters, test for poles, `smooth` | yes | yes | no |
 
-The interfaces were tested on Windows with Python 3.11 and MATLAB R2021b.
+The interfaces were tested on Windows and Linux, with Python 3.10 to 3.13, MATLAB R2021b and the newest release of December 2026. An old MATLAB may not
+start its MEX host on a much newer Linux: R2021b works on Ubuntu 22.04, but failed on the newer Ubuntu of the GitHub test machines.
 
 ## Python
 

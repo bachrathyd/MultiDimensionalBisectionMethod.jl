@@ -77,17 +77,17 @@ decide on which side of zero it is and how far, so it needs an ordered real numb
 
 ### What another type costs
 
-Measured for a sphere in three parameters (148 345 evaluations, one thread, Intel i5-10400):
+Measured for a sphere in three parameters (five uniform steps, 70 823 evaluations, one thread, Intel i5-10400):
 
-| Stored type | First call in a session | Run time | Memory |
+| Stored type | First call in a session | Run time per evaluation | Stored problem |
 |---|---|---|---|
-| `Float64` | 1.3 s | 0.57 s (3.9 µs per evaluation) | 31.6 MiB |
-| `Float32` | 6.9 s | 0.46 s (3.1 µs per evaluation) | 24.5 MiB |
-| `BigFloat` (9 373 evaluations) | 14 s | 70 µs per evaluation | — |
+| `Float64` | 0.5 s | 0.40 µs | 14.6 MB |
+| `Float32` | 8.9 s | 0.39 µs | 11.2 MB |
+| `BigFloat` | 13 s | 41 µs | 41.6 MB |
 
 - The package is precompiled for `Float64`. Any other type is compiled at its first use, a
   one-time cost of a few seconds per session and per problem size.
-- `Float32` saves about 20 % of time and memory, not a factor of two: the integer keys of the
+- `Float32` saves about 25 % of the memory and no time: the integer keys of the
   points dominate the storage.
 - With `Float32` parameters the refinement is limited by the resolution of the numbers
   themselves: after about 15–18 halvings neighbouring grid values coincide. A tolerance below

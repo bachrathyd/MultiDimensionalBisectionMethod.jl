@@ -160,11 +160,9 @@ the root of the arm with the default, and finds the whole arm with `jumpcheck = 
 ### Cost of the jump test
 
 It uses only stored values and costs no evaluation: the range of the corner values of every
-n-cube is computed during its fit and kept, for split n-cubes, in a table. On problems without
-jumps (one thread, cheap functions, the worst case) the test took 56–101 ns per n-cube, 0.2–0.4 %
-of the run time, and the result was identical. The table and the two stored ranges take memory:
-8–31 % more for the whole problem (31 % for a thin ellipse refined to `abstol = 1e-7`, 8 % for a
-4-sphere). With a jump or a pole it saved 40–98 % of the evaluations in the examples of this page.
+n-cube is computed during its fit and kept when the n-cube is split. On problems without
+jumps (one thread, functions of a few nanoseconds, the worst case) the test took 4–60 ns per evaluation,
+1–14 % of the run time, and the result was identical. With a jump or a pole it saved 40–98 % of the evaluations in the examples of this page.
 
 ### Examples
 

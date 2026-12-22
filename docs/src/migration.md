@@ -35,8 +35,9 @@ keeps scripts that call `MDBM.solve!`, `MDBM.getinterpolatedsolution`, … close
   the n-cube.
 - **Returned values** are converted to one floating-point type; a `Bool` counts as ±1.
 - **Results.** For unconstrained problems with uniform refinement the bracketing n-cubes and
-  their points are the same as in v0.2.2 (checked in the test suite); the bookkeeping is
-  10–50 times faster.
+  their points are the same as in v0.2.2 (checked in the test suite). From four parameters on the
+  default acceptance tolerance is larger and a few n-cubes more are kept (`ncubetolerance = 0.5` is the
+  old value). A run with a cheap function is 12–150 times faster.
 
 ## What is new
 

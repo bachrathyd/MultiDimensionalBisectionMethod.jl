@@ -5,14 +5,32 @@ The same results in less time and memory; nothing changes in the use of the pack
 ## Faster
 
 - The bookkeeping takes a fifth of the time of v1.3.2 (geometric mean of 11 problems with two to three parameters, one thread):
-  0.3–0.8 µs instead of 1–12 µs per evaluation.
+  0.3–0.8 µs instead of 1–12 µs per evaluation. In up to six parameters, with constraints, other number types and
+  functions that jump, 462 cases were compared with v1.3.2:
+  a third of the time, the same results (points of one region in five parameters differ in the last digit).
+- Several threads: splitting, storing the new points and the neighbour search run in parallel as well, not only the calls of the
+  functions and the fits. On 6 threads large problems need a fifth of the time of v1.3.2 on 6 threads. The result is the
+  same for every number of threads. A step whose function calls take less than 50 µs together is evaluated on one thread.
+- The first call in a session takes 0.4 s instead of 3–10 s inside a function, 0.1 s instead of 1.2 s at top level: `solve!` is
+  compiled once per number of parameters and equations, no longer for every function, and in the package itself up to four
+  parameters. With five and more parameters it still takes 10–20 s, up to a half more than before. Installing the package
+  compiles for about 100 s instead of 60 s.
+- `reconstruct` is 1.1 times (uniform meshes) to 1.8 times (n-cubes of different size) faster.
 - The jump test (`jumpcheck`, on by default) took up to 80 % of the run time with `directions = :auto`, because of a type
   instability.
+
+## How
+
 - The n-cubes are in a linked tree instead of three hash tables: the neighbours and the ancestors are found without a search.
 - What the children take over from an n-cube that was split is stored once, not in every child: a third of the memory is allocated.
 - The place of the corner values in the table is searched once per n-cube, and n-cubes from the same split share it.
-- The stored values are in a compact hash table (`problem.fcache` and `problem.ccache` are still dictionaries for reading).
-- With one thread no tasks are started; the user's functions are called in blocks.
+- The stored values are in a compact hash table (`problem.fcache` and `problem.ccache` are still dictionaries for reading), into
+  which several threads insert at the same time.
+
+## Fixed
+
+- A tolerance that is not a `Float64` (`abstol = 1f-3`, `1 // 1000`, `big(1e-3)`) stopped `solve!` with an error.
+- Adaptive refinement with values stored as `BigFloat` stopped with an error.
 
 # MultiDimensionalBisectionMethod.jl v1.3.2
 

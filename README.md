@@ -134,7 +134,7 @@ Every function has a docstring (`?MDBM.solve!`); the documentation in [docs/](do
 
 Thread safety: without `vectorized`, `f`, the constraints and the side-data function are called from several threads when Julia runs with more than one thread; they must not share work arrays.
 
-Threads: only the calls of your functions run in parallel; the bookkeeping (1–2 µs per evaluation) is serial. The speed-up is close to the number of cores when one call costs 0.1 ms or more (4.9 on 6 cores at 90 µs), about 3.4 at 9 µs, and there is none below 1 µs.
+Threads: the calls of your functions and the bookkeeping (0.3–0.7 µs per evaluation on one thread) run in parallel. For a sphere in three parameters the speed-up on 6 cores was 5.1–5.4 when one call costs 9 µs or more, 3.3 at 0.9 µs and 1.9 for a function without cost. A step with a few hundred cheap calls gains less.
 
 Return values: `f` and the constraints may return a number, a tuple, an `SVector` or a vector, of any real type; they need not be type-stable (at most 0.3 µs per call is lost). A `Bool` is taken as ±1, with a warning. Return `NaN` where the function is not defined: the n-cubes with such a corner are dropped and `solve!` prints a note. The number of returned values must be the same at every point.
 
@@ -146,7 +146,7 @@ Return values: `f` and the constraints may return a number, a tuple, an `SVector
 - `checkneighbourNum` is `neighbourcheck = :end | :every | :never`; the neighbour mode is a keyword.
 - `interpsubcubesolution!` / `extract_paths` are replaced by `reconstruct` and `polylines`.
 - Constraints: a point is forced onto `c = 0` only if the unconstrained point is infeasible.
-- Same results as v0.2.2 for unconstrained problems (checked in the tests), 10–50 times less overhead.
+- Same results as v0.2.2 for unconstrained problems with uniform refinement (checked in the tests; from four parameters on a few n-cubes more are kept), in 1/12 to 1/150 of the run time for cheap functions.
 
 ## Citing
 

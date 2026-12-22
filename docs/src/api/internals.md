@@ -13,10 +13,10 @@ contributors.
 | File | Content |
 |---|---|
 | `grid.jl` | integer grid coordinates, `GridAxis`, `NCube`, axis values |
-| `table.jl` | hash table of the stored values, with the grid points as keys |
+| `table.jl` | compact hash table of the stored values, with the grid points as keys |
 | `problem.jl` | `MDBMProblem`, `MDBMCore`, conversion of the returned values |
 | `tree.jl` | the tree of the n-cubes: which one was halved along which axes, search for neighbours, records for the children and the jump test |
-| `parallel.jl` | loops on several threads, calls of the user's functions |
+| `parallel.jl` | loops on several threads, insertion into a table by several threads, calls of the user's functions |
 | `stage.jl` | evaluation of a batch of n-cubes, the fits (order 0, 1, 2), constraints, error indicator |
 | `refine.jl` | selection rules, splitting, level grading |
 | `neighbours.jl` | neighbour check |
@@ -28,7 +28,9 @@ contributors.
 
 All numerical work is done on `MDBMCore`, which does not depend on the type of the user's
 functions; it is therefore compiled once per problem size `(N, Nf, Nc)` and value type, and
-precompiled for the common sizes with `Float64`.
+precompiled for the common sizes with `Float64`. The driver `solve!` works with a copy of the problem
+in which the types of the functions are hidden (`erased`), so that it is precompiled as well; only the loop over
+the points of a step (`evaluateall`) is compiled for every new function.
 
 ## Docstrings
 

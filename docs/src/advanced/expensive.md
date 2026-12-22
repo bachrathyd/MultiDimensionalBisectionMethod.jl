@@ -13,20 +13,23 @@ Start Julia with several threads (`julia -t auto`, or `JULIA_NUM_THREADS`). All 
 a step are then evaluated by a threaded loop; nothing has to be changed in the code, but the
 function must be thread-safe (see [Writing the function](@ref)).
 
-Only the calls of your functions run in parallel. The bookkeeping of the method is serial and
-costs 1–2 µs per evaluation, which bounds the speed-up:
+The calls of your functions run in parallel, and since version 1.3.3 most of the bookkeeping of the method
+does too (0.3–0.7 µs per evaluation on one thread). What remains serial bounds the speed-up for cheap functions:
 
 | Cost of one call | Speed-up on 6 cores |
 |---|---|
-| 90 µs | 4.9 |
-| 9 µs | 3.4 |
-| 0.9 µs | 1.3 |
-| 0.02 µs | 1.0 |
+| 0.9 ms | 5.4 |
+| 90 µs | 5.1 |
+| 9 µs | 5.1 |
+| 0.9 µs | 3.3 |
+| no cost | 1.9 |
 
 (Measured on a 6-core Intel i5-10400 for a sphere in three parameters.) For a function that
-costs 0.1 ms or more the speed-up is close to the number of cores on such a machine.
+costs 10 µs or more the speed-up is close to the number of cores on such a machine. Adaptive runs with
+few evaluations per step gain less: 4.4 at 90 µs and 2.7 at 9 µs for a peak refined to `1e-4` with 1025 evaluations.
 
-With many cores the serial part weighs more. On a two-socket machine with 72 threads
+With many cores the serial part weighs more. The following numbers were measured with version 1.3.1, whose
+bookkeeping was slower and serial; they have not been repeated. On a two-socket machine with 72 threads
 (2 × Xeon Gold 6154, 36 cores) the bookkeeping cost 1.5–3 µs per evaluated point at every
 thread count, so the wall time was about `evaluations × (2 µs + cost / threads)`:
 
@@ -160,8 +163,9 @@ length(xs), values[1]
 
 ## When the method does not pay off
 
-The bookkeeping costs about 1–2 µs per evaluated point. Measured against evaluating the same
+The bookkeeping costs about 0.3–0.7 µs per evaluated point. Measured against evaluating the same
 function on the full fine grid, the method was faster in every tested case once the function
-cost more than about **0.1 µs per call on one thread** (about 0.5 µs on 12 threads, because
-the brute-force grid parallelises perfectly). For a function as cheap as a few floating-point
+cost more than about **25 ns per call on one thread** (about 0.1 µs on 12 threads, because
+the brute-force grid parallelises better). The largest value belongs to the coarsest grid, 65 points per
+parameter in three parameters; with 257 points it was 7 ns. For a function as cheap as a few floating-point
 operations in two parameters, a brute-force grid and a contouring routine is the simpler tool.

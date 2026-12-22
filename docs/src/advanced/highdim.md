@@ -82,9 +82,9 @@ tetrahedra or higher simplices; plot the points, or slices.
 
 Each evaluated point is stored once, with an integer key of `8n` bytes and its value; the
 n-cubes and their fitted data come on top. Measured with `Base.summarysize(problem)`, a
-problem holds about 200 B per evaluated point in two parameters and 250–400 B in three to
-six. The process needs about twice that during a run (about 500 B per evaluation: hash-table
-slack, work arrays and garbage of the last step, plus about 30 % at the peak of a step), and
-`reconstruct` about twice the memory of the solve again. 118.6 million evaluations of a
-sphere in three parameters (37.6 million n-cubes) used 55 GB; its reconstruction 112 GB.
+problem holds about 180–230 B per evaluated point in two to six parameters. The process needs up to
+twice that at the peak of a step (work arrays and the old copy of a table that grows), and
+`reconstruct` about twice the memory of the solve again. With version 1.3.1, 118.6 million evaluations of a
+sphere in three parameters (37.6 million n-cubes) used 55 GB and its reconstruction 112 GB; for the
+solution the numbers above give 30–40 GB now (not repeated at this size).
 Check `MDBM.predictstep(problem)` before a large step.

@@ -55,7 +55,7 @@ after `k` steps in any case; set `evaluationlimit` as well, and check
 
 ## It is slower than I expected
 
-- The first call in a session includes compilation (about a second for the precompiled
+- The first call in a session includes compilation (0.1–0.6 s for the precompiled
   cases, several seconds for other number types or many parameters).
 - Look at the summary line of `solve!` (`verbosity = 1`): if the number of evaluations is
   what you expect, the time is spent in your function. Profile the function alone.

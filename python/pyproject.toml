@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mdbm"
+version = "1.4.0"
+description = "Multi-Dimensional Bisection Method: curves, surfaces and regions given by f(x) = 0, c(x) >= 0 (Python interface of MultiDimensionalBisectionMethod.jl)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Daniel Bachrathy" }]
+dependencies = ["juliacall>=0.9.29", "numpy"]
+
+[project.optional-dependencies]
+plot = ["matplotlib"]
+test = ["pytest", "matplotlib"]
+
+[project.urls]
+Documentation = "https://bachrathyd.github.io/MultiDimensionalBisectionMethod.jl"
+Source = "https://github.com/bachrathyd/MultiDimensionalBisectionMethod.jl"
+
+[tool.setuptools]
+packages = ["mdbm"]
+
+[tool.setuptools.package-data]
+mdbm = ["juliapkg.json"]

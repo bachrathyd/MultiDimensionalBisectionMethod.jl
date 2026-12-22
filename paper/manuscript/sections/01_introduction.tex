@@ -55,7 +55,9 @@ Like MDBM it is automatic, needs values only and can miss a closed curve smaller
 It is limited to one equation in two variables, and the size of the triangles follows from the tolerance, not from a local error.
 We ran this code on five functions with the tolerances $10^{-1}$ to $10^{-5}$ (supplement): at equal tolerance it needs at least 1.5 times more evaluations than MDBM, but its points are usually far more accurate than asked; at equal error it needs between 0.5 and 4 times the evaluations of MDBM, so neither is generally cheaper.
 It has no neighbour check, and it lost the tip of one curve at every tolerance.
-\red{Two equations, for example the real and the imaginary part of a characteristic function, and more than two parameters are outside of its scope, and it stops at undefined function values.}
+\red{Two equations, for example the real and the imaginary part of a characteristic function, and more than two parameters are outside of its scope, and it stops at undefined function values.
+For one equation in two variables LEVEL is an available alternative to MDBM in MATLAB.
+Mathematica has tools of the same kind for one equation in two variables (\texttt{ContourPlot} \cite{WolframContourPlot}) and in three (\texttt{ContourPlot3D} \cite{WolframContourPlot3D}): they subdivide an initial grid adaptively, but have no documented tolerance, and several equations are drawn together, not solved together.}
 Min \cite{Min2003} treats any number of equations and variables: the box is halved recursively along every axis, a cube is discarded if a corner value is larger than a Lipschitz constant allows, and the cubes of the finest level are split into simplices, in which the linear interpolant has an unambiguous solution set.
 With a valid constant no cube that contains a part of the solution is lost, a guarantee that MDBM does not give, and the cost is of the order $N^{\npar-\neqn}\log N$ for $N$ cells per axis.
 The constant has to be known, all final cubes have the same size, and there are no error estimate, no tolerance and no constraints; the code published by the author covers single cells in two and three dimensions for one function.
@@ -67,7 +69,7 @@ The multilevel subdivision technique of \cite{Dellnitz2002,Dellnitz2001} for the
 In the terms of adaptive finite-element computations \cite{Babuska1978}, the refinement of Section~\ref{sec:adaptive} uses \rev{a hierarchical error indicator and maximum or fixed-fraction marking \cite{Babuska1984} (the bulk criterion of \cite{Dorfler1996} is not used); quadtree refinement is in current use there as well \cite{LiuJ2026}}.
 What is specific here is that the indicator is a distance in the parameter space and costs no function evaluation.
 
-\rev{The reference of the cost comparisons in this paper is the brute-force evaluation followed by a contour routine, because it is the only common method that, like MDBM, needs no help from the user.}
+\rev{The reference of the cost comparisons in this paper is the brute-force evaluation followed by a contour routine, because it is the \red{most} common method that, like MDBM, needs no help from the user.}
 \red{The supplement compares the requirements of all these families and the order of their evaluations.}
 
 \paragraph{Scope and limits}

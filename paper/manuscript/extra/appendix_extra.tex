@@ -104,6 +104,8 @@ Both address isolated roots.
       & \red{$h^{-\npar}$; $h^{-(\npar-1)}$ if only the cells at the surface are refined or followed \cite{Suffern1990,Bloomenthal1988}} & no; Hermite data in \cite{Ju2002} & no & yes$^{\mathrm{a}}$ & no & yes, on the complete grid & no \\
     \red{Level curves by triangles, LEVEL \cite{Breda2009}}
       & \red{$h_0^{-2}+h^{-1}$ ($\npar=2$ only)} & \red{no} & \red{no} & \red{yes$^{\mathrm{a}}$} & \red{no} & \red{yes} & \red{no} \\
+    \red{Contour functions of Mathematica \cite{WolframContourPlot,WolframContourPlot3D}}
+      & \red{$h_0^{-\npar}$ and adaptive points, order not documented ($\npar=2$, 3 only)} & \red{no} & \red{no} & \red{yes$^{\mathrm{a}}$} & \red{no} & \red{yes} & \red{no} \\
     Predictor--corrector continuation \cite{Doedel1991,Dhooge2003,Engelborghs2002,Dankowicz2013,Veltz2020,Henderson2002}
       & \red{$h^{-(\npar-\neqn)}$, and as many Jacobians} & yes & yes & no & yes & no (smooth, Jacobian) & no \\
     Piecewise-linear continuation \cite{Allgower1985,Allgower1990}
@@ -209,7 +211,7 @@ In the eleven rows where LEVEL needs fewer evaluations at equal error it also be
 The scripts are \texttt{level\_time.m}, \texttt{level\_time.jl} and \texttt{level\_language.jl} in \texttt{paper/benchmarks}.}
 
 \red{\emph{Scope.}
-LEVEL is a program for $\npar=2$ and $\neqn=1$, not a general solver.
+LEVEL is a program for $\npar=2$ and $\neqn=1$, not a general solver; for this case it is an available alternative to MDBM in MATLAB.
 The two equations $\mathrm{Re}\,D=0$, $\mathrm{Im}\,D=0$ of a characteristic function in three unknowns (two parameters and the frequency) cannot be given to it; its authors compute the rightmost characteristic root at every point of the parameter plane instead, which gives one equation in two variables.
 It has no constraints, no regions, no surfaces, and it returns a drawing instead of the points and their connection.
 We also ran both programs on functions outside of the smooth case (tolerance $10^{-3}$, for the fractal sets $10^{-2}$; first grid $10\times10$; \texttt{level\_special.m}, \texttt{level\_special.jl}):
@@ -223,6 +225,15 @@ We also ran both programs on functions outside of the smooth case (tolerance $10
   \item \emph{Little or no advantage of MDBM.} A crossing of two branches and a corner are found by both, by LEVEL with an error up to 0.01 and by MDBM up to 0.0011. A double root (the square of the function) and a closed curve of the radius 0.1 inside one square of the first grid are found by neither. For an indicator function with the values $\pm1$ LEVEL is cheaper (12\,759 evaluations with the error 0.0010 against 49\,738 with 0.0005), because it moves its points along the edges of the triangles.
 \end{itemize}
 The program has the revision date December 2008, and the archive on the page of the authors is unchanged since December 2013.}
+
+\red{\paragraph{Contour functions of Mathematica}
+\texttt{ContourPlot} \cite{WolframContourPlot} draws the curve $f(x,y)=0$ and \texttt{ContourPlot3D} \cite{WolframContourPlot3D} the surface $f(x,y,z)=0$, so they cover $\neqn=1$ with $\npar=2$ and $\npar=3$.
+Both evaluate $f$ on an initial grid (\texttt{PlotPoints}) and subdivide it adaptively at most \texttt{MaxRecursion} times, which is the same idea as in LEVEL and in MDBM.
+The documentation gives neither the shape of the cells nor the criterion of the subdivision, and it lists no tolerance for the position of the contour; the accuracy is controlled by the two numbers above.
+As in MDBM, a part that the samples do not resolve can be missed, and the zero contour of a non-negative function is not found.
+The plotted region can be restricted by an inequality (\texttt{RegionFunction}), and \texttt{ContourPlot} leaves a hole where the function has no real value.
+The equations of a list are drawn on top of each other; their common solution is not computed.
+These functions were not run for this comparison; the statements follow the documentation.}
 
 \paragraph{Dyadic grid with a Lipschitz constant \cite{Min2003}}
 The method of \cite[Section~6]{Min2003} was implemented again for this comparison (\texttt{paper/benchmarks/related\_methods.jl}), because the code published by its author covers single cells in two and three dimensions for one function only.

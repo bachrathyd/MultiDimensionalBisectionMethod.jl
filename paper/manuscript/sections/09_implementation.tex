@@ -3,6 +3,8 @@
 
 The method is implemented in the Julia language \cite{Bezanson2017} as the open-source package \texttt{MultiDimensionalBisectionMethod} (MIT licence), available with the scripts of all examples, benchmarks and figures at \url{https://github.com/bachrathyd/MultiDimensionalBisectionMethod.jl}.
 It is a new implementation for any number of parameters, equations and constraints, and it replaces the legacy code MDBM.jl v0.2.2; a short listing is given in \ref{sec:app_listing}.
+\red{From version 1.4.0 on it can also be used from Python (3.10 or newer) and from MATLAB (R2021b or newer, Windows or Linux) through wrappers: the method runs in Julia, which has to be installed separately only for MATLAB, while the user's functions stay in their own language and receive all new points of a step in one call.
+The installation, examples, the measured overhead and a reduced version in MATLAB alone are described in detail in the last section of the supplement.}
 
 \paragraph{Computational setup}
 \label{sec:impl_setup}

@@ -1,0 +1,64 @@
+program,task,n_cubes,evaluations,calls,ms
+Julia,solve curve uniform 3,248,3183,4,1.11
+Julia,reconstruct curve uniform 3,248,3183,4,0.6
+Julia,solve curve uniform 6,2016,24981,7,6.96
+Julia,reconstruct curve uniform 6,2016,24981,7,5.05
+Julia,solve curve uniform 9,16372,198607,10,77.53
+Julia,reconstruct curve uniform 9,16372,198607,10,45.62
+Julia,solve curve abstol 1e-3,544,6233,5,2.13
+Julia,reconstruct curve abstol 1e-3,544,6233,5,1.27
+Julia,solve curve abstol 1e-5,4076,49507,8,16.38
+Julia,reconstruct curve abstol 1e-5,4076,49507,8,10.18
+Julia,solve surface uniform 4,23288,74523,5,30.96
+Julia,reconstruct surface uniform 4,23288,74523,5,117.15
+Python,solve curve uniform 3 vectorized,248,3183,5,2.57
+Python,reconstruct curve uniform 3,248,3183,,0.51
+Python,solve curve uniform 6 vectorized,2016,24981,8,14.11
+Python,reconstruct curve uniform 6,2016,24981,,3.92
+Python,solve curve uniform 9 vectorized,16372,198607,11,115.85
+Python,reconstruct curve uniform 9,16372,198607,,35.72
+Python,solve curve abstol 1e-3 vectorized,544,6233,6,4.59
+Python,reconstruct curve abstol 1e-3,544,6233,,1.05
+Python,solve curve abstol 1e-5 vectorized,4076,49507,9,34.4
+Python,reconstruct curve abstol 1e-5,4076,49507,,7.93
+Python,solve surface uniform 4 vectorized,23288,74523,6,34.37
+Python,reconstruct surface uniform 4,23288,74523,,79.39
+Python,solve curve uniform 3 pointwise,248,3183,3184,4.13
+Python,solve curve uniform 6 pointwise,2016,24981,24982,29.25
+Python,solve curve uniform 9 pointwise,16372,198607,198608,255.23
+Python,solve curve abstol 1e-3 pointwise,544,6233,6234,8.31
+Python,solve curve abstol 1e-5 pointwise,4076,49507,49508,62.61
+Python,solve surface uniform 4 pointwise,23288,74523,74524,63.05
+MATLAB,solve curve uniform 3 vectorized wrapper,248,3183,,18.85
+MATLAB,reconstruct curve uniform 3 wrapper,248,3183,,2.81
+MATLAB,solve curve uniform 3 vectorized native,248,3183,,6.61
+MATLAB,reconstruct curve uniform 3 native,248,3183,,5.00
+MATLAB,solve curve uniform 3 old,192,2621,,55.37
+MATLAB,solve curve uniform 6 vectorized wrapper,2016,24981,,37.20
+MATLAB,reconstruct curve uniform 6 wrapper,2016,24981,,7.59
+MATLAB,solve curve uniform 6 vectorized native,2016,24981,,25.23
+MATLAB,reconstruct curve uniform 6 native,2016,24981,,13.21
+MATLAB,solve curve uniform 6 old,1528,20387,,332.77
+MATLAB,solve curve uniform 9 vectorized wrapper,16372,198607,,277.75
+MATLAB,reconstruct curve uniform 9 wrapper,16372,198607,,58.41
+MATLAB,solve curve uniform 9 vectorized native,16372,198607,,196.34
+MATLAB,reconstruct curve uniform 9 native,16372,198607,,94.06
+MATLAB,solve curve abstol 1e-3 vectorized wrapper,544,6233,,21.66
+MATLAB,reconstruct curve abstol 1e-3 wrapper,544,6233,,3.88
+MATLAB,solve curve abstol 1e-5 vectorized wrapper,4076,49507,,56.93
+MATLAB,reconstruct curve abstol 1e-5 wrapper,4076,49507,,13.26
+MATLAB,solve surface uniform 4 vectorized wrapper,23288,74523,,55.52
+MATLAB,reconstruct surface uniform 4 wrapper,23288,74523,,184.64
+MATLAB,solve surface uniform 4 vectorized native,23288,74523,,61.20
+MATLAB,reconstruct surface uniform 4 native,23288,74523,,169.02
+MATLAB,solve surface uniform 4 old,19256,63879,,1337.76
+MATLAB,solve curve uniform 3 pointwise wrapper,248,3183,,17.43
+MATLAB,solve curve uniform 3 pointwise native,248,3183,,5.75
+MATLAB,solve curve uniform 6 pointwise wrapper,2016,24981,,38.96
+MATLAB,solve curve uniform 6 pointwise native,2016,24981,,29.17
+MATLAB,solve curve uniform 9 pointwise wrapper,16372,198607,,212.49
+MATLAB,solve curve uniform 9 pointwise native,16372,198607,,216.27
+MATLAB,solve curve abstol 1e-3 pointwise wrapper,544,6233,,21.97
+MATLAB,solve curve abstol 1e-5 pointwise wrapper,4076,49507,,62.47
+MATLAB,solve surface uniform 4 pointwise wrapper,23288,74523,,55.59
+MATLAB,solve surface uniform 4 pointwise native,23288,74523,,62.38

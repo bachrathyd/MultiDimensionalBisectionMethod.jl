@@ -1312,3 +1312,193 @@ The computer is that of Section~9 of the paper, and the times vary between runs,
   \item \emph{Adaptive runs after the last neighbour check.} The n-cubes that the final neighbour check adds have no parent and are refined until they meet the tolerance, which can cost a few evaluations more than needed.
   \item \emph{Baselines.} Brute force, continuation (Appendix~B of the paper), the dyadic grid and LEVEL were compared; interval codes were not run.
 \end{itemize}
+
+%==============================================================================
+\begingroup\color{red}
+\section{Use from Python and MATLAB}
+\label{sec:x_wrappers}
+\extends{Section~9}
+
+From version 1.4.0 on the package can be used from Python and from MATLAB.
+The method itself runs in Julia; the functions of the user stay in their own language.
+This is possible at a low cost because the method evaluates the function in batches: every refinement step and every round of the neighbour check has one list of new points, which is handed over in one piece, and the values come back in one piece.
+For the curve of Table~\ref{tab:x_wrappers} the 24\,981 evaluations of six steps are 8 calls of the vectorized function.
+The names of the functions and of the settings are those of the Julia package without the exclamation mark (\texttt{solve!} is \texttt{solve}), so its documentation applies to the wrappers as well.
+
+A third possibility is a reduced version written in MATLAB alone, for computers on which Julia cannot be installed.
+Table~\ref{tab:x_languages} compares the three.
+
+\begin{table}[!htbp]
+  \centering
+  \color{red}
+  \linespread{1}\footnotesize
+  \caption{Requirements and scope of the interfaces. All three were tested under Windows with Python 3.11 and MATLAB R2021b; the bridge to MATLAB is also offered for Linux.}
+  \label{tab:x_languages}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.21\textwidth}>{\raggedright\arraybackslash}p{0.22\textwidth}>{\raggedright\arraybackslash}p{0.25\textwidth}>{\raggedright\arraybackslash}p{0.22\textwidth}@{}}
+    \toprule
+    & Python & MATLAB & MATLAB without Julia \\
+    \midrule
+    Problem & \texttt{mdbm.MDBMProblem} & \texttt{mdbm.MDBMProblem} & \texttt{mdbm.NativeProblem} \\
+    Language & 3.10 or newer & R2021b or newer, Windows or Linux & R2021b or newer \\
+    Julia & found or downloaded automatically & 1.10 or newer, installed by the user & not needed \\
+    Further requirements & NumPy; Matplotlib for the plots & no toolbox, no C++ compiler & none \\
+    Parameters & any number & any number & one to four \\
+    Halving & uniform, to a tolerance, along the chosen axes & uniform, to a tolerance, along the chosen axes & uniform \\
+    Equations and constraints & yes & yes & at least one equation \\
+    Regions, side data, periodic parameters, test for poles, curved form & yes & yes & no \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Python}
+
+\paragraph{Installation}
+Two commands are enough:
+{\linespread{1}\footnotesize
+\begin{verbatim}
+git clone https://github.com/bachrathyd/MultiDimensionalBisectionMethod.jl
+pip install "./MultiDimensionalBisectionMethod.jl/python[plot]"
+\end{verbatim}
+}
+At the first use the bridge \texttt{juliacall} (\url{https://github.com/JuliaPy/PythonCall.jl}) looks for Julia, downloads it if there is none, and installs the package in an environment of its own; this took about three minutes, once per computer.
+
+\paragraph{Three parameters and two equations}
+The function returns one value per equation.
+The axes are given by their names and the ticks of the first grid:
+{\linespread{1}\footnotesize
+\begin{verbatim}
+import numpy as np
+import mdbm
+
+def f(x, y, z):                             # a sphere cut by a saddle
+    return x**2 + y**2 + z**2 - 1, z - x * y
+
+ticks = np.linspace(-1.5, 1.5, 7)
+box = {"x": ticks, "y": ticks, "z": ticks}
+problem = mdbm.MDBMProblem(f, box)
+mdbm.solve(problem, 4)                      # four halvings of every n-cube
+
+x, y, z = mdbm.getinterpolatedsolution(problem)   # one point per n-cube
+curve = mdbm.reconstruct(problem)           # curve.points, curve.simplices
+mdbm.mdbmplot(curve)
+\end{verbatim}
+}
+The result has 756 n-cubes from 8\,319 evaluations, and the largest residual of the points is $7\cdot10^{-4}$.
+
+\paragraph{Nonuniform halving to a tolerance}
+With \texttt{abstol} only the n-cubes with an estimated error above the tolerance are halved, each along the axes that need it.
+The example is a circle with a sharp peak in $z$.
+The function is vectorized: it receives arrays with all new points of a step.
+{\linespread{1}\footnotesize
+\begin{verbatim}
+def g(x, y, z):
+    peak = np.exp(-((x - 0.6)**2 + (y - 0.8)**2) / 0.02)
+    return x**2 + y**2 - 1, z - peak
+
+problem = mdbm.MDBMProblem(g, box, vectorized=True)
+mdbm.solve(problem, abstol=1e-3)
+
+lower, upper = mdbm.getcubes(problem)
+edge = upper - lower                        # one row per parameter
+print(edge[0].min(), edge[0].max(), edge[2].min())
+\end{verbatim}
+}
+The 616 n-cubes (4\,343 evaluations) have edges between 0.004, at the peak, and 0.063 along $x$, but never below 0.25 along $z$, because the equations are linear in $z$.
+
+\paragraph{What is specific}
+The results are NumPy arrays with one row per parameter, and the indices of the simplices start from~0.
+Symbols are written as strings (\texttt{directions=["x", "z"]}).
+An exception in the user's function ends the solution with that exception, and the problem has to be created again; a point where the function is not defined should return \texttt{nan}.
+The functions are always called from the thread that started the solution, because the interpreter does not allow more in general; an expensive function is evaluated in several processes by giving the \texttt{map} of a process pool to the problem (\texttt{map=pool.map}).
+
+\subsection{MATLAB}
+
+\paragraph{Installation}
+Julia is installed from \url{https://julialang.org/install}, the folder \texttt{matlab} of the repository is added to the path, and \texttt{mdbm.setup} is called once.
+It installs the package and the bridge \texttt{MATFrost.jl} (\url{https://github.com/ASML-Labs/MATFrost.jl}) in an environment of their own, which takes two to three minutes; \texttt{mdbm.test} checks the result.
+The earlier MATLAB version of the method can stay on the path.
+
+\paragraph{Three parameters and two equations}
+The function returns one row per equation:
+{\linespread{1}\footnotesize
+\begin{verbatim}
+f = @(x, y, z) [x^2 + y^2 + z^2 - 1; z - x*y];
+ticks = -1.5:0.5:1.5;
+box = struct(x=ticks, y=ticks, z=ticks);
+problem = mdbm.MDBMProblem(f, box);
+solve(problem, 4);                          % four halvings of every n-cube
+
+[x, y, z] = getinterpolatedsolution(problem);     % one point per n-cube
+curve = reconstruct(problem);               % curve.points, curve.simplices
+mdbmplot(curve)
+\end{verbatim}
+}
+With \texttt{mdbm.NativeProblem} instead of \texttt{mdbm.MDBMProblem} the same lines run without Julia and give the same points up to rounding.
+
+\paragraph{Nonuniform halving to a tolerance}
+The vectorized function receives row vectors and returns one column per point:
+{\linespread{1}\footnotesize
+\begin{verbatim}
+g = @(x, y, z) [x.^2 + y.^2 - 1; ...
+                z - exp(-((x - 0.6).^2 + (y - 0.8).^2)/0.02)];
+problem = mdbm.MDBMProblem(g, box, vectorized=true);
+solve(problem, abstol=1e-3);
+
+[lower, upper] = getcubes(problem);
+edge = upper - lower;                       % one row per parameter
+disp([min(edge(1,:)), max(edge(1,:)), min(edge(3,:))])
+\end{verbatim}
+}
+The results are identical to those of Python.
+
+\paragraph{What is specific}
+MATLAB cannot be called back by the Julia process, which runs separately.
+The control is therefore reversed: the solver stops at every batch and returns the points, MATLAB evaluates them and sends the values, and the solver continues.
+The user does not see this.
+The results have one row per parameter and one column per point, and one row per simplex, as the command \texttt{patch} requires.
+An error in the user's function ends the solution with that error, and the problem has to be created again.
+With \texttt{useparallel=true} the points of a batch are evaluated in a \texttt{parfor} loop, which needs the Parallel Computing Toolbox.
+The Julia process ends with MATLAB; a saved problem cannot be loaded in a later session, only its results.
+
+\paragraph{The version without Julia}
+The reduced version uses the same rules for the fit, the selection, the neighbour check and the reconstruction, written with operations on whole arrays.
+On 17 problems in one to four parameters, with and without constraints, its n-cubes, points, gradients and meshes were compared with those of the Julia package one by one: the numbers of n-cubes, evaluations, points and simplices are equal, and the points differ by less than $10^{-10}$.
+It has no test for jumps and poles, so the residual should be checked if the function may have any.
+
+\subsection{Overhead and extra costs}
+
+Table~\ref{tab:x_wrappers} shows the time of the solution for a function of a few operations, for which the bookkeeping and the exchange are nearly the whole cost.
+The scripts are \texttt{wrappers.*} in the folder of the benchmarks.
+
+\begin{table}[!htbp]
+  \centering
+  \color{red}
+  \linespread{1}\footnotesize
+  \caption{Time of the solution in ms from the three languages: the curve $x^2+y^2+z^2=1$, $z=0.3x$ (first five rows) and the sphere (last row), first grid of $6\times6\times6$ cells on $[-1.5,1.5]^3$. Smallest of several runs, one thread, computer of Section~9 of the paper, Julia 1.12.6 (1.11.9 for Python). ``Points'': the function is called once per point; in the other columns it is vectorized. The earlier MATLAB code (File Exchange 69414) has other rules and 14--18\,\% fewer evaluations; --: not possible or not run.}
+  \label{tab:x_wrappers}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}lrrrrrrr@{}}
+    \toprule
+    Halving & evaluations & Julia & Python & Python, & MATLAB & MATLAB & earlier \\
+            &             &       &        & points  &        & without Julia & MATLAB code \\
+    \midrule
+    3 uniform steps & 3\,183 & 1.1 & 2.6 & 4.1 & 19 & 6.6 & 55 \\
+    6 uniform steps & 24\,981 & 7.0 & 14 & 29 & 37 & 25 & 333 \\
+    9 uniform steps & 198\,607 & 78 & 116 & 255 & 278 & 196 & -- \\
+    tolerance $10^{-3}$ & 6\,233 & 2.1 & 4.6 & 8.3 & 22 & -- & -- \\
+    tolerance $10^{-5}$ & 49\,507 & 16 & 34 & 63 & 57 & -- & -- \\
+    \midrule
+    sphere, 4 uniform steps & 74\,523 & 31 & 34 & 63 & 56 & 61 & 1\,338 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item \emph{Per evaluation.} On the curve Python adds 0.2--0.5\,$\mu$s with a vectorized function and 0.9--1\,$\mu$s with one call per point. MATLAB adds about 15\,ms per solution, because every exchange with the other process takes about 1.6\,ms, and 0.5--0.9\,$\mu$s per evaluation. If the function costs 1\,ms, this is less than 1\,\% of the run time in every row.
+  \item \emph{Per session.} Julia has to start and to load the package: 7\,s in Python and 6\,s in MATLAB. The first solution takes another 10--20\,s if the numbers of parameters, equations and constraints are not among the usual ones that are compiled with the package.
+  \item \emph{Per computer.} The installation takes two to three minutes, most of it for the compilation of the package.
+  \item \emph{Without Julia.} The reduced version starts at once and is as fast as the wrapper for cheap functions, and 8--22 times faster than the earlier MATLAB code. For expensive functions the number of evaluations decides, and there the halving to a tolerance, which only the wrappers have, saves most.
+  \item \emph{Several processes.} With a function of 2\,ms and 3\,183 evaluations six processes were 5.1 times faster than one in Python and 4.7 times in MATLAB, where the start of the pool took 23\,s. The threads of Julia speed up only the bookkeeping.
+\end{itemize}
+\endgroup

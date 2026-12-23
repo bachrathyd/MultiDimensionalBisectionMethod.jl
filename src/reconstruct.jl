@@ -913,16 +913,66 @@ function jointwins!(twin::Vector{Int}, cuts::Dict{Tuple{Int,Int},Int}, u::Vector
     return
 end
 
-"Mean of the gradients (with respect to the grid coordinate) fitted in the n-cubes that use each point."
-function vertexgradients(u, simplices::Vector{NTuple{D1,Int}}, cube::Vector{Int}, core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}) where {N,Nf,Nc,Nfc,NL,FT,D1}
-    G = fill(zero(SMatrix{N,Nfc,FT,NL}), length(u))
-    cnt = zeros(Int, length(u))
+# Lengths along the axes. The parameter is a smooth function of the length along its axis, but not of the grid coordinate if the initial cells
+# are unequal: that one has a kink at every tick, and derivatives taken in two cells must not be averaged in it.
+"Distances of the ticks from the first one along the axis: of vectors, complex numbers, … along the polygon (unit: the first cell), of ticks without a `norm` the cells are counted."
+ticklengths(ax::GridAxis{<:Real}) = [Float64(t) - Float64(first(ax.ticks)) for t in ax.ticks]
+function ticklengths(ax::GridAxis)
+    len = try
+        d = [norm(ax.ticks[k+1] - ax.ticks[k]) for k in 1:ncells(ax)]
+        Float64[x / d[1] for x in d]
+    catch e
+        e isa InterruptException && rethrow()
+        Float64[]
+    end
+    (isempty(len) || !all(x -> isfinite(x) && x > 0, len)) && return collect(0.0:ncells(ax))
+    return cumsum([0.0; len])
+end
+const TickLengths{N} = NTuple{N,Vector{Float64}}
+ticklengths(core::MDBMCore) = map(ticklengths, core.axes)
+@inline function axislength(t::Vector{Float64}, u::Float64)
+    cell = clamp(floor(Int64, u / UNIT), 0, length(t) - 2)
+    @inbounds return t[cell+1] + (u / UNIT - cell) * (t[cell+2] - t[cell+1])
+end
+"The inverse of `axislength`: the grid coordinate at the length `s`."
+@inline function gridcoordinate(t::Vector{Float64}, s::Float64)
+    cell = clamp(searchsortedlast(t, s; rev=last(t) < 0), 1, length(t) - 1)
+    @inbounds return (cell - 1 + (s - t[cell]) / (t[cell+1] - t[cell])) * UNIT
+end
+@inline axislengths(T::TickLengths{N}, u) where {N} = SVector{N,Float64}(ntuple(d -> axislength(T[d], Float64(u[d])), Val(N)))
+@inline gridcoordinates(T::TickLengths{N}, s) where {N} = SVector{N,Float64}(ntuple(d -> gridcoordinate(T[d], s[d]), Val(N)))
+"Grid position `u` after a step `s`, given as lengths along the axes; a coordinate without a step is not changed."
+@inline function movedby(T::TickLengths{N}, u::SVector{N,Float64}, s) where {N}
+    v = gridcoordinates(T, axislengths(T, u) + s)
+    return SVector{N,Float64}(ntuple(d -> s[d] == 0 ? u[d] : v[d], Val(N)))
+end
+"Lengths of the initial cell that contains the n-cube (negative along an axis with decreasing ticks)."
+@inline celllengths(T::TickLengths{N}, nc::NCube{N}) where {N} =
+    SVector{N,Float64}(ntuple(d -> (k = nc.corner[d] >> MAXLEVEL; T[d][k+2] - T[d][k+1]), Val(N)))
+"Mean of `celllengths` over the n-cubes that use each point: the unit in which steps and projections at the point are taken."
+pointlengths(R::Reconstruction, core::MDBMCore) = pointlengths(length(R.grid), R.simplices, R.cube, core, ticklengths(core))
+function pointlengths(np::Int, simplices::Vector{NTuple{D1,Int}}, cube::Vector{Int}, core::MDBMCore{N}, T::TickLengths{N}) where {N,D1}
+    L = fill(zero(SVector{N,Float64}), np)
+    cnt = zeros(Int, np)
+    for (s, ic) in zip(simplices, cube)
+        len = celllengths(T, core.ncubes[ic])
+        for i in s
+            L[i] += len
+            cnt[i] += 1
+        end
+    end
+    return [cnt[i] > 0 ? L[i] / cnt[i] : ones(SVector{N,Float64}) for i in eachindex(L)]
+end
+
+"Mean of the gradients (in units of `L`, see [`pointlengths`](@ref)) fitted in the n-cubes that use each point."
+function vertexgradients(simplices::Vector{NTuple{D1,Int}}, cube::Vector{Int}, core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, T::TickLengths{N}, L::Vector{SVector{N,Float64}}) where {N,Nf,Nc,Nfc,NL,FT,D1}
+    G = fill(zero(SMatrix{N,Nfc,FT,NL}), length(L))
+    cnt = zeros(Int, length(L))
     for (s, ic) in zip(simplices, cube)
         nc = core.ncubes[ic]
-        scale = SVector{N,FT}(ntuple(d -> FT(2) / (UNIT >> nc.level[d]), Val(N)))       # dξ/du
-        g = core.data[ic].g .* scale
+        scale = 2 * UNIT ./ (celllengths(T, nc) .* cubesize(nc))                       # dξ/ds, s: length along the axis
         for i in s
-            G[i] += g
+            G[i] += core.data[ic].g .* FT.(scale .* L[i])
             cnt[i] += 1
         end
     end
@@ -932,14 +982,14 @@ function vertexgradients(u, simplices::Vector{NTuple{D1,Int}}, cube::Vector{Int}
     return G
 end
 
-"Gradients of the equations (columns, in the coordinates of the initial cells) at the points of `R`: the mean of the fitted gradients of the n-cubes that use the point."
+"Gradients of the equations (columns, in units of `pointlengths`) at the points of `R`: the mean of the fitted gradients of the n-cubes that use the point."
 function meancubegradients(R::Reconstruction, core::MDBMCore{N,Nf}) where {N,Nf}
-    G = vertexgradients(R.grid, R.simplices, R.cube, core)
-    return [SMatrix{N,Nf,Float64}(g[:, SVector{Nf,Int}(ntuple(identity, Val(Nf)))]) * UNIT for g in G]
+    G = vertexgradients(R.simplices, R.cube, core, ticklengths(core), pointlengths(R, core))
+    return [SMatrix{N,Nf,Float64}(g[:, SVector{Nf,Int}(ntuple(identity, Val(Nf)))]) for g in G]
 end
 
 """
-Values and gradients (columns, in the coordinates of the initial cells) of the equations at the
+Values and gradients (columns, in units of `pointlengths`) of the equations at the
 positions `grid` of the points of `R`, from stored function values only. In every n-cube that
 uses a point the multilinear interpolant of the corner values is taken at the point itself;
 with `curvature = true` it is completed, along each axis, by the second difference of the
@@ -948,7 +998,8 @@ lacks). The mean over the n-cubes is the result. The fitted gradient of an n-cub
 its centre, this one to the point: with the second differences the gradient is of second
 order and the value of third order in the cell size.
 """
-function pointmodels(grid::Vector{SVector{N,Float64}}, R::Reconstruction, core::MDBMCore{N,Nf}; curvature::Bool=true) where {N,Nf}
+function pointmodels(grid::Vector{SVector{N,Float64}}, R::Reconstruction, core::MDBMCore{N,Nf}; curvature::Bool=true, L=pointlengths(R, core)) where {N,Nf}
+    T = ticklengths(core)
     r = fill(zero(SVector{Nf,Float64}), length(grid))
     A = fill(zero(SMatrix{N,Nf,Float64}), length(grid))
     cnt = zeros(Int, length(grid))
@@ -956,21 +1007,23 @@ function pointmodels(grid::Vector{SVector{N,Float64}}, R::Reconstruction, core::
     for (s, ic) in zip(R.simplices, R.cube), i in s
         (i, ic) in seen && continue
         push!(seen, (i, ic))
-        ri, Ai = cubemodel(core, core.ncubes[ic], grid[i], curvature)
+        ri, Ai = cubemodel(core, T, core.ncubes[ic], grid[i], curvature)
         r[i] += ri
         A[i] += Ai
         cnt[i] += 1
     end
     for i in eachindex(A)
-        cnt[i] > 0 && (r[i] /= cnt[i]; A[i] /= cnt[i])
+        cnt[i] > 0 && (r[i] /= cnt[i]; A[i] = A[i] .* L[i] / cnt[i])
     end
     return r, A
 end
 pointgradients(R::Reconstruction, core::MDBMCore; kwargs...) = pointmodels(R.grid, R, core; kwargs...)[2]
 
-function cubemodel(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, u::SVector{N,Float64}, curvature::Bool) where {N,Nf,Nc,Nfc,NL,FT}
+function cubemodel(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, T::TickLengths{N}, nc::NCube{N}, u::SVector{N,Float64}, curvature::Bool) where {N,Nf,Nc,Nfc,NL,FT}
     size = cubesize(nc)
-    t = SVector{N,Float64}(ntuple(d -> clamp((u[d] - nc.corner[d]) / size[d], -0.5, 1.5), Val(N)))
+    lower = axislengths(T, nc.corner)
+    edge = celllengths(T, nc) .* size / UNIT
+    t = clamp.((axislengths(T, u) - lower) ./ edge, -0.5, 1.5)   # a point outside the n-cube may lie in a cell of another length
     r = zero(SVector{Nf,Float64})
     J = zero(MMatrix{N,Nf,Float64})
     for b in 0:(1<<N)-1
@@ -988,12 +1041,11 @@ function cubemodel(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, u::SVector{N
                 e == d && continue
                 wgt *= ((b >> (e - 1)) & 1) == 1 ? t[e] : 1 - t[e]
             end
-            h = size[d] / UNIT
-            J[d, :] += (upper ? wgt / h : -wgt / h) * v
+            J[d, :] += (upper ? wgt : -wgt) / edge[d] * v
             (curvature && !upper) || continue
             dd = seconddifference(core, key, d, size[d], v)
             r -= wgt * t[d] * (1 - t[d]) / 2 * dd
-            J[d, :] += wgt * (t[d] - 0.5) / h * dd
+            J[d, :] += wgt * (t[d] - 0.5) / edge[d] * dd
         end
     end
     return r, SMatrix{N,Nf,Float64}(J)
@@ -1047,11 +1099,17 @@ function correctedgrid(R::Reconstruction, core::MDBMCore{N,Nf}; iterations::Int=
     grid = copy(R.grid)
     top = ntuple(d -> Float64(Int64(ncells(core.axes[d])) << MAXLEVEL), Val(N))
     limit = fill(Inf, length(grid))
-    for (s, ic) in zip(R.simplices, R.cube), i in s
-        limit[i] = min(limit[i], minimum(cubesize(core.ncubes[ic])) / (2.0 * UNIT))
+    T = ticklengths(core)
+    L = pointlengths(R, core)
+    for (s, ic) in zip(R.simplices, R.cube)
+        nc = core.ncubes[ic]
+        edge = celllengths(T, nc) .* cubesize(nc) / UNIT
+        for i in s
+            limit[i] = min(limit[i], minimum(edge ./ L[i]) / 2)
+        end
     end
     for _ in 1:iterations
-        r, A = pointmodels(grid, R, core)
+        r, A = pointmodels(grid, R, core; L)
         for i in eachindex(grid)
             (R.facedim[i] < 0 || R.twin[i] != i || !isfinite(limit[i])) && continue
             free = SVector{N,Float64}(ntuple(d -> (R.grid[i][d] == 0 || R.grid[i][d] == top[d]) ? 0.0 : 1.0, Val(N)))
@@ -1060,7 +1118,7 @@ function correctedgrid(R::Reconstruction, core::MDBMCore{N,Nf}; iterations::Int=
             abs(det(M)) > 1e-300 || continue
             δ = -(As * (M \ r[i]))
             maximum(abs, δ) <= limit[i] || continue
-            grid[i] += δ * UNIT
+            grid[i] = movedby(T, grid[i], δ .* L[i])
         end
     end
     for i in eachindex(grid)                                       # the two sides of a periodic seam move together
@@ -1080,7 +1138,9 @@ function snapconstraints!(u::Vector{SVector{N,Float64}}, simplices::Vector{NTupl
     core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, B::ReconstructionBuilder) where {N,Nf,Nc,Nfc,NL,FT,D1}
     cv = [constraintat(B, core, B.vface[i], u[i]) for i in eachindex(u)]
     feasible0 = [all(>=(0), c) for c in cv]
-    G = vertexgradients(u, simplices, cube, core)
+    T = ticklengths(core)
+    L = pointlengths(length(u), simplices, cube, core, T)
+    G = vertexgradients(simplices, cube, core, T, L)
     for i in eachindex(u)
         feasible0[i] && continue
         c = cv[i]
@@ -1094,7 +1154,7 @@ function snapconstraints!(u::Vector{SVector{N,Float64}}, simplices::Vector{NTupl
                 ok, δ, _, _, _ = minnormpoint(G[i], rhs, mask)
                 ok || break
             end
-            u[i] += δ
+            u[i] = movedby(T, u[i], δ .* L[i])
             c += SVector{Nc,FT}(ntuple(l -> dot(G[i][:, Nf+l], δ), Val(Nc)))
         end
     end
@@ -1117,8 +1177,8 @@ The gradients at the vertices come from the stored values of the n-cubes around 
 same local model, which contains the second differences of the stored values: the points of a
 reconstruction are roots of linear interpolants, with an error of second order in the cell
 size that changes from point to point, and a smooth surface through such points is wavy. After
-the correction the error is of third order. `correct = false` keeps the vertices.
-At a kink of the solution, or of an axis whose ticks are vectors, the rounding is wrong; `subdivisions = 1` avoids it. Regions (no equation) and sets of dimension
+the correction the error is of third order, also with unequal ticks. `correct = false` keeps the vertices.
+At a kink of the solution, or at a corner of an axis whose ticks are vectors, the rounding is wrong; `subdivisions = 1` avoids it. Regions (no equation) and sets of dimension
 above 2 are returned unchanged.
 # Examples
 ```julia
@@ -1145,16 +1205,18 @@ function smooth(R::Reconstruction{D1,PT,GT}, core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}; 
     subdivisions == 1 && return R
     return smoothpatches(R, core, pointgradients(R, core), Int(subdivisions))
 end
-"`smooth` with given gradients `A[i]` (columns, any scaling, in the coordinates of the initial cells) at the points of `R`."
+"`smooth` with given gradients `A[i]` (columns, any scaling of a column, in units of `pointlengths`) at the points of `R`."
 function smoothpatches(R::Reconstruction{D1}, core::MDBMCore{N,Nf}, Agrad::Vector{<:SMatrix{N,Nf}}, n::Int) where {D1,N,Nf}
-    w = [x / UNIT for x in R.grid]                                 # coordinates in units of the initial cells
+    T = ticklengths(core)
+    w = [axislengths(T, x) for x in R.grid]
+    L = pointlengths(R, core)
     # projector onto the tangent space of the fitted solution set at every point
     P = map(Agrad) do A
         M = A' * A
         abs(det(M)) > 1e-300 ? SMatrix{N,N,Float64}(I) - A * (M \ A') : SMatrix{N,N,Float64}(I)
     end
     # control point next to vertex a on the edge a-b: a third of the chord, projected onto the tangent space at a
-    control(a, b) = w[a] + P[a] * (w[b] - w[a]) / 3
+    control(a, b) = w[a] + L[a] .* (P[a] * ((w[b] - w[a]) ./ L[a])) / 3
     newgrid = copy(R.grid)
     edgepoints = Dict{Tuple{Int,Int,Int},Int}()                    # (a, b, k): point at k/n from a towards b, a < b
     function edgepoint(a, b, k)
@@ -1164,7 +1226,7 @@ function smoothpatches(R::Reconstruction{D1}, core::MDBMCore{N,Nf}, Agrad::Vecto
         return get!(edgepoints, (a, b, k)) do
             t = k / n
             x = (1 - t)^3 * w[a] + 3 * (1 - t)^2 * t * control(a, b) + 3 * (1 - t) * t^2 * control(b, a) + t^3 * w[b]
-            push!(newgrid, x * UNIT)
+            push!(newgrid, gridcoordinates(T, x))
             length(newgrid)
         end
     end
@@ -1194,7 +1256,7 @@ function smoothpatches(R::Reconstruction{D1}, core::MDBMCore{N,Nf}, Agrad::Vecto
                     sa, sb, sc = k / n, i / n, j / n
                     x = sa^3 * w[a] + sb^3 * w[b] + sc^3 * w[c] + 3 * sa^2 * sb * b210 + 3 * sa * sb^2 * b120 + 3 * sa^2 * sc * b201 +
                         3 * sa * sc^2 * b102 + 3 * sb^2 * sc * b021 + 3 * sb * sc^2 * b012 + 6 * sa * sb * sc * b111
-                    push!(newgrid, x * UNIT)
+                    push!(newgrid, gridcoordinates(T, x))
                     length(newgrid)
                 end
             end

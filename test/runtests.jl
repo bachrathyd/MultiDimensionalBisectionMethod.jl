@@ -1020,6 +1020,45 @@ end
     @test MDBM.smooth(Rr, mr) === Rr                                      # a region is returned unchanged
 end
 
+struct TickWithoutNorm
+    x::Float64
+end
+Base.:+(a::TickWithoutNorm, b::TickWithoutNorm) = TickWithoutNorm(a.x + b.x)
+Base.:-(a::TickWithoutNorm, b::TickWithoutNorm) = TickWithoutNorm(a.x - b.x)
+Base.:*(c::Real, a::TickWithoutNorm) = TickWithoutNorm(c * a.x)
+@testset "unequal ticks: smooth, points moved onto a constraint" begin
+    ticks = [-1.5, -0.8, -0.6, 0.1, 0.7, 1.5]
+    dist(p) = abs(norm(p) - 1)
+    for ax in (ticks, reverse(ticks), Float32.(ticks))
+        a = MDBM.GridAxis(ax)
+        us = [0.0, 0.3, 1.0, 2.0, 2.7, 5.0] .* MDBM.UNIT                  # the ends, ticks, inside of cells
+        t = MDBM.ticklengths(a)
+        @test all(u -> isapprox(MDBM.gridcoordinate(t, MDBM.axislength(t, u)), u; atol=1e-9 * MDBM.UNIT), us)
+        @test all(u -> abs(MDBM.axisvalue(a, u) - first(a.ticks) - MDBM.axislength(t, u)) < 1e-6, us)
+        m = solve!(MDBMProblem((x, y) -> x^2 + y^2 - 1, (ax, ticks)), 4; verbosity=0)
+        R = reconstruct(m)
+        # exact for a quadratic function; up to v1.4.1 the points at the ticks were 9e-5, the pieces 1e-3 away
+        @test maximum(dist, MDBM.smooth(R, m; subdivisions=1).points) < 1e-6
+        @test maximum(dist, MDBM.smooth(R, m).points) < 1e-5
+        @test maximum(dist, MDBM.smooth(R, m; correct=false).points) < 1.01 * maximum(dist, R.points)
+    end
+    # ticks that are no real numbers: lengths along the polygon, or cells
+    @test MDBM.ticklengths(MDBM.GridAxis([[0.0, 0.0], [3.0, 4.0], [3.0, 6.0]])) ≈ [0, 1, 1.4]
+    @test MDBM.ticklengths(MDBM.GridAxis([0.0im, 2.0im, 1.0 + 2.0im])) ≈ [0, 1, 1.5]
+    @test MDBM.ticklengths(MDBM.GridAxis([TickWithoutNorm(0.0), TickWithoutNorm(1.0), TickWithoutNorm(5.0)])) == [0, 1, 2]
+    v = solve!(MDBMProblem((p, y) -> p[1]^2 + y^2 - 1, ([[a, 2a] for a in ticks], ticks)), 4; verbosity=0)
+    @test maximum(p -> dist((p[1][1], p[2])), MDBM.smooth(reconstruct(v), v).points) < 1e-4
+    u = solve!(MDBMProblem((p, y) -> p.x^2 + y^2 - 1, (TickWithoutNorm.(ticks), ticks)), 2; verbosity=0)
+    @test maximum(p -> dist((p[1].x, p[2])), MDBM.smooth(reconstruct(u), u; subdivisions=1).points) < 2e-2
+    c(x, y, z) = z - 0.2x - 0.13
+    m = solve!(MDBMProblem((x, y, z) -> x^2 + y^2 + z^2 - 1, (ticks, ticks, ticks); constraint=c), 3; verbosity=0)
+    R = reconstruct(m; constraints=:snap)
+    used = unique(i for s in R.simplices for i in s)
+    @test minimum(i -> c(R.points[i]...), used) > -1e-12                   # up to v1.4.1: -5e-3
+    S = MDBM.smooth(R, m; subdivisions=2)
+    @test maximum(dist, S.points) < 1e-3
+end
+
 @testset "functions written without care for types" begin
     ax = [-2.0:0.5:2.0, -2.0:0.5:2.0]
     ref = solve!(MDBMProblem((x, y) -> x^2 + y^2 - 1.69, ax), 5; verbosity=0)

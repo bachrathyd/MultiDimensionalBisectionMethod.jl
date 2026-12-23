@@ -66,7 +66,8 @@ evaluating the function:
    along an edge, with an error of second order that varies from vertex to vertex. The values
    stored one cube size further out give the second difference along the edge, and with it the
    missing quadratic term; the vertices are moved onto the zero set of this completed model.
-   Their error becomes third order.
+   Their error becomes third order, also if the ticks are not equidistant. An axis whose ticks
+   are vectors may have a corner at every tick; no difference is taken across it.
 2. **Curved pieces.** Every segment or triangle is replaced by a cubic Bézier curve or
    triangle through its vertices, tangent there to the solution set, and subdivided.
 

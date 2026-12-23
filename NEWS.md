@@ -1,3 +1,18 @@
+# MultiDimensionalBisectionMethod.jl v1.4.2
+
+Accurate `smooth` and `constraints = :snap` for ticks that are not equidistant. With equidistant ticks nothing changes, and the n-cubes, their
+points and the number of evaluations are the same as before in every case.
+
+## Fixed
+
+- `smooth` with unequal initial cells: gradients of cells of different length were averaged in units of the cells. The corrected points at the
+  ticks had an error of second instead of third order, and the curved pieces next to them were less accurate than the points they connect. Unit
+  circle with five unequal cells per axis, four halvings: points 9e-5 → 2e-12, curved pieces 1e-3 → 2e-6 (without correction 2e-3).
+- The same for the points moved onto a constraint by `reconstruct(p; constraints = :snap)`: they missed it at the ticks by an error of first order.
+- Both hold for ticks that are vectors as well, with the length along the polygon; curved pieces at a corner of the polygon stay wrong.
+
+`smooth` takes up to 20 % more time.
+
 # MultiDimensionalBisectionMethod.jl v1.4.1
 
 Curves and surfaces of two equations without gaps, `smooth` for axes with vectors; the n-cubes, their points and the number of evaluations are

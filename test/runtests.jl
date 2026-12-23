@@ -777,6 +777,33 @@ end
     end
 end
 
+@testset "two equations: no gaps between n-cubes of different size" begin
+    # facets with one simplex inside the range, facets with more than two
+    function defects(R, axes)
+        count_ = Dict{Vector{Int},Int}()
+        for s in R.simplices, k in eachindex(s)
+            facet = sort([R.twin[s[j]] for j in eachindex(s) if j != k])
+            count_[facet] = get(count_, facet, 0) + 1
+        end
+        onborder(p, d) = minimum(abs, (p[d] - first(axes[d]), p[d] - last(axes[d]))) < 1e-9
+        inside(facet) = !any(d -> all(i -> onborder(R.points[i], d), facet), eachindex(axes))
+        return count(kv -> kv[2] == 1 && inside(kv[1]), count_), count(>(2), values(count_))
+    end
+    mesh(f, axes, tol) = defects(reconstruct(solve!(MDBMProblem(f, axes); abstol=tol, verbosity=0, warnings=false)), axes)
+    # D-curves of x'' + 0.1 x' + δ x = b x(t - 2π): v1.4.0 had gaps on two of these grids
+    dcurves(δ, b, ω) = (δ - ω^2 - b * cos(2π * ω), 0.1ω + b * sin(2π * ω))
+    for (s, tol) in ((0.296, 1e-2), (0.222, 1e-3), (0.0, 1e-2))
+        @test mesh(dcurves, ((-1.0+s):0.5:(5.0+s), (-1.5+s):0.5:(1.5+s), (0.0625+0.3s):0.125:(2.5625+0.3s)), tol) == (0, 0)
+    end
+    # surfaces with n-cubes of several sizes in four parameters
+    bump(x, z, a, b, c) = a * exp(-c * ((x - b)^2 + (z - 0.2)^2))
+    onebump(x, y, z, w) = (y - bump(x, z, 0.6, 0.1, 8) + 0.13, w - 0.3x * z + 0.07)
+    twobumps(x, y, z, w) = (y - bump(x, z, 0.6, 0.1, 8) + 0.13, w - 0.5exp(-10((x + 0.3)^2 + z^2)) + 0.21)
+    for f in (onebump, twobumps)
+        @test mesh(f, ntuple(_ -> -1.5:0.5:1.5, 4), 1e-1) == (0, 0)
+    end
+end
+
 @testset "plot data and Plots.jl recipes" begin
     using MultiDimensionalBisectionMethod: linecoordinates, cubeoutlines, EvaluatedPoints, CubeOutlines
     import RecipesBase

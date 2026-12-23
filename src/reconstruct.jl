@@ -34,6 +34,7 @@ mutable struct ReconstructionBuilder{N,D1,Nf,Nc,FT}
     mixed::Bool                               # the current n-cube has a finer neighbour: its faces may be divided
     vface::Vector{Face{N}}                    # face on which a vertex lies
     cache::GridTable{Face{N},Int32}                  # face -> vertex index (0: no point)
+    edges::GridTable{Face{N},Bool}            # is a leaf at this edge finer along it? (see `edgedivided!`)
     u::Vector{SVector{N,Float64}}             # vertices in grid coordinates
     vdim::Vector{Int8}                        # dimension of the face a vertex belongs to
     simplices::Vector{NTuple{D1,Int}}
@@ -190,7 +191,7 @@ end
 Point of a face of the lowest dimension (`Nf` free axes, `Nf` equations): the root, inside the
 face, of the multilinear interpolant of the corner values of all equations, found by Newton's
 iteration from the root of the linear fit. For `Nf = 1` the interpolant is linear and the root
-is taken directly; it exists if the two end values have different signs.
+is taken directly; it exists if the two end values have different signs. For `Nf = 2 < N` see `squareroot`.
 
 The interpolant is continuous across neighbouring faces, so a root cannot be lost between two
 faces as it can with independent linear fits. An exact zero at a node counts as positive
@@ -205,6 +206,13 @@ function leafpoint(B::ReconstructionBuilder{N,D1,Nf,Nc,FT}, core::MDBMCore{N}, F
         (a < 0) == (b < 0) && return false, zero(SVector{N,FT})
         return true, setindex(zero(SVector{N,FT}), clamp(2 * a / (a - b) - 1, -one(FT), one(FT)), d)
     end
+    if Nf == 2 && N > 2                                  # for isolated points no neighbour has to agree
+        d = trailing_zeros(F.free) + 1
+        e = trailing_zeros(F.free & (F.free - UInt16(1))) + 1
+        v(b) = SVector{2,FT}(nodevalue(B, core, F, b, own))
+        ok, s, t = squareroot(v(0), v(1 << (d - 1)), v(1 << (e - 1)), v((1 << (d - 1)) | (1 << (e - 1))))
+        return ok, setindex(setindex(zero(SVector{N,FT}), 2s - 1, d), 2t - 1, e)
+    end
     ok, ξ = facefit(B, core, F, own)
     ok || return false, ξ
     all1 = SVector{Nf,Bool}(ntuple(_ -> true, Val(Nf)))
@@ -217,6 +225,37 @@ function leafpoint(B::ReconstructionBuilder{N,D1,Nf,Nc,FT}, core::MDBMCore{N}, F
         maximum(abs, step) < 1e-13 && break
     end
     return all(x -> abs(x) <= 1 + 1e-13, ξ), ξ
+end
+
+@inline crossproduct(a, b) = a[1] * b[2] - a[2] * b[1]
+"""
+Do two bilinear functions with the values `a`, `b`, `c`, `d` at the corners (0, 0), (1, 0), (0, 1), (1, 1) of a square have a root that a change of
+the values cannot remove? Then the root is returned too. The number of turns of the values around the border decides. It depends on the values along the
+edges only, which the faces of an n-cube share, so a curve that enters an n-cube also leaves it. Two roots that cancel each other are ignored.
+"""
+function squareroot(a::SVector{2,FT}, b::SVector{2,FT}, c::SVector{2,FT}, d::SVector{2,FT}) where {FT}
+    turns = 0
+    for (p, q) in ((a, b), (b, d), (d, c), (c, a))
+        (p[2] < 0) == (q[2] < 0) && continue
+        x = crossproduct(p, q)
+        turns += p[2] < 0 ? Int(x > 0) : -Int(x < 0)
+    end
+    turns == 0 && return false, zero(FT), zero(FT)
+    u, v, w = b - a, c - a, a - b - c + d                  # f = a + u s + v t + w s t
+    A, B, C = crossproduct(u, w), crossproduct(a, w) + crossproduct(u, v), crossproduct(a, v)
+    disc = sqrt(max(B * B - 4 * A * C, zero(FT)))
+    q = -(B + (B < 0 ? -disc : disc)) / 2
+    best, sbest, tbest = FT(Inf), FT(0.5), FT(0.5)
+    for s in (q / A, C / q)
+        isfinite(s) || continue
+        g, h = a + s * u, v + s * w
+        t = -dot(g, h) / dot(h, h)
+        isfinite(t) || continue
+        out = max(-s, s - 1, -t, t - 1, zero(FT))          # the one inside, and with the right orientation if both are
+        crossproduct(u + t * w, h) * turns > 0 || (out += one(FT))
+        out < best && ((best, sbest, tbest) = (out, s, t))
+    end
+    return true, clamp(sbest, zero(FT), one(FT)), clamp(tbest, zero(FT), one(FT))
 end
 
 function newvertex!(B::ReconstructionBuilder{N}, F::Face{N}, ξ) where {N}
@@ -234,9 +273,9 @@ end
 The part of the face `F` that contains its unit cell with the lower corner `x` and that no leaf of the
 split tree around `F` divides. Along every free axis it has the finest level of the leaves that
 touch the cell. The leaves fill the grid, so every n-cube that shares the cell finds the same part.
-The search starts at the node `n` of the n-cube `nc` near the face.
+The search starts at the n-cube in work, which is near the face.
 """
-function facepart(core::MDBMCore{N}, F::Face{N}, x::NTuple{N,Int64}, n::Int, nc::NCube{N}) where {N}
+function facepart(B::ReconstructionBuilder{N}, core::MDBMCore{N,Nf}, F::Face{N}, x::NTuple{N,Int64}) where {N,Nf}
     lev = ntuple(_ -> Int8(0), Val(N))
     span = ntuple(d -> Int64(ncells(core.axes[d])) << MAXLEVEL, Val(N))
     periodic = ntuple(d -> core.axes[d].periodic, Val(N))
@@ -244,9 +283,40 @@ function facepart(core::MDBMCore{N}, F::Face{N}, x::NTuple{N,Int64}, n::Int, nc:
     for b in 0:(1<<N)-1                                  # the cells on both sides along the fixed axes
         b & fixed == b || continue
         y = cellbeside(F, x, b, span, periodic)
-        all(ntuple(d -> 0 <= y[d] < span[d], Val(N))) && (lev = finerlevel(F, lev, leafat(core.tree, y, n, nc)[2].level))
+        all(ntuple(d -> 0 <= y[d] < span[d], Val(N))) && (lev = finerlevel(F, lev, leafat(core.tree, y, B.node, B.nc)[2].level))
     end
-    return facepart(F, x, lev)
+    P = facepart(F, x, lev)
+    (Nf == 2 && facedim(F) == 2 && N > 2) || return P
+    # A leaf that touches only an edge of this part and is finer along the edge gives a value in the middle of the edge. The other faces at
+    # the edge see it, so this one is divided there as well. Without that the number of points on the border of an n-cube may be odd.
+    while true
+        lev = P.level
+        for d in 1:N
+            isfree(F, d) && (edgedivided!(B, core, edgeof(P, d, false)) || edgedivided!(B, core, edgeof(P, d, true))) &&
+                (lev = Base.setindex(lev, Int8(lev[d] + 1), d))
+        end
+        lev == P.level && return P
+        P = facepart(F, x, lev)
+    end
+end
+"The lower or the upper edge along the axis `d` of the two-dimensional face `P`."
+@inline edgeof(P::Face{N}, d::Int, upper::Bool) where {N} = facet(P, trailing_zeros(P.free & ~(UInt16(1) << (d - 1))) + 1, upper)
+"Is a leaf that touches the edge `E` finer than `E` along it? Every edge belongs to several faces, so the answer is stored."
+function edgedivided!(B::ReconstructionBuilder{N}, core::MDBMCore{N}, E::Face{N}) where {N}
+    stored = get(B.edges, E, nothing)
+    stored === nothing || return stored
+    span = ntuple(d -> Int64(ncells(core.axes[d])) << MAXLEVEL, Val(N))
+    periodic = ntuple(d -> core.axes[d].periodic, Val(N))
+    d = trailing_zeros(E.free) + 1
+    divided = false
+    for b in 0:(1<<N)-1
+        (b >> (d - 1)) & 1 == 0 || continue
+        y = cellbeside(E, E.corner, b, span, periodic)
+        all(ntuple(k -> 0 <= y[k] < span[k], Val(N))) || continue
+        leafat(core.tree, y, B.node, B.nc)[2].level[d] > E.level[d] && (divided = true; break)
+    end
+    B.edges[E] = divided
+    return divided
 end
 
 # separate functions: a closure over a variable that changes in the loop above would make it type-unstable
@@ -280,19 +350,46 @@ function faceparts!(parts::Vector{Face{N}}, B::ReconstructionBuilder{N}, core::M
     foreach(c -> ensurechild!(B, core, F, c), parts)
     return parts
 end
-function faceparts!(parts::Vector{Face{N}}, B::ReconstructionBuilder{N}, core::MDBMCore{N}, F::Face{N}, R::Face{N}) where {N}
-    c = facepart(core, F, R.corner, B.node, B.nc)
+function faceparts!(parts::Vector{Face{N}}, B::ReconstructionBuilder{N}, core::MDBMCore{N,Nf}, F::Face{N}, R::Face{N}) where {N,Nf}
+    c = facepart(B, core, F, R.corner)
     if all(d -> c.level[d] <= R.level[d], 1:N)
         c in parts || push!(parts, c)                    # a part may be larger than R along one axis
         return parts
     end
-    lev = ntuple(d -> Int8(R.level[d] + (c.level[d] > R.level[d])), Val(N))
+    lev = dividedlevels(B, core, R, c)
     for b in 0:(1<<N)-1
         all(d -> (b >> (d - 1)) & 1 == 0 || lev[d] > R.level[d], 1:N) || continue
         cor = ntuple(d -> R.corner[d] + ((b >> (d - 1)) & 1 == 1 ? UNIT >> lev[d] : Int64(0)), Val(N))
-        faceparts!(parts, B, core, F, Face{N}(cor, lev, F.free))
+        part = Face{N}(cor, lev, F.free)
+        # half by half: a value that nobody has evaluated is linear between its neighbours on the edge
+        Nf == 2 && facedim(F) == 2 && ensurechild!(B, core, R, part)
+        faceparts!(parts, B, core, F, part)
     end
     return parts
+end
+
+"The levels after the next division of the part `R`, where the n-cubes around it have the levels of `c`."
+function dividedlevels(B::ReconstructionBuilder{N}, core::MDBMCore{N,Nf}, R::Face{N}, c::Face{N}) where {N,Nf}
+    lev = ntuple(d -> Int8(R.level[d] + (c.level[d] > R.level[d])), Val(N))
+    (Nf == 2 && facedim(R) == 2 && sum(lev) - sum(R.level) == 2) || return lev
+    # one axis at a time, first the one whose dividing line ends in known values: the smaller n-cubes there see this line as an edge
+    e = 0
+    most = -1
+    for d in 1:N
+        lev[d] > R.level[d] || continue
+        n = knownmiddles(B, core, R, d)
+        n > most && ((e, most) = (d, n))
+    end
+    return Base.setindex(R.level, lev[e], e)
+end
+
+"How many corners in the middle of the edges of `R` along the axis `d` have values?"
+function knownmiddles(B::ReconstructionBuilder{N}, core::MDBMCore{N}, R::Face{N}, d::Int) where {N}
+    count(0:(1<<N)-1) do b
+        b & (~Int(R.free) | (1 << (d - 1))) == 0 || return false
+        k = facecorner(R, b)
+        hasf(B, core, Base.setindex(k, k[d] + (UNIT >> (R.level[d] + 1)), d))
+    end
 end
 
 "The vertex of the face (0: no point), `WHOLE` or `DIVIDED`, and the place of the face in the cache (0: it has none)."
@@ -302,7 +399,7 @@ function facestate!(B::ReconstructionBuilder{N}, core::MDBMCore{N}, F::Face{N}, 
     if facedim(F) < N                                    # the n-cube itself is not shared
         p = position!(B.cache, F, Int32(WHOLE))
         s = Int(B.cache.vals[p])                         # with a point of its own it was not divided
-        if s == WHOLE && B.mixed && F.free != 0 && facepart(core, F, F.corner, B.node, B.nc) != F
+        if s == WHOLE && B.mixed && F.free != 0 && facepart(B, core, F, F.corner) != F
             s = DIVIDED
             code > 0 && faceparts!(B.parts[code], B, core, F)
         end
@@ -536,7 +633,7 @@ function _reconstruct(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, ::Val{D1}, constraints:
         end
     end
     mixed = any(nc -> nc.level != core.ncubes[1].level, core.ncubes)
-    B = ReconstructionBuilder{N,D1,Nf,Nc,FT}(tiny, false, Face{N}[], GridTable{Face{N},Int32}(), SVector{N,Float64}[], Int8[],
+    B = ReconstructionBuilder{N,D1,Nf,Nc,FT}(tiny, false, Face{N}[], GridTable{Face{N},Int32}(), GridTable{Face{N},Bool}(), SVector{N,Float64}[], Int8[],
         NTuple{D1,Int}[], Int[], Dict{PointKey{N},SVector{Nf,FT}}(), Dict{PointKey{N},SVector{Nc,FT}}(),
         NCube{N}(ntuple(_ -> Int64(0), Val(N)), ntuple(_ -> Int8(0), Val(N))), 0, Vector{SVector{Nf,FT}}(undef, 1 << N),
         fill(UNKNOWN, cubecode(Val(N))), zeros(Int, cubecode(Val(N))), [Face{N}[] for _ in 1:cubecode(Val(N))])

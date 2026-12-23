@@ -82,9 +82,10 @@ The points of the n-cubes are not connected directly. Instead, inside each n-cub
 solution of the multilinear interpolant is located on the edges (or faces) of the n-cube, and
 these points are joined into segments, triangles or higher simplices. A point on a shared face
 is computed once and used by both neighbours, so the pieces of neighbouring n-cubes fit — also between
-n-cubes of different size and shape. Two kinds of small gaps are possible: an n-cube whose corner is only just cut
-by a surface may be rejected by the linear fit, and for two or more equations a face carries only one point of the
-solution. [The surface has small holes](@ref) shows how to find and close them.
+n-cubes of different size and shape. For two equations the values along the border of a face decide whether it carries a
+point. The faces share these values, so a curve that enters an n-cube also leaves it; two points on one face that cancel each other are left out.
+Small gaps are still possible where an n-cube whose corner is only just cut is rejected by the linear fit, and for three or more equations
+because a face carries only one point of the solution. [The surface has small holes](@ref) shows how to find and close them.
 
 ## Storage
 

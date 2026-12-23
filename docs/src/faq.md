@@ -34,8 +34,9 @@ triangle is missing. Of 100 random surfaces (`abstol = 1e-2`, mesh 0.2) 31 had s
 3D print. `ncubetolerance = 1` accepts more n-cubes: 1 of the 100 surfaces still had a hole, for 21 % more evaluations. For curves
 in the plane (60 random ones) no gap was found.
 
-With two equations in three parameters about 6–8 % of random curves had a gap, because a face carries only one point.
-One more uniform step, `solve!(p, 1)`, closed most of them, and so does another initial grid.
+Curves of two equations in three parameters have a gap where such an n-cube is missing on a coarse grid. Of 200 random curves
+(initial grid 0.5) 45 had a gap at `abstol = 1e-1`, one at `1e-2` and none at `1e-3`. A smaller tolerance or
+`ncubetolerance = 1` (6 of the 200 at `1e-1`, for 38 % more evaluations) closes them.
 
 ## There are scattered n-cubes that do not belong to the solution
 

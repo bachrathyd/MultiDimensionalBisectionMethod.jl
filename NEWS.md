@@ -1,6 +1,7 @@
 # MultiDimensionalBisectionMethod.jl v1.4.1
 
-Curves and surfaces of two equations without gaps; the n-cubes, their points and the number of evaluations are the same as in v1.4.0.
+Curves and surfaces of two equations without gaps, `smooth` for axes with vectors; the n-cubes, their points and the number of evaluations are
+the same as in v1.4.0.
 
 ## Fixed
 
@@ -8,6 +9,8 @@ Curves and surfaces of two equations without gaps; the n-cubes, their points and
   different size. Of 200 random curves in three parameters (initial grid 0.5) 39 had a gap at `abstol = 1e-2` and 21 at `1e-3`, now 1 and 0. The rest,
   mainly at coarse tolerances, comes from n-cubes that the linear fit rejects; a smaller tolerance or `ncubetolerance = 1` closes most of them.
   The mesh may change where n-cubes of different size meet. It takes about 10 % more time in three parameters and up to twice the time in four.
+- `smooth` stopped with an error if the ticks of an axis are vectors or another type that is not a real number. The points are now corrected as
+  for a real parameter; as such an axis may have a corner at every tick, only values of the same initial cell are compared.
 
 # MultiDimensionalBisectionMethod.jl v1.4.0
 

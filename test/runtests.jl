@@ -351,6 +351,18 @@ end
     v, r = getinterpolatedsolution(m)
     @test !isempty(v) && eltype(v) == Vector{Float64}
     @test maximum(abs.(norm.(v) .- r)) < 1e-2
+    # smooth: an error in v1.4.0. The corners of the axis must not spoil the correction of the points
+    worst(R, exact) = maximum(p -> abs(exact(p[1]) - p[2]), R.points)
+    R = reconstruct(m)
+    @test worst(MDBM.smooth(R, m; subdivisions=1), norm) <= worst(R, norm)
+    height(v) = sqrt(exp(v[1]) + v[2]^2)
+    ticks = (-1.0, -0.7, 0.1, 0.35, 1.0)
+    line = solve!(MDBMProblem((v, r) -> height(v)^2 - r^2, ([[a, 0.5a] for a in ticks], 0.1:0.3:2.2)), 4; verbosity=0)
+    scalar = solve!(MDBMProblem((a, r) -> height((a, 0.5a))^2 - r^2, (collect(ticks), 0.1:0.3:2.2)), 4; verbosity=0)
+    Rl = reconstruct(line)
+    corrected = worst(MDBM.smooth(Rl, line; subdivisions=1), height)
+    @test corrected < worst(Rl, height) / 20
+    @test corrected < 1.5 * worst(MDBM.smooth(reconstruct(scalar), scalar; subdivisions=1), a -> height((a, 0.5a)))
 end
 
 @testset "periodic axis" begin

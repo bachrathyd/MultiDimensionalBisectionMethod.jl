@@ -999,30 +999,37 @@ function cubemodel(core::MDBMCore{N,Nf,Nc,Nfc,NL,FT}, nc::NCube{N}, u::SVector{N
     return r, SMatrix{N,Nf,Float64}(J)
 end
 
+# Position on an axis as a number: the parameter itself, or the grid coordinate if the ticks are not real numbers (vectors, poses). Such an
+# axis may have a corner at every tick, so there a difference must not reach into the next initial cell.
+@inline axisposition(ax::GridAxis{<:Real}, I::Int64) = Float64(axisvalue(ax, I))
+@inline axisposition(ax::GridAxis, I::Int64) = I / UNIT
+@inline smoothacross(ax::GridAxis{<:Real}, I::Int64) = true
+@inline smoothacross(ax::GridAxis, I::Int64) = I & (UNIT - 1) != 0
+
 """
 Second derivative along axis `d`, times the squared length of the edge that starts at `key`,
 from the stored values at the two ends of the edge and one edge length beyond them (divided
 differences in the physical coordinate, so unequal initial cells are allowed). Zero if neither
-outer value is stored.
+outer value can be used.
 """
 function seconddifference(core::MDBMCore{N,Nf}, key::PointKey{N}, d::Int, len::Int64, v::SVector{Nf,Float64}) where {N,Nf}
     ax = core.axes[d]
     k1 = Base.setindex(key, key[d] + len, d)
     km = Base.setindex(key, key[d] - len, d)
     kp = Base.setindex(key, key[d] + 2 * len, d)
-    x0 = Float64(axisvalue(ax, key[d]))
-    x1 = Float64(axisvalue(ax, k1[d]))
+    x0 = axisposition(ax, key[d])
+    x1 = axisposition(ax, k1[d])
     f1 = SVector{Nf,Float64}(fvalue(core, k1))
     slope = (f1 - v) / (x1 - x0)
     acc = zero(SVector{Nf,Float64})
     n = 0
-    if haskey(core.fcache, km)
-        xm = Float64(axisvalue(ax, km[d]))
+    if haskey(core.fcache, km) && smoothacross(ax, key[d])
+        xm = axisposition(ax, km[d])
         acc += 2 * (slope - (v - SVector{Nf,Float64}(fvalue(core, km))) / (x0 - xm)) / (x1 - xm)
         n += 1
     end
-    if haskey(core.fcache, kp)
-        xp = Float64(axisvalue(ax, kp[d]))
+    if haskey(core.fcache, kp) && smoothacross(ax, k1[d])
+        xp = axisposition(ax, kp[d])
         acc += 2 * ((SVector{Nf,Float64}(fvalue(core, kp)) - f1) / (xp - x1) - slope) / (xp - x0)
         n += 1
     end
@@ -1111,7 +1118,7 @@ same local model, which contains the second differences of the stored values: th
 reconstruction are roots of linear interpolants, with an error of second order in the cell
 size that changes from point to point, and a smooth surface through such points is wavy. After
 the correction the error is of third order. `correct = false` keeps the vertices.
-At a kink of the solution the rounding is wrong. Regions (no equation) and sets of dimension
+At a kink of the solution, or of an axis whose ticks are vectors, the rounding is wrong; `subdivisions = 1` avoids it. Regions (no equation) and sets of dimension
 above 2 are returned unchanged.
 # Examples
 ```julia

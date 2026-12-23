@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mdbm"
-version = "1.4.0"
+version = "1.4.1"
 description = "Multi-Dimensional Bisection Method: curves, surfaces and regions given by f(x) = 0, c(x) >= 0 (Python interface of MultiDimensionalBisectionMethod.jl)"
 readme = "README.md"
 requires-python = ">=3.10"

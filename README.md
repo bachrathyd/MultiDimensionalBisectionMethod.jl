@@ -155,7 +155,3 @@ If you use this package, please cite
 A paper on the adaptive version is in preparation.
 
 Dr. Daniel Bachrathy, Department of Applied Mechanics, Budapest University of Technology and Economics — <https://www.mm.bme.hu/~bachrathy/research_EN.html>
-
-![NumFOCUS logo](assets/numfocus-logo.png)
-
-MDBM is a fiscally sponsored project of [NumFOCUS](https://numfocus.org), a nonprofit dedicated to supporting the open source scientific computing community.

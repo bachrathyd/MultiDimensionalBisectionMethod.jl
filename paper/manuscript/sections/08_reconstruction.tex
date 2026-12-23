@@ -30,8 +30,12 @@ For $\neqn>1$ the point is the root, inside the face, of the multilinear interpo
   \sum_{\alpha=1}^{2^{\neqn}}\vf_\alpha\prod_{j\ \mathrm{free}}\frac{1+\sigma_{\alpha j}\,\xi_j}{2} = \vzero , \qquad \sigma_{\alpha j}=\pm1 .
   \label{eq:multilinear}
 \end{equation}
-This is a small polynomial system in $\neqn$ unknowns; it is solved by Newton's iteration started from the root of the linear fit~\eqref{eq:xistar} of the face, and the face carries a point if the iteration converges to a root inside the face.
-The iteration runs on the interpolant of corner values that are already stored: \emph{no function value is computed in the reconstruction}.
+This is a small polynomial system in $\neqn$ unknowns; \red{in general} it is solved by Newton's iteration started from the root of the linear fit~\eqref{eq:xistar} of the face, and the face carries a point if the iteration converges to a root inside the face.
+\red{For two equations in more than two parameters the face carries a point if the interpolated values $(f_1,f_2)$ turn around the origin along its border.
+The interpolant is linear on every edge, so the number of turns, $-1$, 0 or 1, follows from the corner values, and the root from a quadratic equation (supplement).
+Without a turn the face has no root or two that cancel each other, and it carries no point.
+The faces of a cube share their edges, so the turns of its six faces, seen from outside, add up to zero: a curve that enters the cube also leaves it.}
+\red{Both rules use} the interpolant of corner values that are already stored: \emph{no function value is computed in the reconstruction}.
 The interpolant is used instead of the linear fit because it is continuous from one face to the next; with independent linear fits two neighbouring faces can each place the root in the other, and the curve is interrupted there.
 An exact zero at a grid point is replaced by a tiny positive value, identically for all faces that contain the point; without this convention a root exactly on a grid point belongs to several faces or to none.
 
@@ -55,6 +59,7 @@ Two n-cubes of the same size therefore have the same points on their common face
 For n-cubes of different sizes the n-cubes are processed from the finest to the coarsest, and a coarse n-cube adopts what its finer neighbours have put on its faces: a face that a finer n-cube has divided is replaced by its parts, and a midpoint of the coarse face that no n-cube has evaluated gets the value interpolated from the corners of the coarse face.
 The coarse n-cube then ends in the simplices that its finer neighbours have on the common face.
 \rev{A common face is divided along each axis as finely as the finer of its two sides, so the construction needs no level grading and holds for n-cubes that were halved along different axes.
+\red{For two equations a face is also divided where a smaller n-cube touches only one of its edges, because the other faces at this edge use the value at its middle; the face is halved along one axis after the other, so that all faces at an edge have the same values on it.}
 No proof of a gap-free result is given; it was checked by counting open ends (Section~\ref{sec:recon_artefacts}), for mixed sizes up to four parameters.}
 
 \subsection{Constraint boundaries: cutting or moving}
@@ -67,6 +72,8 @@ By \emph{moving}, every point with a negative constraint is moved onto the bound
 
 \rev{The reconstruction is piecewise flat.
 An optional step, described in the supplement, corrects the points from second to third order with the second differences of the stored values and replaces the segments or triangles by cubic B\'ezier pieces \cite{Farin1986,Vlachos2001}; no function is evaluated.}
+\red{It also works for a parameter whose ticks are vectors, for example along a polygon: the position is measured in cells of the initial grid and, as the axis may have a corner at every tick, only values of the same initial cell enter a second difference.
+Along a straight line the points are as accurate as for a real parameter.}
 
 \subsection{Results}
 \label{sec:recon_artefacts}
@@ -102,10 +109,12 @@ In 31 of 100 random surfaces (tolerance $10^{-2}$) there was at least one hole; 
 With the acceptance tolerance $\tol=1$ instead of 0.5 one of the 100 surfaces had a hole, for 21\,\% more evaluations; this is recommended if a closed surface is needed.}
 
 \rev{\emph{Gaps for several equations.}
-The zero sets of two equations can meet twice in one face, and the face carries only one point.
-Of 99 random pairs of equations in three parameters (mesh 0.2 on $[-1,1]^3$) the reconstruction has an open end inside the box in 6 cases at the tolerance $10^{-3}$, in 11 with halving along every axis, and in 3 after three uniform steps.
-They are found by counting the simplices at every point.
-For three initial meshes together there were 22 such cases; one more uniform step closed 19 of them, and the 6 cases of the mesh 0.2 were closed with the mesh $2/11$, which has gaps in other pairs.}
+The zero sets of two equations can meet twice in one face, and the face carries only one point.}
+\red{With Newton's iteration one of the two curves is interrupted: of 99 random pairs of equations in three parameters (mesh 0.2 on $[-1,1]^3$) the reconstruction had an open end inside the box in 6 cases at the tolerance $10^{-3}$, in 11 with halving along every axis, and in 3 after three uniform steps.
+With the number of turns there are 0, 0 and 1 such cases, and for three initial meshes together, at the tolerance $10^{-3}$, none instead of 22.
+An open end is left only where the acceptance test dropped the n-cube on the other side of the face; $\tol=1$ instead of 0.5 closes the last case too, for 48\,\% more evaluations.
+Two curves that pass through one face in opposite directions are joined to each other on both sides of it, an error of at most the size of the n-cube.
+For three and more equations gaps are still possible.}
 
 A part of the solution that lies inside one n-cube and crosses none of its lowest faces is not represented.
 For two equations, a curve that passes exactly through an edge of the grid gives coincident points in several faces; the points that are closer than $10^{-8}$ of the edge of their n-cubes are therefore merged and the simplices that collapse are removed.

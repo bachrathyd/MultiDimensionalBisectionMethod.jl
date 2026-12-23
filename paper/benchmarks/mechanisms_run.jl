@@ -13,12 +13,13 @@ function openpoints(R)
     return [R.points[i] for i in eachindex(degree) if degree[i] == 1]
 end
 
-for z in (0.0, 0.02)
+# version 1.4.1 or newer: up to 1.4.0 there are open ends at three crossings (z = 0); the wider acceptance test closes the last one
+for (z, eps) in ((0.0, 0.5), (0.0, 1.0), (0.02, 0.5))
     f(V, L, ω) = shimmy(V, L, ω, z)
-    m = MDBM.solve!(MDBM.MDBMProblem(f, SHIMMYBOX); abstol=SHIMMYTOL, set...)
+    m = MDBM.solve!(MDBM.MDBMProblem(f, SHIMMYBOX); abstol=SHIMMYTOL, ncubetolerance=eps, set...)
     R = MDBM.reconstruct(m)
     lev = maximum.(MDBM.getcubelevel(m))
-    println("shimmy curves, ζ = $z: n-cubes ", length(m.ncubes), ", evaluations ", length(m.fcache), ", branches ", length(MDBM.polylines(R)), ", error/tolerance ", worst(f, R, SHIMMYTOL),
+    println("shimmy curves, ζ = $z, acceptance tolerance $eps: n-cubes ", length(m.ncubes), ", evaluations ", length(m.fcache), ", branches ", length(MDBM.polylines(R)), ", error/tolerance ", worst(f, R, SHIMMYTOL),
         ", open ends inside the box ", count(p -> all(d -> first(last(SHIMMYBOX[d])) + 1e-6 < p[d] < last(last(SHIMMYBOX[d])) - 1e-6, 1:3), openpoints(R)))
     if z == 0
         line = [p for p in R.points if p[1] > 0.45]

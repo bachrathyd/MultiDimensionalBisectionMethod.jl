@@ -105,9 +105,9 @@ The published function has a pole on the line $L=1+\Sigma$, where a sign change 
 
 \rev{Without damping the three parameters $(V,L,\omega)$ give curves (Fig.~\ref{fig:shimmy}a): 3\,830 n-cubes and 54\,221 evaluations for the tolerances $10^{-3}$, $10^{-2}$ and $10^{-2}$; the largest error of the points is 0.40 times the tolerance.
 The line $L=1+\Sigma$ with $\omega=1/V$ is an exact solution and is found to $1.4\cdot10^{-3}$ in $L$ and $1.8\cdot10^{-4}$ in $\omega$ (for $V>0.45$).
-The other curves cross this line in points with four segments; at three of the crossings, where the two equations become dependent, the reconstruction has open ends, six in total.}
+The other curves cross this line in points with four segments; \red{at one of the crossings, where the two equations become dependent, the acceptance test drops the n-cube and four ends stay open. With the acceptance tolerance 1 there is no open end, for 38\,\% more evaluations.}}
 
-\rev{If $\zeta$ is released as well, the same function gives a surface in four parameters (Fig.~\ref{fig:shimmy}b): 7\,340 n-cubes, 72\,643 evaluations and 32\,146 triangles for the tolerances $5\cdot10^{-3}$, $5\cdot10^{-2}$, $5\cdot10^{-2}$ and $5\cdot10^{-4}$, with the largest error 0.46 times the tolerance, in \red{0.04}\,s on four threads.
+\rev{If $\zeta$ is released as well, the same function gives a surface in four parameters (Fig.~\ref{fig:shimmy}b): 7\,340 n-cubes, 72\,643 evaluations and \red{32\,156} triangles for the tolerances $5\cdot10^{-3}$, $5\cdot10^{-2}$, $5\cdot10^{-2}$ and $5\cdot10^{-4}$, with the largest error 0.46 times the tolerance, in \red{0.04}\,s on four threads.
 With twice the tolerances the run takes 45\,802 evaluations.
 The regions of instability at low speed appear as folds of the surface: their tops give the damping at which the region vanishes, which is the question of the designer and is not seen in a chart for a fixed $\zeta$.
 The brute-force grid with the step of the smallest n-cubes has $9.4\cdot10^{7}$ points.}

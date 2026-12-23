@@ -10,8 +10,9 @@ At equal error the uniform refinement needed about 3 to more than 200 times more
 It is a heuristic, and the tolerance is a target: the error of the reconstruction stayed below it in all 80 random problems and was up to 2.3 times larger at cusps; a feature that the initial mesh does not resolve can be missed or be wrong by much more.}
 
 The reconstruction gives line segments, triangles and higher simplices from the stored values alone.
-\rev{It is not free of gaps: surfaces can have holes, mostly smaller than the tolerance, which a wider acceptance test almost removes, and for two equations in three parameters 6 of 99 random problems had an open end, because a face carries only one point of the solution.
-A rule for faces with several points is the most important open point of the method; a convergence analysis of the indicator is another one.}
+\rev{It is not free of gaps: surfaces can have holes, mostly smaller than the tolerance, which a wider acceptance test almost removes.}
+\red{The curves of two equations in three parameters had no open end inside the box in 99 random problems at the tolerance $10^{-3}$.
+Open points of the method are a rule for the faces of three and more equations, which can still lose a point, and a convergence analysis of the indicator.}
 
 \rev{In the engineering examples of \ref{sec:engineering} the method found the five stability lobes of turning, with their frequencies and stable sides, from the box and the tolerances alone, and the three parts of the stable region of the delayed Mathieu equation with more than 120 times fewer eigenvalue problems than brute force at a similar accuracy.
 Continuation was about 2.3 times cheaper on the lobes once a point of every lobe had been supplied; it remains the better tool where the branches are known and for one-dimensional solution sets in many unknowns.}

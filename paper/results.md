@@ -962,3 +962,21 @@ Scripts in `paper/benchmarks`, output in `benchmarks/results`. `directional.jl` 
 - Supplement: neighbour graph, selection rules, grading, sharpness, predictive refinement, storage, number types and the Julia set measured again (`indicator_stats.jl`, `numbertypes.jl` are new). `adaptive_cost.jl`, `directional.jl`, `v1.jl`, `baseline.jl`, `usertypes.jl`, `ttfx.jl` belong to earlier states and are not used by the text.
 - All run times measured again on the idle computer: overhead 1.0-3.0 us per evaluation, threads 4.8 / 4.3 times on six threads at 85 us per call.
 - Open in the package: `memorylimit` did not prevent an `OutOfMemoryError` at 7.7 million n-cubes (Julia set, step 15, 6.4 GB free of 15.8 GB). The estimate counts the stored arrays only (0.76 GB at 1.3 million n-cubes, peak of the process 2.2 GB), compares with half of the total instead of the free memory, and has no growth estimate in the first step of every `solve!` call.
+
+## R40. Meshes of two equations with version 1.4.1 (2026-12-23)
+
+Version 1.4.1 decides by the number of turns of the values around the border whether a face carries a point (paper, Sections 7.1-7.2; supplement, Section 12.2). n-cubes, points and evaluations are those of 1.4.0. Every script was run with both versions; 1.4.0 gives the numbers that were printed before.
+
+| Quantity | Script | 1.4.0 | 1.4.1 |
+|---|---|---|---|
+| pairs of equations with an open end, tolerance 1e-3, mesh 0.2 / 2/11 / 0.1 | `gaps.jl` | 6 / 8 / 8 | 0 / 0 / 0 |
+| the same, halving along every axis (mesh 0.2) | `random.jl` | 11 of 99 | 0 of 99 |
+| the same, three uniform steps (mesh 0.2) | `random.jl`, `gaps.jl` | 3 of 99 | 1 of 99 (0 with acceptance tolerance 1, 1 135 328 instead of 769 147 evaluations) |
+| shimmy curves, open ends inside the box | `mechanisms_run.jl` | 6 at three crossings | 4 at one crossing (0 with acceptance tolerance 1, 74 909 instead of 54 221 evaluations) |
+| shimmy surface, triangles | `mechanisms_run.jl` | 32 146 | 32 156 |
+| two surfaces in 4D: open edges / edges with more than two triangles | `gaps.jl` | 2 / 4 and 8 / 0 | 0 / 0 and 0 / 0 |
+
+- Unchanged: table of the reconstructions (`recon_table.jl`), turning and Mathieu equation (`engineering_run.jl`), one equation (`gaps.jl`).
+- All open ends that are left lie at an n-cube that is missing on the other side of the face.
+- `smooth` for an axis whose ticks are vectors (an error up to 1.4.0): `vector_axis.jl`, supplement, Section 10.
+- `fig_shimmy.png` drawn again: the small hole in the surface is gone.

@@ -701,6 +701,12 @@ where $t_j\in[0,1]$ is the position in the n-cube along axis $j$ and $d_j$ is in
 The completed model is exact for a quadratic function.
 Every point is moved onto its zero set with the shortest Newton step, and the gradients of $\tilde\vf$ at the corrected points are used for the control points; the tangent space at a point $\vp_a$ is given by the projector $\mP_a = \mI-\mG_a(\mG_a^{\T}\mG_a)^{-1}\mG_a^{\T}$, where the columns of $\mG_a$ are the gradients at $\vp_a$ in physical units.
 The curved form is continuous but not tangent-continuous across the edges (the last two statements were moved here from Section~7.4 of the paper in the second revision).
+\red{The second differences are divided differences in the parameter if its ticks are real numbers, so unequal initial cells are allowed.
+If the ticks are vectors, complex numbers or another type, the position on the axis is measured in cells of the initial grid, and $f_{-1}$ or $f_2$ is used only if it lies in the same initial cell as the edge: the axis may have a corner at every tick, and a difference across it would contain the change of the slope.
+If neither value can be used, $d=0$.
+For the curve $r^2=\mathrm{e}^{v_1}+v_2^2$ with the ticks $\bm{v}=(a,a/2)$, $a=-1,-0.7,0.1,0.35,1$, four uniform steps give the largest error $2.3\cdot10^{-4}$ in $r$, and $6.8\cdot10^{-6}$ after the correction, the same as with the real parameter $a$.
+For $r=\norm{\bm{v}}_2$ along the sides of a triangle the correction reduces the largest error from $4.1\cdot10^{-2}$ to $1.4\cdot10^{-2}$ after three steps and leaves it unchanged from the fifth step on, because next to a corner no second value may be stored; a difference across the corners would increase it (from $1.8\cdot10^{-3}$ to $9.9\cdot10^{-3}$ after five steps).
+Curved pieces are wrong at a corner, as at every kink; the corrected points alone should be used there.}
 For a torus on meshes with $h=0.25$, $0.125$ and $0.0625$ the mean distance of the points from the surface becomes 60, 160 and 450 times smaller by the correction.
 For the sphere written as a quadratic function the corrected points are exact; the error of the cubic patches, $3.5\cdot10^{-5}$ at $h=0.25$, decreases with the fourth power of $h$, and the largest angle between neighbouring pieces drops to $1.7^\circ$.
 
@@ -857,6 +863,49 @@ No triangle edge belongs to one triangle only, and the Euler number is 2.
   \caption{Reconstruction of the needle $x^2+16y^2+16z^2=1$ from n-cubes of different shapes ($\eta_{\mathrm{abs}}=3\cdot10^{-3}$); colour: largest level of the n-cube along an axis. The surface has no open edge.}
   \label{fig:mixedrecon}
 \end{figure}
+
+\begingroup\color{red}
+\subsection{Two equations: which faces carry a point}
+\label{sec:x_turns}
+\extends{Section~7.1}
+
+Let $\bm{a}$, $\bm{b}$, $\bm{c}$, $\bm{d}$ be the values of the two equations at the corners $(0,0)$, $(1,0)$, $(0,1)$, $(1,1)$ of a two-dimensional face of an n-cube with more than two parameters, $s,t\in[0,1]$ the coordinates in the face and $[\bm{p},\bm{q}]=p_1q_2-p_2q_1$.
+The bilinear interpolant is
+\begin{equation}
+  \vf(s,t) = \bm{a}+s\,\bm{u}+t\,\bm{v}+st\,\bm{w}, \qquad \bm{u}=\bm{b}-\bm{a},\quad \bm{v}=\bm{c}-\bm{a},\quad \bm{w}=\bm{a}-\bm{b}-\bm{c}+\bm{d} .
+  \label{eq:x_bilinear}
+\end{equation}
+
+\paragraph{Number of turns}
+Along the border $\bm{a}\to\bm{b}\to\bm{d}\to\bm{c}\to\bm{a}$ the interpolant runs on four straight lines in the plane $(f_1,f_2)$.
+The number of turns $k$ around the origin is the number of crossings of the positive $f_1$ axis: a side from $\bm{p}$ to $\bm{q}$ adds $+1$ if $p_2<0\le q_2$ and $[\bm{p},\bm{q}]>0$, and $-1$ if $q_2<0\le p_2$ and $[\bm{p},\bm{q}]<0$.
+Each side covers less than half a turn, so $k\in\{-1,0,1\}$.
+For $k\ne0$ the interpolant has a root in the face, which no change of the values can remove without moving a root across the border.
+For $k=0$ it has none, or two that cancel each other; the face then carries no point.
+
+\paragraph{Root}
+Without $t$, Eq.~\eqref{eq:x_bilinear} gives
+\begin{equation}
+  [\bm{u},\bm{w}]\,s^2+\left([\bm{a},\bm{w}]+[\bm{u},\bm{v}]\right)s+[\bm{a},\bm{v}] = 0, \qquad
+  t = -\frac{(\bm{a}+s\bm{u})\cdot(\bm{v}+s\bm{w})}{\norm{\bm{v}+s\bm{w}}_2^2} .
+\end{equation}
+If both roots lie in the face, the one with the orientation of the turn is taken, for which $[\bm{u}+t\bm{w},\,\bm{v}+s\bm{w}]$ has the sign of $k$.
+
+\paragraph{Why the curve does not end}
+The value $k$ depends on the values along the four sides only.
+Two faces of a cube share every side and run along it in opposite directions, seen from outside, so the numbers $k$ of the faces of a cube add up to zero and an even number of faces carries a point.
+The same holds for a cube with divided faces if all faces divide a common side in the same way; the rule of Section~7.2 for the sides that a smaller n-cube touches serves this purpose.
+An open end inside the box therefore needs a face whose n-cube on the other side is not in the result.
+This was the case for all open ends that were left: one of 99 random pairs after three uniform steps and one crossing of the towed wheel (Appendix~B of the paper).
+
+\paragraph{Four parameters}
+Two equations in four parameters give a surface, whose triangles join along the points of the faces.
+On two smooth surfaces with n-cubes of different sizes ($y=0.6\,\mathrm{e}^{-8((x-0.1)^2+(z-0.2)^2)}-0.13$ with $w=0.3xz-0.07$, or with $w=0.5\,\mathrm{e}^{-10((x+0.3)^2+z^2)}-0.21$; mesh 0.5 on $[-1.5,1.5]^4$, tolerance 0.1) the root by Newton's iteration left 2 and 8 open edges inside the box and on the first one 4 edges with more than two triangles; with the number of turns there are none.
+
+\paragraph{Cost}
+No function value is needed.
+With n-cubes of different sizes the reconstruction takes about 10\,\% more time in three parameters and 1.1--2.1 times the time in four.
+\endgroup
 
 \subsection{Branch points and two equations in three parameters}
 \extends{Section~7.1}
@@ -1305,7 +1354,7 @@ The computer is that of Section~9 of the paper, and the times vary between runs,
 
 \begin{itemize}
   \item \emph{Convergence analysis.} The error indicator, the stopping rule and the safeguard are heuristics tested on examples, not bounds.
-  \item \emph{Several points per face.} A face carries one point of the solution. Two curves through the same face of an n-cube are the cause of the open ends found for pairs of equations in three parameters (Section~7 of the paper); a rule for faces with several points would remove them.
+  \item \emph{Several points per face.} A face carries one point of the solution. \red{For two equations the number of turns (Section~\ref{sec:x_turns}) keeps the curves closed, but two curves that pass through one face in opposite directions are joined to each other there. For three and more equations two solution branches through the same face can still cause an open end; the topological degree of the values on the border of the face would be the corresponding rule. It is not implemented.}
   \item \emph{Tips of surfaces.} For one equation a surface can cut off a corner of an n-cube so that the fitted plane misses it; the n-cube is dropped and the surface has a small hole. On 100 random surfaces (tolerance $10^{-2}$) 31 had holes, with a longest open edge of 0.019; the acceptance tolerance 0.75 reduced this to 2 of 100 for 10.5\,\% more evaluations, and 1.0 to 1 of 100 for 21\,\%. Keeping every n-cube with a sign change of a single equation would be another solution; it was not tested.
   \item \emph{Error indicator from the neighbours.} The distance of the point of an n-cube from the fitted manifolds of its neighbours; isolated n-cubes and ends of the manifold have no neighbour. Not implemented.
   \item \emph{Curvature from the halo stencil.} An estimate of the second derivatives from the $4^{\npar}$ stencil would not need a parent; the stencil is in general not completely evaluated around an n-cube. Not implemented.

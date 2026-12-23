@@ -138,3 +138,8 @@ Manuscript: `manuscript/main.tex`, 56 pages in the review layout (1.5 line spaci
 - Numbers: `benchmarks/wrappers.jl`, `.py`, `.m` and `wrappers_parallel.py`, `.m`; `results/wrappers.csv`. Measured with the working copy of 1.4.0; the other run times of the paper are still those of 1.3.3. The listings were run as printed.
 - Version 1.4.0 was registered the same day; both installations described in the supplement were tested from the registry (Windows). MATLAB File Exchange: new entry 185614 (Julia-based), old entry 69414 marked as no longer maintained.
 - `main.pdf` 22 pages, `main_extra.pdf` 40 pages.
+
+**2026-12-23 — meshes of two equations without gaps, `smooth` for vector-valued axes (package 1.4.1)** (numbers: `results.md` R40)
+- Paper: rule of the number of turns (Section 7.1), division at the edges (7.2), vector-valued axes in the optional correction (7.3), the paragraph on gaps for several equations rewritten (7.4), conclusions, shimmy example and its figure, versions in Section 9 and in the data availability. Supplement: new Section 12.2, vector-valued axes in the section on the completed interpolant, list of open points.
+- Deleted: "one more uniform step closed 19 of 22 cases ...", "6 of 99 random problems had an open end" and "the most important open point of the method" (conclusions), "six open ends" (shimmy).
+- New text is red. `main.pdf` 22 pages, `main_extra.pdf` 41 pages.

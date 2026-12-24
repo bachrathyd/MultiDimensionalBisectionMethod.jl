@@ -978,5 +978,5 @@ Version 1.4.1 decides by the number of turns of the values around the border whe
 
 - Unchanged: table of the reconstructions (`recon_table.jl`), turning and Mathieu equation (`engineering_run.jl`), one equation (`gaps.jl`).
 - All open ends that are left lie at an n-cube that is missing on the other side of the face.
-- `smooth` for an axis whose ticks are vectors (an error up to 1.4.0): `vector_axis.jl`, supplement, Section 10.
+- `smooth` for an axis whose ticks are vectors (an error up to 1.4.0) and for unequal initial cells (corrected points only of second order, curved pieces worse than the points up to 1.4.1): `vector_axis.jl` with version 1.4.2, supplement, Section 10. With equal cells versions 1.4.1 and 1.4.2 give the same points up to round-off; the meshes of `reconstruct` are the same.
 - `fig_shimmy.png` drawn again: the small hole in the surface is gone.

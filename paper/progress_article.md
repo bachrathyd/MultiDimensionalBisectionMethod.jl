@@ -143,3 +143,7 @@ Manuscript: `manuscript/main.tex`, 56 pages in the review layout (1.5 line spaci
 - Paper: rule of the number of turns (Section 7.1), division at the edges (7.2), vector-valued axes in the optional correction (7.3), the paragraph on gaps for several equations rewritten (7.4), conclusions, shimmy example and its figure, versions in Section 9 and in the data availability. Supplement: new Section 12.2, vector-valued axes in the section on the completed interpolant, list of open points.
 - Deleted: "one more uniform step closed 19 of 22 cases ...", "6 of 99 random problems had an open end" and "the most important open point of the method" (conclusions), "six open ends" (shimmy).
 - New text is red. `main.pdf` 22 pages, `main_extra.pdf` 41 pages.
+
+**2026-12-24 — `smooth` for unequal initial cells (package 1.4.2)**
+- Supplement, Section 10: positions are lengths along the axes (before: cells of the initial grid), new numbers for unequal cells and for vectors; paper, Section 7.3: the same in one sentence; version 1.4.2 in Section 9 and in the data availability.
+- Deleted: "in physical units" (gradients at the points, supplement, Section 10).

@@ -72,8 +72,8 @@ By \emph{moving}, every point with a negative constraint is moved onto the bound
 
 \rev{The reconstruction is piecewise flat.
 An optional step, described in the supplement, corrects the points from second to third order with the second differences of the stored values and replaces the segments or triangles by cubic B\'ezier pieces \cite{Farin1986,Vlachos2001}; no function is evaluated.}
-\red{It also works for a parameter whose ticks are vectors, for example along a polygon: the position is measured in cells of the initial grid and, as the axis may have a corner at every tick, only values of the same initial cell enter a second difference.
-Along a straight line the points are as accurate as for a real parameter.}
+\red{It also works for a parameter whose ticks are vectors, for example along a polygon: the position is the length along the polygon and, as the axis may have a corner at every tick, only values of the same initial cell enter a second difference.
+Along a straight line the points are nearly as accurate as for a real parameter.}
 
 \subsection{Results}
 \label{sec:recon_artefacts}

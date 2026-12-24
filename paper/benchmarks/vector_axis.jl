@@ -1,5 +1,5 @@
-# Correction of the points (`smooth`) for an axis whose ticks are vectors: largest error of the second parameter r before and after.
-# Needs version 1.4.1 of the package. Run:  julia --project=. paper/benchmarks/vector_axis.jl
+# `smooth` for unequal initial cells, with real numbers and with vectors as ticks: largest error of the second parameter r at the points before
+# and after the correction, and on the curved pieces. Needs version 1.4.2 of the package. Run:  julia --project=. paper/benchmarks/vector_axis.jl
 import MultiDimensionalBisectionMethod as MDBM
 using LinearAlgebra, Printf
 const TICKS = [-1.0, -0.7, 0.1, 0.35, 1.0]                                  # not equidistant
@@ -14,6 +14,6 @@ for (name, f, axes, exact) in cases
         m = MDBM.solve!(MDBM.MDBMProblem(f, axes), steps; verbosity=0)
         R = MDBM.reconstruct(m)
         worst(Q) = maximum(p -> abs(exact(p[1]) - p[2]), Q.points)
-        @printf("  %d steps: %.2e, corrected %.2e\n", steps, worst(R), worst(MDBM.smooth(R, m; subdivisions=1)))
+        @printf("  %d steps: %.2e, corrected %.2e, curved pieces %.2e\n", steps, worst(R), worst(MDBM.smooth(R, m; subdivisions=1)), worst(MDBM.smooth(R, m)))
     end
 end
